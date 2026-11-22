@@ -58,11 +58,32 @@ VOID PwDrawTrayIcon(PSURFACE s, LONG x, LONG y, ULONG Color)
 /* ------------------------------------------------------------ the flyout */
 #define PF_W 300
 #define PF_H 196
+#define PF_BRIGHT 58                        /* the brightness row, on a laptop whose firmware offers it */
 
 RECT PwFlyRect(RECT Tray, BOOLEAN Top, LONG ScreenW, LONG TaskbarEdge)
 {
     LONG x = MIN(Tray.left + (Tray.right - Tray.left) / 2 - PF_W / 2, ScreenW - PF_W - 8);
-    return Top ? MakeRect(x, TaskbarEdge + 6, PF_W, PF_H) : MakeRect(x, TaskbarEdge - PF_H - 6, PF_W, PF_H);
+    LONG h = PF_H + (AcpiMgrBrightness() >= 0 ? PF_BRIGHT : 0);
+    return Top ? MakeRect(x, TaskbarEdge + 6, PF_W, h) : MakeRect(x, TaskbarEdge - h - 6, PF_W, h);
+}
+
+/* the brightness row: a sun, the bar, its value */
+static RECT BrightBar(RECT r) { return MakeRect(r.left + 50, r.bottom - 34, r.right - r.left - 110, 8); }
+
+int PwFlyHit(RECT r, LONG x, LONG y)
+{
+    if (AcpiMgrBrightness() < 0) return 0;
+    RECT b = InflateRectR(BrightBar(r), 10);
+    return PtInRect(&b, x, y) ? 1 : 0;
+}
+
+/* a click (or a drag) on the bar: that brightness */
+VOID PwFlyClick(RECT r, int Element, LONG x)
+{
+    if (Element != 1) return;
+    RECT b = BrightBar(r);
+    LONG pct = CLAMP((x - b.left) * 100 / MAX(1, b.right - b.left), 0, 100);
+    AcpiMgrSetBrightness((int)MAX(pct, 5));
 }
 
 static VOID Duration(PCHAR Out, ULONG Size, int Minutes)
@@ -109,6 +130,24 @@ VOID PwFlyPaint(PSURFACE s, RECT r)
         _snprintf(b, sizeof(b), "Battery health: %u%% of its original capacity", MIN(wear, 100u));
         FontDrawFit(s, Apxw.FontUi, x, y, b, grey, PF_W - 36);
         y += 20;
+    }
+    int br = AcpiMgrBrightness();
+    if (br >= 0) {
+        RECT bar = BrightBar(r);
+        GdiFillRect(s, MakeRect(r.left + 12, bar.top - 22, r.right - r.left - 24, 1), RGB(214, 222, 232));
+        /* a sun */
+        LONG cx = r.left + 28, cy = bar.top + 4;
+        GdiRoundRect(s, MakeRect(cx - 5, cy - 5, 11, 11), 5, RGB(240, 170, 30), RGB(200, 130, 10));
+        for (int i = 0; i < 8; i++) {
+            static const signed char dx[8] = { 0, 6, 9, 6, 0, -6, -9, -6 }, dy[8] = { -9, -6, 0, 6, 9, 6, 0, -6 };
+            GdiFillRect(s, MakeRect(cx + dx[i] - 1, cy + dy[i] - 1, 2, 2), RGB(220, 150, 20));
+        }
+        GdiRoundRect(s, bar, 4, RGB(214, 222, 232), RGB(214, 222, 232));
+        GdiRoundRect(s, MakeRect(bar.left, bar.top, (bar.right - bar.left) * br / 100, bar.bottom - bar.top), 4, ShColors.Accent, ShColors.Accent);
+        LONG kx = bar.left + (bar.right - bar.left) * br / 100;
+        GdiRoundRect(s, MakeRect(kx - 7, bar.top - 4, 14, 16), 7, RGB(255, 255, 255), RGB(120, 130, 144));
+        _snprintf(b, sizeof(b), "%d%%", br);
+        FontDraw(s, Apxw.FontUi, bar.right + 14, bar.top + 9, b, ink);
     }
     if (Ps.TempTenthsC >= 0) {
         _snprintf(b, sizeof(b), "Temperature: %d.%d \xC2\xB0" "C%s", Ps.TempTenthsC / 10, Ps.TempTenthsC % 10,

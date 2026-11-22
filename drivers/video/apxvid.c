@@ -79,6 +79,40 @@ static VOID BuildModeList(VOID)
                          (ULONG)m->Width * m->Height * 4 > limit)) continue;
         Modes.Modes[Modes.Count++] = *m;
     }
+    /* Milestone 35: on a real PC (no adapter this driver can switch), the modes the firmware offered
+       at start-up (VBE's or GOP's), which Display settings saves for the next start */
+    Modes.AtStartup = FALSE;
+    BOOT_VIDEO_MODES *bm = (BOOT_VIDEO_MODES *)((PUCHAR)KeLoaderBlock + (LOADER_VMODES_PHYS - LOADER_BLOCK_PHYS));
+    if (KeLoaderBlock && bm->Magic == LOADER_VMODES_MAGIC) {
+        Modes.NativeWidth = bm->EdidWidth;
+        Modes.NativeHeight = bm->EdidHeight;
+        if (!Modes.CanChange && !own) {
+            Modes.Count = 0;
+            for (ULONG i = 0; i < bm->Count && i < 64; i++) {
+                USHORT w = bm->Modes[i].Width, h = bm->Modes[i].Height;
+                if (w < 800 || h < 600 || (ULONG)w * h * 4 > MAP_BYTES) continue;
+                BOOLEAN dup = FALSE;
+                for (ULONG k = 0; k < Modes.Count; k++) dup |= Modes.Modes[k].Width == w && Modes.Modes[k].Height == h;
+                if (dup) continue;
+                /* in order of size, the biggest kept when there are more than fit */
+                ULONG at = Modes.Count;
+                while (at > 0 && ((ULONG)Modes.Modes[at - 1].Width * Modes.Modes[at - 1].Height > (ULONG)w * h ||
+                                  ((ULONG)Modes.Modes[at - 1].Width * Modes.Modes[at - 1].Height == (ULONG)w * h && Modes.Modes[at - 1].Width > w))) at--;
+                if (Modes.Count == ARRAYSIZE(Modes.Modes)) { if (!at) continue; memmove(&Modes.Modes[0], &Modes.Modes[1], (at - 1) * sizeof(VIDEO_MODE)); at--; }
+                else { memmove(&Modes.Modes[at + 1], &Modes.Modes[at], (Modes.Count - at) * sizeof(VIDEO_MODE)); Modes.Count++; }
+                Modes.Modes[at].Width = w;
+                Modes.Modes[at].Height = h;
+            }
+            Modes.AtStartup = Modes.Count > 1;
+            BOOLEAN have = FALSE;
+            for (ULONG k = 0; k < Modes.Count; k++) have |= Modes.Modes[k].Width == VidInfo.Width && Modes.Modes[k].Height == VidInfo.Height;
+            if (!have && Modes.Count < ARRAYSIZE(Modes.Modes)) {
+                Modes.Modes[Modes.Count].Width = (USHORT)VidInfo.Width;
+                Modes.Modes[Modes.Count].Height = (USHORT)VidInfo.Height;
+                Modes.Count++;
+            }
+        }
+    }
     if (!Modes.Count) { Modes.Modes[0].Width = (USHORT)VidInfo.Width; Modes.Modes[0].Height = (USHORT)VidInfo.Height; Modes.Count = 1; }
     Modes.MaxWidth = (USHORT)MaxX;
     Modes.MaxHeight = (USHORT)MaxY;
@@ -375,6 +409,15 @@ NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
     for (int i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++)
         Drv->MajorFunction[i] = VidDispatch;
     DbgPrint("ApxVid: %s\n", VidStatusText());
+    {
+        CHAR list[200];
+        ULONG n = 0;
+        for (ULONG k = 0; k < Modes.Count && n + 12 < sizeof(list); k++) n += (ULONG)_snprintf(list + n, sizeof(list) - n, " %ux%u", Modes.Modes[k].Width, Modes.Modes[k].Height);
+        list[n] = 0;
+        BOOT_VIDEO_MODES *bm = (BOOT_VIDEO_MODES *)((PUCHAR)KeLoaderBlock + (LOADER_VMODES_PHYS - LOADER_BLOCK_PHYS));
+        DbgPrint("ApxVid: modes:%s%s; the monitor's own %ux%u; saved choice %ux%u\n", list, Modes.AtStartup ? " (at start-up)" : "",
+                 Modes.NativeWidth, Modes.NativeHeight, bm->Magic == LOADER_VMODES_MAGIC ? bm->SavedWidth : 0, bm->Magic == LOADER_VMODES_MAGIC ? bm->SavedHeight : 0);
+    }
     DbgPrint("ApxVid: %s, %ux%u %u-bit, %u modes%s\n", name, VidInfo.Width, VidInfo.Height, VidInfo.BitsPerPixel, Modes.Count,
              Modes.CanChange ? " (can change while running)" : "");
     return STATUS_SUCCESS;

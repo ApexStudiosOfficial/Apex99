@@ -31,6 +31,7 @@
 %define LB_MODCOUNT         1608
 %define LB_BOOTMEDIA        1612
 %define LB_MODULES          1616
+%define LB_VMODES           3072            ; BOOT_VIDEO_MODES (Milestone 35): 'VMOD', count, EDID size, 64 modes
 %define LB_SIZE             2512
 
 %define VBE_SEG             0x2100          ; controller info at 0x21000, mode info at 0x21200
@@ -688,6 +689,29 @@ setup_video:
         mov     ax, [es:4]
         mov     [vbe_version], ax
         call    read_edid
+        call    read_pref_res
+        push    ds                      ; the list of modes for Display settings, empty
+        mov     ax, LB_SEG
+        mov     ds, ax
+        mov     dword [LB_VMODES], 'VMOD'
+        mov     dword [LB_VMODES + 4], 0
+        pop     ds
+        mov     ax, [edid_w]
+        mov     bx, [edid_h]
+        push    ds
+        mov     cx, LB_SEG
+        mov     ds, cx
+        mov     [LB_VMODES + 8], ax
+        mov     [LB_VMODES + 10], bx
+        pop     ds
+        mov     ax, [pref_w]            ; (and the saved choice, for the log)
+        mov     bx, [pref_h]
+        push    ds
+        mov     cx, LB_SEG
+        mov     ds, cx
+        mov     [LB_VMODES + 268], ax
+        mov     [LB_VMODES + 270], bx
+        pop     ds
         mov     ax, VBE_SEG
         mov     es, ax
 
@@ -731,6 +755,29 @@ setup_video:
 .bppok:
         mov     ax, [es:0x200 + 0x12]   ; width
         mov     bx, [es:0x200 + 0x14]   ; height
+        push    ds                      ; in the list for Display settings
+        push    di
+        mov     di, LB_SEG
+        mov     ds, di
+        mov     di, [LB_VMODES + 4]
+        cmp     di, 64
+        jae     .listed
+        shl     di, 2
+        mov     [LB_VMODES + 12 + di], ax
+        mov     [LB_VMODES + 14 + di], bx
+        inc     word [LB_VMODES + 4]
+.listed:
+        pop     di
+        pop     ds
+        cmp     word [pref_w], 0        ; the one chosen in Display settings, above all
+        je      .nopref
+        cmp     ax, [pref_w]
+        jne     .nopref
+        cmp     bx, [pref_h]
+        jne     .nopref
+        add     dx, 0x8000
+        jmp     .score
+.nopref:
         cmp     word [edid_w], 0
         je      .classic
         cmp     ax, [edid_w]            ; the screen's own resolution
@@ -845,6 +892,80 @@ setup_video:
         pop     es
         mov     si, msg_novbe
         jmp     fatal
+
+; ---------------------------------------------------------------------------
+;  read_pref_res - a "Resolution=WxH" line in EDITION.INI, which Display settings
+;  writes on a PC whose resolution can only change at start-up (Milestone 35)
+; ---------------------------------------------------------------------------
+read_pref_res:
+        pushad
+        push    es
+        mov     word [pref_w], 0
+        mov     word [pref_h], 0
+        call    enter_unreal
+        mov     ax, LB_SEG
+        mov     es, ax
+        mov     cx, [es:LB_MODCOUNT]
+        xor     bx, bx
+.mod:   cmp     bx, cx
+        jae     .done
+        imul    di, bx, 48
+        add     di, LB_MODULES
+        mov     esi, [es:di + 40]       ; PhysicalBase
+        mov     edx, [es:di + 44]       ; Size
+        inc     bx
+        cmp     edx, 4096
+        ja      .mod
+        cmp     edx, 16
+        jb      .mod
+        push    es
+        xor     ax, ax
+        mov     es, ax                  ; (still 4 GB long: unreal)
+        sub     edx, 11
+.at:    push    bx
+        mov     ebx, esi
+        mov     di, res_key
+        mov     bp, 11
+.cmp:   mov     al, [es:ebx]
+        cmp     al, [di]
+        jne     .no
+        inc     ebx
+        inc     di
+        dec     bp
+        jnz     .cmp
+        mov     esi, ebx                ; just past "Resolution="
+        pop     bx
+        call    .num
+        mov     [pref_w], ax
+        mov     al, [es:esi]
+        or      al, 0x20
+        cmp     al, 'x'
+        jne     .bad
+        inc     esi
+        call    .num
+        mov     [pref_h], ax
+        jmp     .found
+.no:    pop     bx
+        inc     esi
+        dec     edx
+        jnz     .at
+        pop     es
+        jmp     .mod
+.bad:   mov     word [pref_w], 0
+.found: pop     es
+.done:  pop     es
+        popad
+        ret
+.num:   xor     ax, ax                  ; decimal digits at es:esi into ax
+.dig:   movzx   bp, byte [es:esi]
+        sub     bp, '0'
+        cmp     bp, 9
+        ja      .ndone
+        imul    ax, ax, 10
+        add     ax, bp
+        inc     esi
+        jmp     .dig
+.ndone: ret
 
 ; ---------------------------------------------------------------------------
 ;  read_edid - the monitor's preferred (native) resolution into edid_w/edid_h,
@@ -963,6 +1084,9 @@ file_index:     dw 0
 vbe_version:    dw 0
 best_mode:      dw 0
 best_score:     dw 0
+pref_w:         dw 0
+pref_h:         dw 0
+res_key:        db 'Resolution='
 edid_w:         dw 0
 edid_h:         dw 0
 

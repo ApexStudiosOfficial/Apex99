@@ -89,7 +89,9 @@ NTSTATUS ShSetLoginScreenStyle(ULONG Style) { if (ShEffectiveEdition() == ED_SER
 #define LDR_MAX_SECTORS 62
 #define EDITION_BYTES   256
 
-static NTSTATUS WriteBootModule(ULONG Style)
+/* the EDITION.INI boot module's lines: Edition= kept; BootScreen= and (Milestone 35) Resolution= set
+   when given (Style -1: kept; Res NULL: kept, "": removed) */
+static NTSTATUS WriteBootModuleEx(LONG Style, PCSTR Res)
 {
     PDEVICE_OBJECT dev;
     if (!NT_SUCCESS(IoGetDeviceObjectPointer(L"\\Device\\Harddisk0\\Partition0", &dev))) return STATUS_NO_SUCH_DEVICE;
@@ -112,16 +114,27 @@ static NTSTATUS WriteBootModule(ULONG Style)
     ULONG lba = *(PULONG)e, size = *(PULONG)(e + 4);
     st = IoReadWriteDevice(dev, FALSE, (ULONGLONG)lba * 512, sec, 512);
     if (!NT_SUCCESS(st)) goto out;
-    /* keep its Edition= line, write the BootScreen= line */
-    CHAR edition[48] = "";
+    /* keep its Edition= line (and whichever of BootScreen= and Resolution= isn't being set) */
+    CHAR edition[48] = "", screen[8] = "", res[16] = "";
+    static const PCSTR keys[3] = { "Edition=", "BootScreen=", "Resolution=" };
+    PCHAR vals[3] = { edition, screen, res };
+    ULONG caps[3] = { sizeof(edition), sizeof(screen), sizeof(res) };
     for (ULONG i = 0; i + 8 < MIN(size, 512u); i++) {
-        if ((i && sec[i - 1] != '\n') || _strnicmp((PCHAR)sec + i, "Edition=", 8)) continue;
-        ULONG k = 0;
-        for (ULONG j = i + 8; j < MIN(size, 512u) && sec[j] != '\r' && sec[j] != '\n' && k + 1 < sizeof(edition); j++) edition[k++] = (CHAR)sec[j];
-        edition[k] = 0;
+        if (i && sec[i - 1] != '\n') continue;
+        for (int kk = 0; kk < 3; kk++) {
+            ULONG kl = (ULONG)strlen(keys[kk]);
+            if (_strnicmp((PCHAR)sec + i, keys[kk], kl)) continue;
+            ULONG k = 0;
+            for (ULONG j = i + kl; j < MIN(size, 512u) && sec[j] != '\r' && sec[j] != '\n' && sec[j] != ' ' && k + 1 < caps[kk]; j++) vals[kk][k++] = (CHAR)sec[j];
+            vals[kk][k] = 0;
+        }
     }
+    if (Style >= 0) _snprintf(screen, sizeof(screen), "%d", (int)Style);
+    if (!screen[0]) strcpy(screen, "0");
+    if (Res) { strncpy(res, Res, sizeof(res) - 1); res[sizeof(res) - 1] = 0; }
     memset(sec, ' ', 512);
-    ULONG n = (ULONG)_snprintf((PCHAR)sec, 512, "Edition=%s\r\nBootScreen=%u\r\n", edition, Style);
+    ULONG n = (ULONG)_snprintf((PCHAR)sec, 512, "Edition=%s\r\nBootScreen=%s\r\n%s%s%s", edition, screen,
+                               res[0] ? "Resolution=" : "", res, res[0] ? "\r\n" : "");
     sec[n] = ' ';
     sec[EDITION_BYTES - 2] = '\r'; sec[EDITION_BYTES - 1] = '\n';
     st = IoReadWriteDevice(dev, TRUE, (ULONGLONG)lba * 512, sec, 512);
@@ -131,7 +144,7 @@ static NTSTATUS WriteBootModule(ULONG Style)
         st = IoReadWriteDevice(dev, TRUE, (ULONGLONG)LDR_LBA * 512 + off, ldr + off, 512);
     }
     CcPurgeDevice(dev);
-    DbgPrint("Boot: boot screen %u written to the boot files (EDITION.INI at sector %u): %08x\n", Style, lba, st);
+    DbgPrint("Boot: boot screen %s, resolution %s written to the boot files (EDITION.INI at sector %u): %08x\n", screen, res[0] ? res : "automatic", lba, st);
 out:
     if (ldr) ExFreePool(ldr);
     if (sec) ExFreePool(sec);
@@ -149,5 +162,14 @@ NTSTATUS ShSetBootScreenStyle(ULONG Style)
     ReadIni(&b, &x, &y);
     NTSTATUS st = WriteIni(b, Style, y);
     if (!NT_SUCCESS(st)) return st;
-    return WriteBootModule(Style);
+    return WriteBootModuleEx((LONG)Style, NULL);
+}
+
+/* Milestone 35: the resolution the boot managers start in (a real PC switches only at start-up);
+   0 x 0: automatic again (the monitor's own) */
+NTSTATUS ShSetBootResolution(ULONG Width, ULONG Height)
+{
+    CHAR r[16] = "";
+    if (Width && Height) _snprintf(r, sizeof(r), "%ux%u", Width, Height);
+    return WriteBootModuleEx(-1, r);
 }

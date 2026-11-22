@@ -66,5 +66,8 @@ int  AcpiMgrCanSleep(void);                     /* S3 is there */
 int  AcpiMgrSleep(void);                        /* S3; returns after waking: 0 ok, -1 not done */
 int  AcpiMgrRestart(void);
 void AcpiMgrDescribe(char *Out, unsigned long Size);   /* for System Information */
+int  AcpiMgrBrightness(void);                   /* the built-in screen's brightness, 0-100; -1 none (ACPI _BCL/_BCM) */
+int  AcpiMgrSetBrightness(int Percent);         /* 0 ok */
+unsigned long AcpiMgrBrightnessEvents(void);    /* bumped when the brightness keys changed it */
 
 #endif

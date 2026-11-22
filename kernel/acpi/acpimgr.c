@@ -335,6 +335,88 @@ static void Poller(void *Ctx)
     }
 }
 
+/* ================================================================ the built-in screen's brightness (ACPI video: _BCL, _BCM, _BQC) */
+static ACPI_HANDLE Panel;               /* the output device with _BCM */
+static UINT64 Levels[64];               /* _BCL's levels (from the third element on), lowest first */
+static int NLevels, Level = -1;         /* Level: index into Levels */
+static volatile unsigned long BrightEvents;
+
+static ACPI_STATUS FindBcm(ACPI_HANDLE Obj, UINT32 Depth, void *Ctx, void **Ret)
+{
+    ACPI_HANDLE dev;
+    if (Panel || ACPI_FAILURE(AcpiGetParent(Obj, &dev))) return AE_OK;
+    ACPI_HANDLE bcl;
+    if (ACPI_FAILURE(AcpiGetHandle(dev, (char *)"_BCL", &bcl))) return AE_OK;
+    ACPI_BUFFER b = { ACPI_ALLOCATE_BUFFER, NULL };
+    if (ACPI_FAILURE(AcpiEvaluateObjectTyped(dev, (char *)"_BCL", NULL, &b, ACPI_TYPE_PACKAGE))) return AE_OK;
+    ACPI_OBJECT *p = b.Pointer;
+    for (UINT32 i = 2; i < p->Package.Count && NLevels < 64; i++) {
+        UINT64 v = PkgInt(p, i);
+        if (v > 100) continue;
+        int at = NLevels;
+        int dup = 0;
+        for (int k = 0; k < NLevels; k++) dup |= Levels[k] == v;
+        if (dup) continue;
+        while (at > 0 && Levels[at - 1] > v) { Levels[at] = Levels[at - 1]; at--; }
+        Levels[at] = v;
+        NLevels++;
+    }
+    ACPI_FREE(b.Pointer);
+    if (NLevels >= 2) { Panel = dev; return AE_CTRL_TERMINATE; }
+    NLevels = 0;
+    return AE_OK;
+}
+
+static void BrightnessStart(void)
+{
+    AcpiWalkNamespace(ACPI_TYPE_METHOD, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, FindBcm, NULL, NULL, NULL);
+    if (!Panel) return;
+    UINT64 cur;
+    Level = NLevels - 1;
+    if (Integer(Panel, "_BQC", &cur))
+        for (int i = 0; i < NLevels; i++) if (Levels[i] == cur) Level = i;
+    /* the OS handles the brightness keys from now on (_DOS: bit 2, no automatic switching or brightness by the firmware) */
+    ACPI_HANDLE gfx;
+    if (ACPI_SUCCESS(AcpiGetParent(Panel, &gfx))) {
+        ACPI_OBJECT arg = { .Integer = { ACPI_TYPE_INTEGER, 4 } };
+        ACPI_OBJECT_LIST args = { 1, &arg };
+        AcpiEvaluateObject(gfx, (char *)"_DOS", &args, NULL);
+    }
+    AcpiOsPrintf("brightness: %d levels (%u%% to %u%%), now %u%%\n", NLevels, (unsigned)Levels[0], (unsigned)Levels[NLevels - 1], (unsigned)Levels[Level]);
+}
+
+static int SetLevel(int I)
+{
+    if (!Panel) return -1;
+    if (I < 0) I = 0;
+    if (I >= NLevels) I = NLevels - 1;
+    ACPI_OBJECT arg = { .Integer = { ACPI_TYPE_INTEGER, Levels[I] } };
+    ACPI_OBJECT_LIST args = { 1, &arg };
+    if (ACPI_FAILURE(AcpiEvaluateObject(Panel, (char *)"_BCM", &args, NULL))) return -1;
+    Level = I;
+    return 0;
+}
+
+int AcpiMgrBrightness(void) { return Panel && Level >= 0 ? (int)Levels[Level] : -1; }
+unsigned long AcpiMgrBrightnessEvents(void) { return BrightEvents; }
+
+int AcpiMgrSetBrightness(int Percent)
+{
+    if (!Panel) return -1;
+    int best = 0;
+    for (int i = 0; i < NLevels; i++)
+        if ((Levels[i] > (UINT64)Percent ? Levels[i] - Percent : Percent - Levels[i]) <
+            (Levels[best] > (UINT64)Percent ? Levels[best] - Percent : Percent - Levels[best])) best = i;
+    return SetLevel(best);
+}
+
+static void BrightnessKey(void *Ctx)
+{
+    int up = (int)(ACPI_SIZE)Ctx;
+    SetLevel(Level + (up ? 1 : -1));
+    BrightEvents++;
+}
+
 /* ================================================================ events */
 static UINT32 PowerButton(void *Ctx) { ApxButtonPressed(0x100); return ACPI_INTERRUPT_HANDLED; }
 static UINT32 SleepButton(void *Ctx) { ApxButtonPressed(0x200); return ACPI_INTERRUPT_HANDLED; }
@@ -355,6 +437,8 @@ static void Notify(ACPI_HANDLE Dev, UINT32 Value, void *Ctx)
 {
     if (Value == 0x80 && IsDevice(Dev, "PNP0C0C")) { ApxButtonPressed(0x100); return; }
     if (Value == 0x80 && IsDevice(Dev, "PNP0C0E")) { ApxButtonPressed(0x200); return; }
+    /* the brightness keys (ACPI video: on the panel or its adapter) */
+    if ((Value == 0x86 || Value == 0x87) && Panel) { AcpiOsExecute(OSL_NOTIFY_HANDLER, BrightnessKey, (void *)(ACPI_SIZE)(Value == 0x86)); return; }
     /* the lid, a battery, the AC adapter, a thermal zone: look again */
     QueueRefresh();
 }
@@ -388,6 +472,8 @@ int AcpiMgrStart(void)
     AcpiGetDevices((char *)"ACPI0003", Collect, (void *)1, NULL);
     AcpiGetDevices((char *)"PNP0C0D", Collect, (void *)2, NULL);
     AcpiWalkNamespace(ACPI_TYPE_THERMAL, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, CollectZone, NULL, NULL, NULL);
+
+    BrightnessStart();
 
     /* the GPEs that have methods (_Lxx, _Exx) on, the rest stay off */
     AcpiUpdateAllGpes();

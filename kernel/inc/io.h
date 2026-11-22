@@ -469,6 +469,8 @@ typedef struct _VIDEO_MODE_LIST {
     VIDEO_MODE Modes[24];
     BOOLEAN AnySize;            /* any width and height up to the maximum (SVGA, VBE): window-sized modes */
     USHORT MaxWidth, MaxHeight;
+    BOOLEAN AtStartup;          /* Milestone 35: the firmware's modes, which take effect at the next start (real PCs) */
+    USHORT NativeWidth, NativeHeight;   /* the monitor's own, from its EDID; 0 unknown */
 } VIDEO_MODE_LIST;
 typedef struct _VIDEO_FRAMEBUFFER_INFO {
     PVOID FrameBuffer;          /* kernel virtual address of the linear framebuffer */

@@ -74,6 +74,22 @@ typedef struct _LOADER_PARAMETER_BLOCK {
     char    CommandLine[128];                  /* 2384 */
 } LOADER_PARAMETER_BLOCK, *PLOADER_PARAMETER_BLOCK;
 
+/*
+ * Milestone 35: the screen modes the firmware offers (VBE's or GOP's), for Display settings on a PC
+ * where the resolution can only change at start-up; and the monitor's own size from its EDID.
+ * In the same page as the block, at LOADER_VMODES_PHYS. Display settings writes the one chosen to
+ * EDITION.INI as "Resolution=WxH", which both boot managers prefer.
+ */
+#define LOADER_VMODES_PHYS      (LOADER_BLOCK_PHYS + 3072)
+#define LOADER_VMODES_MAGIC     0x444F4D56u   /* 'VMOD' */
+typedef struct _BOOT_VIDEO_MODES {
+    LULONG  Magic;
+    LULONG  Count;
+    LUSHORT EdidWidth, EdidHeight;             /* 0 when the monitor didn't say */
+    struct { LUSHORT Width, Height; } Modes[64];
+    LUSHORT SavedWidth, SavedHeight;           /* EDITION.INI's Resolution=, as the boot manager read it */
+} BOOT_VIDEO_MODES;
+
 #pragma pack(pop)
 
 _Static_assert(sizeof(BOOT_FRAMEBUFFER) == 32, "fb layout");

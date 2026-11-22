@@ -32,8 +32,9 @@ static ULONG CurrentIndex(VOID)
 
 static VOID ModeText(PCHAR Out, ULONG Size, ULONG i)
 {
-    _snprintf(Out, Size, "%u \xC3\x97 %u%s", Modes.Modes[i].Width, Modes.Modes[i].Height,
-              Modes.Modes[i].Width == 1024 && Modes.Modes[i].Height == 768 ? "  (recommended)" : "");
+    BOOLEAN rec = Modes.NativeWidth ? Modes.Modes[i].Width == Modes.NativeWidth && Modes.Modes[i].Height == Modes.NativeHeight
+                                    : Modes.Modes[i].Width == 1024 && Modes.Modes[i].Height == 768;
+    _snprintf(Out, Size, "%u \xC3\x97 %u%s", Modes.Modes[i].Width, Modes.Modes[i].Height, rec ? "  (recommended)" : "");
 }
 
 /* ------------------------------------------------------------ the applet */
@@ -66,11 +67,14 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDrawFit(s, Apxw.FontSmall, c.left + 130, y - 3, VidStatusText(), RGB(110, 120, 132), c.right - c.left - 150);
     FontDraw(s, Apxw.FontUi, c.left + 40, y + 28, "Resolution:", RGB(20, 20, 20));
     ModeText(b, sizeof(b), Pending < Modes.Count ? Pending : 0);
-    ShDrawCombo(s, ResRect(c), b, w->Hot == DS_RES && Modes.CanChange, Modes.CanChange);
+    ShDrawCombo(s, ResRect(c), b, w->Hot == DS_RES && (Modes.CanChange || Modes.AtStartup), Modes.CanChange || Modes.AtStartup);
     FontDraw(s, Apxw.FontUi, c.left + 40, y + 68, "Scale:", RGB(20, 20, 20));        /* display scaling (Milestone 27) */
     _snprintf(b, sizeof(b), "%u%%%s", Apxw.Scale, Apxw.Scale == 100 ? " (Recommended)" : "");
     ShDrawCombo(s, ScaleRect(c), b, w->Hot == DS_SCALE, Apxw.Video.BitsPerPixel == 32);
-    if (!Modes.CanChange)
+    if (Modes.AtStartup)
+        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display changes resolution when ApexOS starts: pick one, then restart.",
+                    RGB(96, 110, 126), c.right - c.left - 60);
+    else if (!Modes.CanChange)
         FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display adapter can't change resolution while ApexOS is running.",
                     RGB(170, 90, 20), c.right - c.left - 60);
     else
@@ -125,10 +129,35 @@ static VOID Center(PSHWINDOW w)
     w->Rect = MakeRect(wa.left + (wa.right - wa.left - ww) / 2, wa.top + (wa.bottom - wa.top - hh) / 2, ww, hh);
 }
 
+/* Milestone 35: on a real PC the resolution changes when ApexOS next starts */
+static VOID RestartAnswer(PVOID Ctx, int Button)
+{
+    if (Ctx) ShCloseWindow(&DisplayWindow);           /* OK was pressed: the window goes either way */
+    if (Button == 0) ShExitWindows(TRUE);
+}
+
 /* switch now, then ask */
 static VOID ApplyMode(BOOLEAN Close)
 {
     if (Pending >= Modes.Count || Pending == CurrentIndex()) { if (Close) ShCloseWindow(&DisplayWindow); return; }
+    if (Modes.AtStartup) {
+        ULONG w = Modes.Modes[Pending].Width, h = Modes.Modes[Pending].Height;
+        BOOLEAN native = w == Modes.NativeWidth && h == Modes.NativeHeight;
+        NTSTATUS st = ShSetBootResolution(native ? 0 : w, native ? 0 : h);
+        if (!NT_SUCCESS(st)) {
+            CHAR m[200], why[96];
+            ShStatusText(st, why, sizeof(why));
+            _snprintf(m, sizeof(m), "The resolution couldn't be saved for the next start.\n\n%s", why);
+            ShErrorBox(&DisplayWindow, "Screen Resolution", m);
+            return;
+        }
+        static PCSTR const b[] = { "Restart Now", "Restart Later" };
+        CHAR m[260];
+        _snprintf(m, sizeof(m), "This display switches resolution when the computer starts. ApexOS will start at %u \xC3\x97 %u "
+                  "next time.\n\nRestart now?", w, h);
+        ShMessageBox(&DisplayWindow, "Screen Resolution", m, MB_ICON_QUESTION, b, 2, 0, 1, RestartAnswer, Close ? (PVOID)1 : NULL);
+        return;
+    }
     OldW = Apxw.Video.Width;
     OldH = Apxw.Video.Height;
     NTSTATUS st = ShChangeResolution(Modes.Modes[Pending].Width, Modes.Modes[Pending].Height);
@@ -157,7 +186,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
     RECT c = ShClientRect(w);
-    if (id == DS_RES && Modes.CanChange) {
+    if (id == DS_RES && (Modes.CanChange || Modes.AtStartup)) {
         static SH_MENU_ITEM m[24];
         static CHAR labels[24][40];
         for (ULONG i = 0; i < Modes.Count && i < 24; i++) {
@@ -238,7 +267,6 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 
 static VOID Opened(PSHWINDOW w)
 {
-    UNREFERENCED_PARAMETER(w);
     if (!NT_SUCCESS(ApxwQueryModes(&Modes)) || !Modes.Count) {
         Modes.Count = 1;
         Modes.CanChange = FALSE;
@@ -246,6 +274,10 @@ static VOID Opened(PSHWINDOW w)
         Modes.Modes[0].Height = (USHORT)Apxw.Video.Height;
     }
     Pending = CurrentIndex();
+    /* on a small screen (800 x 600), keep the buttons on it */
+    RECT wa = ShWorkArea();
+    LONG hh = w->Rect.bottom - w->Rect.top;
+    if (w->Rect.bottom > wa.bottom) { w->Rect.top = MAX(wa.top, wa.bottom - hh); w->Rect.bottom = w->Rect.top + hh; }
 }
 
 /* ------------------------------------------------------------ "Do you want to keep these display settings?" */

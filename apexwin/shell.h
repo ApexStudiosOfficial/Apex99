@@ -825,6 +825,7 @@ extern SHWINDOW SecurityWindow;
 VOID SecurityInitialize(VOID);
 BOOLEAN SecCheckNewFile(PCWSTR Path);       /* a file that just arrived: TRUE = it was a threat and is in quarantine */
 VOID ShExitWindows(BOOLEAN Restart);       /* asks apps with unsaved work first */
+NTSTATUS ShSetBootResolution(ULONG Width, ULONG Height);   /* Milestone 35: EDITION.INI's Resolution= */
 VOID NotepadOpenFile(PCWSTR Path);         /* from Computer: opens it (asks to save first) */
 VOID ExplorerRefresh(VOID);                /* re-read the current folder if Computer is open */
 VOID ExplorerOpenFolder(PCWSTR Path);       /* opens a Computer window at a folder (a new one if one is open) */
