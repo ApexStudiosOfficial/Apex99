@@ -420,6 +420,56 @@ VOID GdiStretchSurface(PSURFACE Dst, RECT D, PSURFACE Src, RECT S, LONG Radius)
     }
 }
 
+/* Milestone 27: Windows 11's materials.
+   Mica: the wallpaper blurred much more and mostly covered by the window's base colour, so only a
+   hint of its colours comes through (made once per wallpaper, as Windows does).
+   Acrylic: what's behind, blurred, under a translucent tint, with a fine grain of noise. */
+PSURFACE GdiMakeMica(PSURFACE Blur, BOOLEAN Dark)
+{
+    if (!Blur) return NULL;
+    LONG w = Blur->Width, h = Blur->Height, sw = MAX(w / 8, 1), sh = MAX(h / 8, 1);
+    PSURFACE small = GdiCreateSurface(sw, sh), out = GdiCreateSurface(w, h);
+    if (!small || !out) { if (small) GdiFreeSurface(small); if (out) GdiFreeSurface(out); return NULL; }
+    GdiStretchSurface(small, MakeRect(0, 0, sw, sh), Blur, MakeRect(0, 0, w, h), 0);
+    GdiBoxBlur(small, small, 6, 3);
+    ULONG base = Dark ? RGB(32, 32, 34) : RGB(243, 243, 245);
+    for (LONG y = 0; y < h; y++) {                        /* back up, smoothly, mixed into the base */
+        LONG fy = y * 256 / 8 - 128, y0 = CLAMP(fy >> 8, 0, sh - 1), y1 = MIN(y0 + 1, sh - 1), ty = fy & 255;
+        if (fy < 0) { y0 = y1 = 0; ty = 0; }
+        PULONG row = out->Bits + y * out->Stride;
+        for (LONG x = 0; x < w; x++) {
+            LONG fx = x * 256 / 8 - 128, x0 = CLAMP(fx >> 8, 0, sw - 1), x1 = MIN(x0 + 1, sw - 1), tx = fx & 255;
+            if (fx < 0) { x0 = x1 = 0; tx = 0; }
+            ULONG a = Blend(small->Bits[y0 * small->Stride + x0], small->Bits[y0 * small->Stride + x1], (ULONG)tx);
+            ULONG b = Blend(small->Bits[y1 * small->Stride + x0], small->Bits[y1 * small->Stride + x1], (ULONG)tx);
+            row[x] = 0xFF000000 | Blend(Blend(a, b, (ULONG)ty), base, Dark ? 205 : 215);
+        }
+    }
+    GdiFreeSurface(small);
+    return out;
+}
+
+VOID GdiAcrylic(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint)
+{
+    RECT c = R;
+    if (!Blur || !ClipRect(S, &c)) return;
+    ULONG ta = GetA(Tint);
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        PULONG brow = Blur->Bits + MIN(y, Blur->Height - 1) * Blur->Stride;
+        BOOLEAN cornerRow = Radius && (y < R.top + Radius || y >= R.bottom - Radius);
+        for (LONG x = c.left; x < c.right; x++) {
+            ULONG cov = cornerRow ? RrCoverage(x, y, &R, Radius) : 255;
+            if (!cov) continue;
+            ULONG g = Blend(brow[MIN(x, Blur->Width - 1)], Tint, ta);
+            ULONG n = ((ULONG)x * 73856093u ^ (ULONG)y * 19349663u) >> 28;      /* 0..15: the grain */
+            LONG d = (LONG)n / 4 - 2;
+            ULONG r = (ULONG)CLAMP((LONG)GetR(g) + d, 0, 255), gg = (ULONG)CLAMP((LONG)GetG(g) + d, 0, 255), b = (ULONG)CLAMP((LONG)GetB(g) + d, 0, 255);
+            row[x] = Blend(row[x], RGB(r, gg, b), cov);
+        }
+    }
+}
+
 /* radial soft glow (additive-looking screen blend), used by the splash */
 VOID GdiSoftGlow(PSURFACE S, LONG Cx, LONG Cy, LONG Radius, ULONG Color)
 {

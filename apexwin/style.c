@@ -187,6 +187,25 @@ VOID StyDrawShadow(PSURFACE s, RECT r, BOOLEAN Maximized, BOOLEAN Active)
 }
 
 /* frame, title bar and title; Right = where the caption buttons begin */
+/* Mica (Milestone 27): remade when the wallpaper or light/dark changes */
+static PSURFACE Mica;
+static ULONG MicaSum;
+static BOOLEAN MicaDark;
+static PSURFACE StyMica(VOID)
+{
+    PSURFACE b = Apxw.WallBlur;
+    if (!b) return NULL;
+    ULONG sum = (ULONG)b->Width * 31 + (ULONG)b->Height;
+    for (LONG i = 0; i < 64; i++) sum = sum * 33 + b->Bits[(i * 7919u) % (ULONG)(b->Height) * b->Stride + (i * 104729u) % (ULONG)b->Width];
+    if (!Mica || sum != MicaSum || MicaDark != ShDark) {
+        if (Mica) GdiFreeSurface(Mica);
+        Mica = GdiMakeMica(b, ShDark);
+        MicaSum = sum;
+        MicaDark = ShDark;
+    }
+    return Mica;
+}
+
 VOID StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right)
 {
     RECT r = w->Rect, clip = s->Clip, tc;
@@ -201,11 +220,15 @@ VOID StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right)
 
     switch (ShStyle) {
     case STYLE_FLUENT: {
+        /* Windows 11: Mica on the active window (a hint of the wallpaper's colour, fixed to the
+           screen, not to the window), plain on the others; plain everywhere without transparency */
         LONG rad = max ? 0 : 8;
-        GdiGlass(s, Apxw.WallBlur, r, rad, ShColors.GlassActive, 255);
-        ULONG base = Active ? ShColors.TitleBar : ShColors.TitleBarInactive;
-        GdiRoundRect(s, r, rad, (base & 0xFFFFFF) | ((ShSettings.Transparency ? 225u : 255u) << 24),
-                     (base & 0xFFFFFF) | ((ShSettings.Transparency ? 235u : 255u) << 24));
+        PSURFACE mica = Active && ShSettings.Transparency ? StyMica() : NULL;
+        if (mica) GdiStretchSurface(s, r, mica, r, rad);
+        else {
+            ULONG base = Active ? ShColors.TitleBar : ShColors.TitleBarInactive;
+            GdiRoundRect(s, r, rad, base | 0xFF000000, base | 0xFF000000);
+        }
         GdiRoundFrame(s, r, rad, ShDark ? RGB(70, 70, 70) : RGB(200, 200, 200));
         baseline = r.top + 20;
         break;
@@ -310,9 +333,9 @@ VOID StyDrawTaskbar(PSURFACE s, RECT tb, BOOLEAN Top)
 {
     LONG edge = Top ? tb.bottom - 1 : tb.top;
     switch (ShStyle) {
-    case STYLE_FLUENT:
-        GdiGlass(s, Apxw.WallBlur, InflateRectR(tb, 1), 0, ShColors.Taskbar, 120);
-        GdiFillRect(s, tb, ShDark ? ARGB(ShSettings.Transparency ? 200 : 255, 28, 28, 30) : ARGB(ShSettings.Transparency ? 200 : 255, 238, 240, 244));
+    case STYLE_FLUENT:                                    /* acrylic (Milestone 27) */
+        if (ShSettings.Transparency && Apxw.WallBlur) GdiAcrylic(s, Apxw.WallBlur, tb, 0, ShDark ? ARGB(200, 28, 28, 30) : ARGB(200, 238, 240, 244));
+        else GdiFillRect(s, tb, ShDark ? RGB(28, 28, 30) : RGB(238, 240, 244));
         GdiFillRect(s, MakeRect(tb.left, edge, tb.right - tb.left, 1), ShDark ? ARGB(60, 255, 255, 255) : ARGB(40, 0, 0, 0));
         break;
     case STYLE_METRO:
@@ -590,8 +613,8 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
     case STYLE_FLUENT:
         for (LONG i = 10; i >= 1; i--)
             GdiRoundRect(s, (RECT){ m.left - i, m.top - i + 4, m.right + i, m.bottom + i + 4 }, 8 + i, ARGB(6, 0, 0, 0), ARGB(8, 0, 0, 0));
-        GdiGlass(s, Apxw.WallBlur, m, 8, ShColors.MenuGlass, 160);
-        GdiRoundRect(s, m, 8, ShDark ? ARGB(225, 36, 36, 38) : ARGB(225, 242, 243, 246), ShDark ? ARGB(235, 32, 32, 34) : ARGB(235, 238, 239, 243));
+        if (ShSettings.Transparency && Apxw.WallBlur) GdiAcrylic(s, Apxw.WallBlur, m, 8, ShDark ? ARGB(205, 36, 36, 38) : ARGB(205, 242, 243, 246));
+        else GdiRoundRect(s, m, 8, ShDark ? RGB(36, 36, 38) : RGB(242, 243, 246), ShDark ? RGB(32, 32, 34) : RGB(238, 239, 243));
         GdiRoundFrame(s, m, 8, ShDark ? RGB(70, 70, 70) : RGB(200, 200, 200));
         GdiFillRect(s, MakeRect(divx, Left.top + 6, 1, Left.bottom - Left.top - 12), ShDark ? ARGB(40, 255, 255, 255) : ARGB(30, 0, 0, 0));
         GdiFillRect(s, MakeRect(m.left + 1, Left.bottom, m.right - m.left - 2, m.bottom - Left.bottom - 1), ShDark ? ARGB(60, 0, 0, 0) : ARGB(10, 0, 0, 0));

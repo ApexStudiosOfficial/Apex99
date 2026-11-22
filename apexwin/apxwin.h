@@ -56,6 +56,8 @@ VOID     GdiDrawImage(PSURFACE S, PAPXIMAGE Img, LONG X, LONG Y, ULONG Alpha);
 VOID     GdiDrawImageScaled(PSURFACE S, PAPXIMAGE Img, RECT Dst, ULONG Alpha);
 VOID     GdiLine(PSURFACE S, LONG X0, LONG Y0, LONG X1, LONG Y1, ULONG Color);
 VOID     GdiStretchSurface(PSURFACE Dst, RECT D, PSURFACE Src, RECT S, LONG Radius);
+PSURFACE GdiMakeMica(PSURFACE Blur, BOOLEAN Dark);
+VOID     GdiAcrylic(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint);
 VOID     GdiBoxBlur(PSURFACE Dst, PSURFACE Src, LONG Radius, LONG Passes);
 VOID     GdiSoftGlow(PSURFACE S, LONG Cx, LONG Cy, LONG Radius, ULONG Color);
 LONG     GdiSin(LONG Angle);            /* Angle: 1024 = full turn; result 4.12 fixed point */
