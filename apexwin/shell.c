@@ -3569,6 +3569,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
         else if (code == 0x12) ShLaunchProgram(ShFindProgram("explorer.exe"));
         else if (code == 0x13) { ToggleMenu(FALSE); ShShowRunDialog(); }
         else if (code == 0x2F) { ToggleMenu(FALSE); ShShowClipHistory(); }          /* Win+V (Milestone 36) */
+        else if (code == 0x1F) { ToggleMenu(FALSE); ShShowSearch(); }               /* Win+S: Apex Search */
         return;
     }
     if (PopupOpen) {
@@ -3602,6 +3603,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     if (VolOpen && code == 0x01 && !e0) { ToggleVolume(FALSE); return; }
     if (ShSetupMode && ShiftDown && code == 0x44 && !e0) { ShOpenWindow(&CmdWindow); return; }   /* Shift+F10, like Windows Setup */
     if (AltDown && code == 0x0F && !e0 && ShSwitcherStart(ShiftDown)) return;
+    if (AltDown && !CtrlDown && code == 0x39 && !e0 && !ShSetupMode && !LogonActive) { ToggleMenu(FALSE); ShShowSearch(); return; }   /* Alt+Space */
     if (CtrlDown && ShiftDown && code == 0x01 && !e0) { ShOpenWindow(&TaskManagerWindow); return; }   /* Ctrl+Shift+Esc */
     if (AltDown && code == 0x3E && !e0) {                /* Alt+F4 closes the active window; on the desktop, shut down */
         PSHWINDOW top = TopWindow();

@@ -1627,11 +1627,22 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         if (Ex->View == VIEW_DETAILS && (k->Code == 0x4B || k->Code == 0x4D)) to = cur < 0 ? 0 : cur;
         if (cur >= 0 && (to < 0 || to >= (LONG)Ex->Count) && (k->Code == 0x48 || k->Code == 0x50)) to = cur;
         MoveFocus(to, k->Shift);
+        if (ShQuickLookOpen() && Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) {   /* Quick Look follows */
+            WCHAR p[260];
+            EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p));
+            ShQuickLookFollow(p);
+        }
     }
     else if (k->Code == 0x1C) { if (Ex->CurPath[0]) OpenSelected(); else if (Ex->CompSel >= 0) Click(w, Ex->CompSel >= 100 ? EL_TILE + Ex->CompSel - 100 : EL_UFOLDER + Ex->CompSel, 0, 0, TRUE); }
     else if (k->Code == 0x0E && !k->E0) GoUp();
     else if (k->E0 && k->Code == 0x53) { ShiftHeld = k->Shift; DeleteSelected(); ShiftHeld = FALSE; }
     else if (k->Code == 0x3C && !k->E0) BeginRename();                 /* F2 */
+    else if (k->Code == 0x39 && !k->E0 && Ex->CurPath[0] && Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count && SelCount() == 1) {
+        WCHAR p[260];                                                   /* Space: Quick Look (Milestone 36) */
+        EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p));
+        ShQuickLook(w, p);
+        return;
+    }
     else if (k->Code == 0x3F && !k->E0) Reload();                      /* F5 */
     ShInvalidateWindow(w);
 }
