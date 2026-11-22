@@ -786,6 +786,18 @@ VOID     ShAcClick(int El, LONG x);
 VOID     ShAcSlide(LONG x);
 VOID     ShSetDarkApps(BOOLEAN On);
 VOID     ShSoundsForFamily(ULONG Style);      /* sound.c */
+/* gadgets.c (Milestone 27) */
+extern PCSTR const ShGadgetNames[4];
+extern ULONG ShGadgetsShown;
+extern LONG ShGadgetX[4], ShGadgetY[4];
+RECT     ShGadgetRect(int g);
+VOID     ShGadgetsTick(VOID);
+VOID     ShGadgetsPaint(PSURFACE s);
+int      ShGadgetHitTest(LONG x, LONG y);
+VOID     ShGadgetHover(int Hit);
+VOID     ShGadgetToggle(int g);
+VOID     ShGadgetClick(int Hit);
+VOID     ShGadgetMove(int Hit, LONG X, LONG Y);
 VOID     StyDarkFilter(PSURFACE s, RECT r);
 
 #endif

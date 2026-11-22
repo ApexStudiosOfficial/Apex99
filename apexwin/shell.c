@@ -34,7 +34,7 @@ enum {
 };
 enum { DK_COMPUTER, DK_SETUP, DK_GARBAGE, DK_ITEM };       /* desktop icon kinds */
 typedef enum { CUR_ARROW, CUR_WE, CUR_NS, CUR_NWSE, CUR_NESW } CURSOR_KIND;
-typedef enum { DRAG_NONE, DRAG_MOVE_WIN, DRAG_RESIZE, DRAG_CLIENT, DRAG_VOLUME, DRAG_FILES, DRAG_DESKPRESS, DRAG_BAND, DRAG_MENUSCROLL, DRAG_ACSLIDER } DRAG_MODE;
+typedef enum { DRAG_NONE, DRAG_MOVE_WIN, DRAG_RESIZE, DRAG_CLIENT, DRAG_VOLUME, DRAG_FILES, DRAG_DESKPRESS, DRAG_BAND, DRAG_MENUSCROLL, DRAG_ACSLIDER, DRAG_GADGET } DRAG_MODE;
 
 typedef struct _HIT {
     HIT_PART Part;
@@ -100,6 +100,7 @@ static BOOLEAN CursorVisible;
 static CURSOR_KIND CursorKind;
 static RECT Dirty;
 static HIT Hot, Pressed;
+static int GadgetDrag;
 static PAPXIMAGE FamilyArrow[STYLE_COUNT];          /* each family's pointer (Milestone 27); Aero's is ARROW.AIM */
 static BOOLEAN MenuOpen;
 static DRAG_MODE DragMode;
@@ -419,6 +420,15 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "NightLight")) ShNightLight = v != 0;
         else if (!_stricmp(buf, "FocusAssist")) ShFocusAssist = v != 0;
         else if (!_stricmp(buf, "DarkApps")) ShDarkApps = v != 0;
+        else if (!_stricmp(buf, "Gadgets")) ShGadgetsShown = v & 15;
+        else if (!_stricmp(buf, "GadgetPos")) {         /* x,y for each gadget */
+            PCSTR q = eq + 1;
+            for (int g = 0; g < 4 && *q; g++) {
+                LONG xy[2] = { 0, 0 };
+                for (int k = 0; k < 2; k++) { while (*q >= '0' && *q <= '9') xy[k] = xy[k] * 10 + (*q++ - '0'); if (*q == ',') q++; }
+                ShGadgetX[g] = xy[0]; ShGadgetY[g] = xy[1];
+            }
+        }
         else if (!_stricmp(buf, "Animations")) ShAnimations = v != 0;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
         else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
@@ -453,9 +463,10 @@ NTSTATUS ShSaveSettings(VOID)
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n"
-                       "NightLight=%u\r\nFocusAssist=%u\r\nDarkApps=%u\r\n",
+                       "NightLight=%u\r\nFocusAssist=%u\r\nDarkApps=%u\r\nGadgets=%u\r\nGadgetPos=%d,%d,%d,%d,%d,%d,%d,%d\r\n",
                        ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs, ShExitStyle,
-                       ShNightLight ? 1 : 0, ShFocusAssist ? 1 : 0, ShDarkApps ? 1 : 0);
+                       ShNightLight ? 1 : 0, ShFocusAssist ? 1 : 0, ShDarkApps ? 1 : 0, ShGadgetsShown,
+                       ShGadgetX[0], ShGadgetY[0], ShGadgetX[1], ShGadgetY[1], ShGadgetX[2], ShGadgetY[2], ShGadgetX[3], ShGadgetY[3]);
         n += _snprintf(text + n, sizeof(text) - n, "[Taskbar]\r\nAutoHide=%u\r\nSmallButtons=%u\r\nLocation=%u\r\nClock=%u\r\n"
                        "VolumeIcon=%u\r\nShowDesktopButton=%u\r\nStartMenu=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
                        ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop, ShTaskbar.MenuStyle);
@@ -1195,6 +1206,7 @@ static HIT HitTest(LONG x, LONG y)
         return h;
     }
     if (ShSetupMode) return h;                   /* the Setup background does nothing */
+    { int g = ShGadgetHitTest(x, y); if (g >= 0) { h.Part = HP_GADGET; h.Element = g; return h; } }   /* Milestone 27 */
     for (int i = 0; i < DeskIconCount(); i++) {
         RECT ic = DeskIconRect(i);
         if (PtInRect(&ic, x, y)) { h.Part = HP_DESKICON; h.Element = i; return h; }
@@ -2055,6 +2067,7 @@ static VOID RenderRegion(RECT r)
         if (!ShSetupMode) {
             DrawWatermark(s);
             DrawDesktopIcons(s);
+            ShGadgetsPaint(s);
         }
     }
     for (int i = first; i < ZCount; i++)
@@ -2725,6 +2738,7 @@ static VOID DesktopCommand(int Cmd)
     ULONG nsel = DeskSelectedPaths(selBuf, sel, FO_MAX_ITEMS);
     switch (Cmd) {
     case DESK_PERSONALIZE: ShOpenWindow(&PersonalizeWindow); break;
+    case DESK_GADGET: case DESK_GADGET + 1: case DESK_GADGET + 2: case DESK_GADGET + 3: ShGadgetToggle(Cmd - DESK_GADGET); break;
     case DESK_SOUNDS: ShOpenWindow(&SoundsWindow); break;
     case DESK_REFRESH: ReloadDesktop(); ShInvalidate(MakeRect(0, 0, W, H)); break;
     case DESK_VIEW_SMALL: case DESK_VIEW_MEDIUM: case DESK_VIEW_LARGE:
@@ -2853,6 +2867,11 @@ static VOID DesktopContextMenu(int Icon, LONG x, LONG y)
     m[n++] = (SH_MENU_ITEM){ "New", 0, .Sub = newm, .SubCount = 3 };
     m[n++] = (SH_MENU_ITEM){ NULL, 0 };
     m[n++] = (SH_MENU_ITEM){ "Screen resolution", DESK_RESOLUTION };
+    static SH_MENU_ITEM gad[4];
+    if (ShStyle == STYLE_AERO) {                  /* Windows 7's gadgets, with the Aero themes (Milestone 27) */
+        for (int g = 0; g < 4; g++) gad[g] = (SH_MENU_ITEM){ ShGadgetNames[g], DESK_GADGET + g, FALSE, (ShGadgetsShown >> g) & 1 };
+        m[n++] = (SH_MENU_ITEM){ "Gadgets", 0, .Sub = gad, .SubCount = 4 };
+    }
     m[n++] = (SH_MENU_ITEM){ "Personalize", DESK_PERSONALIZE };
     DeskSelectOnly(-1);
     DesktopFocused = TRUE;
@@ -3406,6 +3425,7 @@ static VOID UpdateHot(VOID)
     else if (DragMode == DRAG_NONE && h.Part == HP_WIN_EDGE) want = CursorForEdges(h.Element);
     SetCursorKind(want);
     ShAcHover(h.Part == HP_ACTION ? h.Element : 0);
+    ShGadgetHover(h.Part == HP_GADGET ? h.Element : -1);
     if (SameHit(h, Hot)) return;
     InvalidateHit(Hot);
     InvalidateHit(h);
@@ -3701,6 +3721,7 @@ static VOID UpdateDrag(VOID)
 {
     if (DragMode == DRAG_VOLUME) { SetVolumeFromY(ShMouseY); return; }
     if (DragMode == DRAG_ACSLIDER) { ShAcSlide(ShMouseX); return; }
+    if (DragMode == DRAG_GADGET) { ShGadgetMove(GadgetDrag, ShMouseX - DragDX, ShMouseY - DragDY); return; }
     if (DragMode == DRAG_MENUSCROLL) { if (MenuOpen) SmThumbDrag(MenuRect(), ShMouseY); return; }
     if (DragMode == DRAG_FILES) { FileDragMoved(); return; }
     if (DragMode == DRAG_DESKPRESS) { DeskPressMoved(); return; }
@@ -3766,6 +3787,7 @@ static VOID EndDrag(VOID)
     if (DragMode == DRAG_CLIENT && w && w->Drag) w->Drag(w, Pressed.Element, ShMouseX, ShMouseY, DRAG_END);
     if (DragMode == DRAG_VOLUME) { ShSaveSettings(); ShInvalidate(VolRect()); ShDing(); }   /* Windows plays the new level */
     if (DragMode == DRAG_ACSLIDER) { ShSaveSettings(); ShDing(); }
+    if (DragMode == DRAG_GADGET) ShSaveSettings();
     if (DragMode == DRAG_FILES) FileDragDrop();
     if (DragMode == DRAG_BAND) { BandOn = FALSE; ShInvalidate(InflateRectR(BandRect, 2)); BandRect = (RECT){ 0, 0, 0, 0 }; }
     SnapKind = 0;
@@ -3859,6 +3881,10 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
         if (h.Part == HP_DESKTOP || h.Part == HP_DESKICON) DeskMouseDown(h.Part == HP_DESKICON ? h.Element : -1);
         if (h.Part == HP_VOLUME && h.Element == 1) { DragMode = DRAG_VOLUME; SetVolumeFromY(ShMouseY); }
         if (h.Part == HP_ACTION && h.Element == 20) { DragMode = DRAG_ACSLIDER; ShAcSlide(ShMouseX); }
+        if (h.Part == HP_GADGET && !(h.Element & 1)) {
+            RECT gr = ShGadgetRect(h.Element / 2);
+            DragMode = DRAG_GADGET; GadgetDrag = h.Element; DragDX = ShMouseX - gr.left; DragDY = ShMouseY - gr.top;
+        }
         if (h.Part == HP_MENU_ITEM && h.Element == SM_THUMB) { DragMode = DRAG_MENUSCROLL; SmThumbDown(MenuRect(), ShMouseY); }
         if (h.Part == HP_APPTRAY) AppTrayMouse(h.Element, 0x201 /* WM_LBUTTONDOWN */);
         DragStartX = ShMouseX;
@@ -4605,7 +4631,7 @@ VOID DesktopThread(PVOID Context)
             continue;
         }
         ShGameDesktopTick();
-        if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); }
+        if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); ShGadgetsTick(); }
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
         ShFileOpsTick();
