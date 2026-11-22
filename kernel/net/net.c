@@ -752,15 +752,18 @@ NTSTATUS TcpipDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
     UdpBind(68, DhcpInput);
     UdpBind(53053, DnsInput);
 
-    /* the network adapters: VirtualBox's PCnet-FAST III and Intel PRO/1000, and NE2000 (QEMU, v86) */
+    /* the network adapters: VirtualBox's PCnet-FAST III and Intel PRO/1000, and NE2000 (QEMU, v86);
+       on real PCs (Milestone 35) Intel's PRO/1000, I219, I225/I226 and I210/I211, and Realtek's
+       RTL8111/8168 and RTL8125 */
     static PCI_DEVICE_INFO pci[64];
     ULONG n = HalPciEnumerate(pci, 64);
     for (ULONG i = 0; i < n && !NetAdapter; i++) {
         PPCI_DEVICE_INFO d = &pci[i];
         if (d->ClassCode != 0x02) continue;
         if (d->VendorId == 0x1022 && (d->DeviceId == 0x2000 || d->DeviceId == 0x2001)) PcnetStart(d);
-        else if (d->VendorId == 0x8086 && (d->DeviceId == 0x100E || d->DeviceId == 0x100F || d->DeviceId == 0x1004 ||
-                                           d->DeviceId == 0x10D3 || d->DeviceId == 0x10EA || d->DeviceId == 0x1015)) E1000Start(d);
+        else if (d->VendorId == 0x8086 && E1000Supports(d->DeviceId)) E1000Start(d);
+        else if (d->VendorId == 0x8086 && IgbSupports(d->DeviceId)) IgbStart(d);
+        else if (RtlSupports(d->VendorId, d->DeviceId)) RtlStart(d);
         else if (d->VendorId == 0x10EC && d->DeviceId == 0x8029) Ne2kStart(d);
         else DbgPrint("Net: network adapter %04x:%04x isn't supported\n", d->VendorId, d->DeviceId);
     }

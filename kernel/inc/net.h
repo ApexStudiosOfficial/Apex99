@@ -31,6 +31,14 @@ VOID     NetSignal(VOID);                    /* from an ISR: there's work for th
 BOOLEAN  Ne2kStart(PPCI_DEVICE_INFO Pci);
 BOOLEAN  PcnetStart(PPCI_DEVICE_INFO Pci);
 BOOLEAN  E1000Start(PPCI_DEVICE_INFO Pci);
+BOOLEAN  E1000Supports(USHORT DeviceId);
+BOOLEAN  IgbStart(PPCI_DEVICE_INFO Pci);          /* Intel I225/I226, I210/I211, I350, 8257x (Milestone 35) */
+BOOLEAN  IgbSupports(USHORT DeviceId);
+BOOLEAN  RtlStart(PPCI_DEVICE_INFO Pci);          /* Realtek RTL8111/8168, 8125, 810x, 8169 (Milestone 35) */
+BOOLEAN  RtlSupports(USHORT VendorId, USHORT DeviceId);
+#ifndef KeMemoryBarrier
+#define KeMemoryBarrier() __sync_synchronize()
+#endif
 
 /* ------------------------------------------------------------ configuration */
 typedef struct _NET_CONFIG {
