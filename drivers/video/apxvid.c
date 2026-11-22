@@ -173,27 +173,77 @@ static NTSTATUS VidDispatch(PDEVICE_OBJECT Dev, PIRP Irp)
     return st;
 }
 
-/* the Standard VGA driver's name for the adapter it drives (Device Manager shows it) */
-static CHAR StdName[64];
+/* ------------------------------------------------------------ naming the real adapter */
+typedef struct { USHORT From, To; PCSTR Name; } GPU_FAMILY;
+
+/* by PCI device ID: the generation is enough to say what the card is */
+static const GPU_FAMILY NvidiaFamilies[] = {
+    { 0x2B00, 0x2FFF, "NVIDIA GeForce RTX 50 Series" },
+    { 0x2680, 0x28FF, "NVIDIA GeForce RTX 40 Series" },
+    { 0x2200, 0x25FF, "NVIDIA GeForce RTX 30 Series" },
+    { 0x2180, 0x21FF, "NVIDIA GeForce GTX 16 Series" },
+    { 0x1E00, 0x1FFF, "NVIDIA GeForce RTX 20 / GTX 16" },
+    { 0x1B00, 0x1DFF, "NVIDIA GeForce GTX 10 Series" },
+    { 0x1340, 0x17FF, "NVIDIA GeForce GTX 900 Series" },
+    { 0x0FC0, 0x12FF, "NVIDIA GeForce GTX 600/700" },
+};
+static const GPU_FAMILY AmdFamilies[] = {
+    { 0x7550, 0x75FF, "AMD Radeon RX 9000 Series" },
+    { 0x7440, 0x74FF, "AMD Radeon RX 7000 Series" },
+    { 0x73A0, 0x743F, "AMD Radeon RX 6000 Series" },
+    { 0x7310, 0x734F, "AMD Radeon RX 5000 Series" },
+    { 0x6860, 0x687F, "AMD Radeon RX Vega" },
+    { 0x67C0, 0x67FF, "AMD Radeon RX 400/500 Series" },
+    { 0x6980, 0x699F, "AMD Radeon RX 500 Series" },
+    { 0x1300, 0x17FF, "AMD Radeon Graphics (built in)" },
+    { 0x9800, 0x98FF, "AMD Radeon Graphics (built in)" },
+};
+
+static PCSTR FamilyName(const GPU_FAMILY *T, ULONG N, USHORT Id, PCSTR Fallback)
+{
+    for (ULONG i = 0; i < N; i++) if (Id >= T[i].From && Id <= T[i].To) return T[i].Name;
+    return Fallback;
+}
+
+static CHAR StdName[48];
+static CHAR StdStatus[160];
+
+/* The adapter the Standard VGA driver draws through, named for Device Manager and the Screen
+   Resolution applet, and a status line that says how it's driven. The one that started the PC
+   (VGA-compatible, class 03 00) is named first: a laptop with switchable graphics has the Intel
+   chip there and the NVIDIA one as a "3D controller" (03 02), which is mentioned too. */
 static PCSTR StandardName(VOID)
 {
-    PCSTR gpu = NULL;
-    /* the display controllers on the first buses (the PCI list isn't made yet this early in the boot) */
-    for (ULONG n = 0; n < 8 * 32 && !gpu; n++) {
-        ULONG vd = HalPciReadConfig(n / 32, n % 32, 0, 0);
-        if ((vd & 0xFFFF) == 0xFFFF || (HalPciReadConfig(n / 32, n % 32, 0, 0x08) >> 24) != 0x03) continue;
-        USHORT vendor = (USHORT)vd, id = (USHORT)(vd >> 16);
-        struct { USHORT VendorId; } dd = { vendor }, *d = &dd;
-        if (d->VendorId == 0x8086)
-            gpu = (id & 0xF000) == 0x2000 || (id & 0xFF00) == 0xA000 || id == 0x8108 || id == 0x8109 || (id & 0xFF00) == 0x0B00
-                  ? "Intel GMA Graphics" : "Intel HD Graphics";
-        else if (d->VendorId == 0x1002) gpu = "AMD Radeon Graphics";
-        else if (d->VendorId == 0x10DE) gpu = "NVIDIA GeForce Graphics";
-        else if (d->VendorId == 0x80EE) gpu = "VirtualBox Graphics Adapter";
-        else if (d->VendorId == 0x15AD) gpu = "VMware SVGA II / VirtualBox VMSVGA";
-    }
-    if (gpu) _snprintf(StdName, sizeof(StdName), "Standard VGA Graphics Adapter (%s)", gpu);
-    else strcpy(StdName, "Standard VGA Graphics Adapter");
+    PCSTR gpu = NULL, other = NULL;
+    USHORT gpuVendor = 0;
+    for (int pass = 0; pass < 2 && !gpu; pass++)
+        for (ULONG n = 0; n < 8 * 32; n++) {
+            ULONG vd = HalPciReadConfig(n / 32, n % 32, 0, 0);
+            if ((vd & 0xFFFF) == 0xFFFF || !(vd & 0xFFFF)) continue;
+            ULONG cls = HalPciReadConfig(n / 32, n % 32, 0, 0x08) >> 16;
+            if ((cls >> 8) != 0x03) continue;
+            USHORT vendor = (USHORT)vd, id = (USHORT)(vd >> 16);
+            PCSTR name;
+            if (vendor == 0x8086)
+                name = (id & 0xF000) == 0x2000 || (id & 0xFF00) == 0xA000 || id == 0x8108 || id == 0x8109 || (id & 0xFF00) == 0x0B00
+                       ? "Intel GMA Graphics" : "Intel HD Graphics";
+            else if (vendor == 0x10DE) name = FamilyName(NvidiaFamilies, ARRAYSIZE(NvidiaFamilies), id, "NVIDIA GeForce Graphics");
+            else if (vendor == 0x1002) name = FamilyName(AmdFamilies, ARRAYSIZE(AmdFamilies), id, "AMD Radeon Graphics");
+            else if (vendor == 0x80EE) name = "VirtualBox Graphics Adapter";
+            else if (vendor == 0x15AD) name = "VMware SVGA II / VirtualBox VMSVGA";
+            else name = NULL;
+            BOOLEAN vga = (cls & 0xFF) == 0x00;
+            if (pass == 0 && !vga) { if (name && !other) other = name; continue; }
+            if (!gpu) { gpu = name; gpuVendor = vendor; }
+            else if (name && !other && name != gpu) other = name;
+        }
+    strncpy(StdName, gpu ? gpu : "Standard VGA Graphics Adapter", sizeof(StdName) - 1);
+    PCSTR maker = gpuVendor == 0x10DE ? "NVIDIA's" : gpuVendor == 0x1002 ? "AMD's" : gpuVendor == 0x8086 ? "Intel's" : NULL;
+    if (maker)
+        _snprintf(StdStatus, sizeof(StdStatus), "Standard VGA driver (VESA, 2D): %s drivers are for Windows only.%s%s", maker,
+                  other ? " Also here: " : "", other ? other : "");
+    else
+        _snprintf(StdStatus, sizeof(StdStatus), "Standard VGA driver (VESA, 2D)");
     return StdName;
 }
 
@@ -290,6 +340,7 @@ NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
         name = vgpu ? (VgpuHasVirgl() ? "QEMU virtio-gpu (VirGL 3D)" : "QEMU virtio-gpu") : "QEMU virtio-vga (VBE)";
     }
     else if (HalPciFindDevice(0x1234, 0x1111, &pci)) { name = "Bochs/QEMU standard VGA"; DispiOk = TRUE; }
+    else SvgaSetStatusText(StdStatus);              /* a real PC: the Standard VGA driver, and why */
     strncpy(VidInfo.AdapterName, name, sizeof(VidInfo.AdapterName) - 1);
 
     if (vgpu) {

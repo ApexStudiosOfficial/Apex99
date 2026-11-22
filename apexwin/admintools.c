@@ -196,7 +196,7 @@ static PCSTR PartType(UCHAR t)
     switch (t) {
     case 0x0B: case 0x0C: return "FAT32";
     case 0x06: case 0x0E: case 0x04: case 0x01: return "FAT";
-    case 0x07: return "NTFS";
+    case 0x07: return "NTFS/exFAT";
     case 0x83: return "Linux";
     case 0x82: return "Linux swap";
     case 0xEE: return "GPT";

@@ -142,7 +142,8 @@ VOID IoFileSystemSelfTest(VOID)
         CHAR a[64];
         _snprintf(a, sizeof(a), "C:\\Many\\Item number %02u with a long name.dat", i);
         RtlAnsiToUnicode(p, ARRAYSIZE(p), a);
-        if (!NT_SUCCESS(IoWriteWholeFile(p, a, (ULONG)strlen(a)))) ok = FALSE;
+        NTSTATUS ws = IoWriteWholeFile(p, a, (ULONG)strlen(a));
+        if (!NT_SUCCESS(ws)) { if (ok) DbgPrint("FSTEST: %s failed (status %08x)\n", a, ws); ok = FALSE; }
     }
     Check(ok, "create 60 long-named files", 0);
     ULONG c = ListDir(L"C:\\Many", FALSE);

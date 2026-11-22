@@ -1,4 +1,4 @@
-# ApexOS — Milestone 22
+# ApexOS — Milestone 23
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M23) | **Milestone 23**: exFAT and NTFS drives (read and write) next to FAT, GPT disks, SATA (AHCI) disks and DVD drives, USB keyboards and mice, USB 3 (xHCI) controllers and USB hubs, starting from a USB drive made in Rufus's **ISO Image** mode as well as DD mode, and NVIDIA and AMD cards named by family on the Standard VGA driver |
 | `ApexOS-<Edition>-<arch>.iso` (M22) | **Milestone 22**: a Welcome screen picture of its own that fits any screen, ApexOS's own startup sound (fixed, like Windows 7's) with Logon, Logoff and Exit sounds in the schemes, a smooth fade from Welcome to the desktop, several Computer windows at once, clean boot screens on VirtualBox's SVGA adapters, a CD's SETUP.EXE always the one on the disc in the drive; edition wallpapers, Login Screen or Login Box, themes by edition, a Start logo per theme; Intel HD Audio, starting from a USB drive (Rufus, DD mode), and a Standard VGA driver for real PCs (Intel HD Graphics) with the VirtualBox driver coming with Guest Additions |
 | `ApexOffice-<Edition>.iso` (M22) | **Apex Office 2.0 in four editions**, each on its own disc and taking its own product keys: Personal (Write, Sheets, Show, Mail, Pages), Professional (Write, Sheets, Show, Mail, Forms, Publish, Base, Notebook), Web (Mail, Pages, Publish) and Complete (all of them, plus Workspace) |
 | `ApexOffice.iso` (M21) | **Apex Office 2.0**, in the style of Office 2010: the Ribbon, Backstage view and 17 font families across Apex Write, Sheets and Show, and eight new programs - Apex Publish (Publisher), Apex Notebook (OneNote), Apex Base (Access), Apex Mail (Outlook), Apex Forms Designer and Filler (InfoPath), Apex Workspace (SharePoint Workspace) and Apex Pages (FrontPage). The M21 edition discs are the same system as M20, with Apex Office 2.0 built into Ultimate |
@@ -48,8 +49,7 @@ The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, 
 1. **New VM**: Name `ApexOS`, Type **Other**, Version **Other/Unknown** (32-bit).
 2. **Memory**: 256 MB (64 MB minimum).
    **Hard disk**: create a new disk of any size from 64 MB up (2 GB is plenty).
-   It must be attached to the **IDE** controller. That is the default for "Other", but if your
-   VM has a SATA (AHCI) controller, move the disk to IDE.
+   It can be on the **IDE** or the **SATA (AHCI)** controller.
 3. **System → Motherboard**:
    - Pointing Device: **PS/2 Mouse**. The USB tablet is not supported yet.
    - Enable EFI: **off**.
@@ -284,6 +284,51 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 23
+
+**exFAT and NTFS.** Next to FAT12, FAT16 and FAT32, ApexOS now reads and writes the two file systems
+of today's drives, on hard disks, SATA drives and USB drives alike:
+
+- **exFAT**, the file system of USB drives and memory cards over 32 GB: big files (over 4 GB),
+  long names, folders, and contiguous files kept contiguous, as Windows does.
+- **NTFS**, the file system of Windows drives and most external hard disks. Everything can be read:
+  fragmented and big files, sparse and compressed files, big folders. Writing (new files and
+  folders, changing, renaming, moving and deleting them) is done with care: only when Windows left
+  the drive clean. A drive from a Windows PC that was hibernated or uses **Fast Startup** stays
+  read-only until Windows is shut down fully (hold Shift while clicking Shut down), as Linux does
+  too. The MFT grows as files are added, as on Windows.
+  Encrypted and compressed files aren't changed, and very big folders (thousands of files) can't
+  take new files yet.
+- **GPT disks** (most drives formatted since Windows 8) show their partitions, as do MBR disks
+  with logical drives; a USB drive or memory card without a partition table works too.
+
+Setup still installs ApexOS on a FAT32 drive C:.
+
+**SATA (AHCI).** Hard disks, SSDs and DVD drives on a SATA controller in AHCI mode, the default of
+every PC and laptop since about 2008 and of VirtualBox's SATA controller, now work like IDE ones:
+Setup installs on them and ApexOS starts from them. There's no need to switch the firmware to IDE
+mode anymore. (NVMe SSDs aren't supported yet.)
+
+**USB keyboards and mice.** USB keyboards (with key repeat) and mice (with the wheel) work on every
+USB controller ApexOS knows, including through USB hubs and wireless receivers. ApexOS also has a
+**USB 3 (xHCI)** driver now, the only USB controller of PCs since about 2015, so USB drives,
+keyboards and mice work on new PCs and in VirtualBox's "USB 3.0" setting.
+
+**Rufus: ISO Image mode too.** Rufus can now write the ApexOS disc to a USB drive in either mode:
+**ISO Image** mode (Rufus's recommended one: a FAT32 drive holding the disc's files, which can still
+be used for other files) or **DD Image** mode (an exact copy). In ISO mode, Rufus recognizes the
+disc and installs a boot record that starts ApexOS's USB loader, which finds the boot files on the
+FAT32 drive. Either way the boot manager then reads ApexOS into memory, and ApexOS runs from that
+copy whatever USB controller the PC has. The PC must start in legacy BIOS mode (CSM).
+
+**NVIDIA and AMD graphics.** NVIDIA's and AMD's drivers (and the NVIDIA App and AMD Software that
+install them) are made for Windows only, so they can't run on ApexOS. ApexOS drives these cards
+through the Standard VGA driver, at the screen's own resolution, and now names them by family:
+GeForce RTX 50, 40, 30 and 20 / GTX 16 Series, GTX 10, 900 and 600/700 Series; Radeon RX 9000,
+7000, 6000 and 5000 Series, RX Vega, RX 400/500 Series and Radeon built-in graphics. Screen
+Resolution says which driver runs and why. On a laptop with switchable graphics the screen is the
+Intel (or AMD) chip's, and the second GPU is mentioned there too.
+
 ### Milestone 22
 
 **The Welcome screen** has a picture of its own, like Windows 7's logon background: deep blue,
@@ -348,8 +393,7 @@ are present it is used instead of AC'97.
 
 **Start from a USB drive.** Every ApexOS .iso is now a "hybrid" image. Write it to a USB drive with
 Rufus, choosing **DD Image** mode when Rufus asks (or with balenaEtcher, or `dd`), and the PC starts
-from it like the disc. ApexOS has no USB storage driver yet, so the boot manager reads the whole
-image into memory first ("Starting ApexOS from the USB drive...", a few seconds to a minute) and
+from it like the disc. The boot manager reads the whole image into memory first ("Starting ApexOS from the USB drive...", a few seconds to a minute) and
 ApexOS uses that copy as its CD drive: you can try ApexOS or install it. That needs memory for the
 image as well as for ApexOS (about 256 MB more than the .iso's size; the Ultimate disc is the
 biggest). The PC must start in legacy BIOS mode (CSM, "Legacy boot"), not UEFI-only.
@@ -372,7 +416,7 @@ On a laptop, keep in mind: ApexOS reads hard disks through the IDE (ATA) interfa
 it, set the SATA mode to IDE/Compatibility/Legacy in the firmware setup if it offers it (AHCI disks
 aren't seen yet); trying ApexOS from the USB drive works either way. A laptop's own keyboard and
 touchpad work (they are PS/2 devices); USB keyboards and mice don't yet, because ApexOS's USB
-driver takes the USB controllers over from the BIOS and has no keyboard or mouse support.
+driver takes the USB controllers over from the BIOS and has no keyboard or mouse support. (Milestone 23 adds SATA (AHCI) disks and USB keyboards and mice.)
 
 **Fixes.** The boot screens no longer show a black band at the top on VirtualBox's VBoxSVGA and
 VMSVGA adapters (entering SVGA mode, VirtualBox sets aside the first 512 KB of video memory; the
@@ -797,8 +841,7 @@ reference implementation of the commands, so it's experimental.
    After installing, start the same way without `-cdrom ApexOS-M16.iso -boot d`.
 5. Click in the window to give ApexOS the mouse; **Ctrl+Alt+G** gives it back.
 
-Why these: `-machine pc` gives the IDE controller ApexOS has a driver for (`q35` uses SATA/AHCI,
-which it doesn't); `-vga none` stops QEMU from adding a second, standard VGA; AC'97 and the Intel
+Why these: `-machine pc` gives the IDE controller (`q35`, with SATA/AHCI, works too); `-vga none` stops QEMU from adding a second, standard VGA; AC'97 and the Intel
 PRO/1000 (e1000) are the sound and network cards ApexOS supports; the second `-accel tcg` is the
 fallback when WHPX isn't on. If QEMU says the GL display can't start or the window shows "Display
 output is not active" (a known problem with some Windows builds of QEMU and virglrenderer), use
@@ -943,8 +986,8 @@ instead of starting.
 - **Zip drives** (and other ATAPI removable disks such as LS-120) on the IDE controller show up
   as Removable Disk drives after the CD drives.
 - **USB drives**: plug a USB stick in and it gets the next free drive letter; Computer shows it
-  straight away. Pull it out and the letter goes away. FAT12, FAT16 and FAT32 sticks work
-  (not exFAT or NTFS); a partitioned stick shows its first partition.
+  straight away. Pull it out and the letter goes away. FAT12, FAT16, FAT32, exFAT and NTFS sticks
+  work (Milestone 23); a partitioned stick shows its first partition.
 
 ### Apps and games (Milestone 10)
 
@@ -1218,8 +1261,8 @@ and formats them while the system runs (`IoCreatePartition`, `IoDeletePartition`
 
 - Setup installs on the first IDE hard disk, as one FAT32 drive C:. It can't resize or remove
   other partitions, so use a new, empty disk (or one ApexOS set up before).
-- Disks must be on the IDE controller. FAT (12, 16 and 32) only, no exFAT or NTFS. BIOS boot
-  only (no EFI).
+- Disks on the IDE or SATA (AHCI) controller; no NVMe. Setup installs on FAT32; exFAT and NTFS
+  drives can be used but not installed on. BIOS boot only (no EFI).
 - Only one disk partition is set up.
 - The 3D-accelerated desktop needs VirtualBox's older SVGA3D command set. VirtualBox 7 on a
   Windows host draws 3D only through its DirectX 11 back end, which skips those commands, so
