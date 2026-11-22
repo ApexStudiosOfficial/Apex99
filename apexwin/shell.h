@@ -374,6 +374,10 @@ ULONG    ZipWriterCount(PAPX_ZIP_WRITER w);
 typedef VOID (*ZIPJOB_DONE)(PVOID Ctx, NTSTATUS Status);
 extern SHWINDOW ApexZipWindow, ZipJobWindow;
 VOID    ApexZipInitialize(VOID);
+/* Apex Internal PC: virtual PCs, run by Bochs (ipc.c, Milestone 34) */
+extern SHWINDOW IpcWindow, IpcDlgWindow;
+VOID    IpcInitialize(VOID);
+VOID    IpcOpenFile(PCWSTR Path);                  /* a .vpc: start that virtual PC */
 VOID    ApexZipOpenFile(PCWSTR Path);
 VOID    ShZipJobTick(VOID);
 BOOLEAN ShZipJobBusy(VOID);
@@ -630,7 +634,8 @@ extern const PCSTR ShEditionNames[ED_COUNT];
 extern const PCSTR ShArchNames[2];           /* "x86", "x86-64" */
 extern BOOLEAN ShServerDisc;                 /* booted from (or installed from) the ApexOS Server disc */
 extern int ShDiscEdition, ShDiscArch;        /* the disc's \APEX\EDITION.INI (ED_NONE: a disc without one) */
-enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE, FEAT_FULL_DESKTOP /* not Starter */ };
+enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE, FEAT_FULL_DESKTOP /* not Starter */,
+       FEAT_VIRTUAL_PC /* Apex Internal PC: Professional, Workstation, Server, Ultimate (Milestone 34) */ };
 VOID ShLoadDiscEdition(VOID);
 int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
 int     ShEffectiveEdition(VOID);
@@ -842,6 +847,7 @@ typedef struct _SH_ICONS {
               FPictures, FPictures16, FVideos, FVideos16,
               Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16, Mouse, Mouse16;
     PAPXIMAGE Zip, Zip16;                        /* Milestone 33: compressed folders, ApexZIP */
+    PAPXIMAGE Vpc, Vpc16;                        /* Milestone 34: Apex Internal PC */
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */

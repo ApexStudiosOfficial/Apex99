@@ -1731,6 +1731,11 @@ For ported programs (Milestone 14):
   (BSD 3-clause), in `ext/classicube/`, with its texture pack and sounds (see
   `ext/classicube/sound-credits.md`); ApexOS's window and sound backends are in
   `games/classicube/`. It brings [DejaVu Sans](https://dejavu-fonts.github.io/) on the games disc.
+- [Bochs](https://github.com/bochs-emu/Bochs) by Kevin Lawton and the Bochs project (GNU LGPL
+  2.1 or later), in `ext/bochs/` (the commit is in `APEXOS-SOURCE.txt`), with the Bochs BIOS and the
+  LGPL VGA BIOS: Apex Internal PC's virtual PCs. The ApexOS display, keyboard and mouse are in
+  `ports/bochs/apexgui.cc`, under the same licence; the licence goes with it as
+  `C:\ApexOS\IPC\COPYING.TXT`.
 - [RetroArch](https://github.com/libretro/RetroArch) 1.22.2 by the libretro team (GPL v3), in
   `ext/retroarch/` (the files the ApexOS build uses; changes listed in `ext/retroarch/APEXOS.md`);
   the ApexOS frontend, video, input and sound drivers are in `games/retroarch/`

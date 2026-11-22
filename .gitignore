@@ -3,3 +3,4 @@ __pycache__/
 build-test/
 release/
 build-host/
+build64/bochs/

@@ -1,0 +1,1 @@
+Bochs from https://github.com/bochs-emu/Bochs (its bochs folder), commit 09c18e1d550df4441fbfd314fe211f2e28964956, Sun Nov 22 20:41:31 2026 +0200. Built for ApexOS by tools/mkbochs.sh with ports/bochs/apexgui.cc as its display.

@@ -1,0 +1,49 @@
+/////////////////////////////////////////////////////////////////////////
+// $Id$
+/////////////////////////////////////////////////////////////////////////
+//
+//   Copyright (c) 2024-2026 Stanislav Shwartsman
+//          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
+//
+//  This library is free software; you can redistribute it and/or
+//  modify it under the terms of the GNU Lesser General Public
+//  License as published by the Free Software Foundation; either
+//  version 2 of the License, or (at your option) any later version.
+//
+//  This library is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+//  Lesser General Public License for more details.
+//
+//  You should have received a copy of the GNU Lesser General Public
+//  License along with this library; if not, write to the Free Software
+//  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA B 02110-1301 USA
+//
+/////////////////////////////////////////////////////////////////////////
+
+#ifndef BX_486DX4_CPUID_DEFINITIONS_H
+#define BX_486DX4_CPUID_DEFINITIONS_H
+
+#if BX_CPU_LEVEL >= 4
+
+#include "cpu/cpuid.h"
+
+class i486dx4_t : public bx_cpuid_t {
+public:
+  i486dx4_t(BX_CPU_C *cpu);
+  virtual ~i486dx4_t() { delete cpuid_table; }
+
+  // return CPU name
+  virtual const char *get_name(void) const { return "i486dx4"; }
+
+  virtual unsigned get_hardware_cpuid_leaf(Bit32u function, Bit32u subfunction, cpuid_function_t *leaf) const;
+
+private:
+  bx_cpuid_table_t *cpuid_table;
+};
+
+extern bx_cpuid_t *create_i486dx4_cpuid(BX_CPU_C *cpu);
+
+#endif // BX_CPU_LEVEL >= 4
+
+#endif

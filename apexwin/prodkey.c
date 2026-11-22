@@ -130,6 +130,7 @@ BOOLEAN ShEditionHas(ULONG Feature)
     case FEAT_SERVER:       return e == ED_SERVER;                          /* Server Manager and its roles */
     case FEAT_MEDIACENTER:  return e == ED_MEDIACENTER || e == ED_ULTIMATE; /* Apex Media Center */
     case FEAT_ULTIMATE:     return e == ED_ULTIMATE;                        /* Apex Office and Apex Games, built in */
+    case FEAT_VIRTUAL_PC:   return e == ED_PROFESSIONAL || e == ED_WORKSTATION || e == ED_SERVER || e == ED_ULTIMATE;   /* Apex Internal PC */
     default: return TRUE;
     }
 }

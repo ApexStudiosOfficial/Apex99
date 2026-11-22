@@ -311,6 +311,26 @@ def icon_zip(N=256):
     return Image.alpha_composite(im, z)
 
 
+def icon_vpc(N=256):
+    """Apex Internal PC (Milestone 34): a computer whose screen holds a window with another PC running in it"""
+    im = icon_computer(N)
+    s = N / 48
+    w = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(w)
+    # the window: a title bar and a dark screen
+    d.rounded_rectangle([10*s, 10.5*s, 38*s, 29.5*s], radius=1.2*s, fill=(236, 240, 246, 255), outline=(30, 50, 80, 255), width=max(1, int(0.5*s)))
+    d.rectangle([10.6*s, 11.1*s, 37.4*s, 14*s], fill=(40, 110, 200, 255))
+    d.rectangle([12*s, 15*s, 36*s, 28*s], fill=(14, 18, 26, 255))
+    # the PC inside it, small: its own monitor and stand
+    d.rounded_rectangle([18*s, 16.5*s, 30*s, 24.2*s], radius=0.8*s, fill=(120, 128, 140, 255))
+    d.rectangle([19*s, 17.4*s, 29*s, 23.3*s], fill=(250, 170, 40, 255))
+    d.rectangle([20*s, 18.6*s, 24*s, 19.6*s], fill=(255, 240, 200, 255))
+    d.rectangle([20*s, 20.6*s, 27*s, 21.4*s], fill=(255, 220, 150, 255))
+    d.rectangle([22.8*s, 24.2*s, 25.2*s, 25.6*s], fill=(120, 128, 140, 255))
+    d.rectangle([20.5*s, 25.6*s, 27.5*s, 26.6*s], fill=(150, 158, 170, 255))
+    return Image.alpha_composite(im, w)
+
+
 def icon_special_folder(kind, N=256):
     """a user folder: the folder with an emblem on its front (Desktop, Downloads, Documents...)"""
     im = icon_folder(N)
@@ -1171,7 +1191,8 @@ def make_icons(root):
                      (icon_network, 'NETWORK', 'NET16'), (icon_admin, 'ADMIN', 'ADMIN16'), (icon_events, 'EVENTS', 'EVENT16'),
                      (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
                      (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
-                     (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16')):
+                     (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16'),
+                     (icon_vpc, 'VPC', 'VPC16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))

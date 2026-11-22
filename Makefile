@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 33
+MILESTONE := 34
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -71,7 +71,7 @@ KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h boot/inc/arc.h apexwin/a
 
 BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/SYSTEM32/LOGO.AIM,APEX/SYSTEM32/LOGOBLK.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
 
-.PHONY: all clean office games ga testiso
+.PHONY: all clean office games ga testiso bochs
 EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate
 X86_ISOS  := $(foreach e,$(EDITIONS),$(B)/ApexOS-$(e)-$(ARCH).iso)
 all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso $(B)/ApexPlus.iso $(B)/ApexLive.iso
@@ -294,7 +294,7 @@ $(B)/APEXKRNL.EXE: $(KERNEL_LINK) tools/kmerge.ld
 
 # ------------------------------------------------------------------ CD image
 WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
-$(B)/ApexOS-Full-$(ARCH).iso: $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(B)/ipc.stamp $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
@@ -444,6 +444,13 @@ $(eval $(call PXPROGRAM,$(B)/games/PXTEST.EXE,$(B)/pxobj/games/pxtest/pxtest.o,)
 $(eval $(call PXPROGRAM,$(B)/games/GLTEST.EXE,$(B)/pxobj/games/gltest/gltest.o,))
 $(eval $(call PXPROGRAM,$(B)/games/AUDTEST.EXE,$(B)/pxobj/games/audtest/audtest.o,))
 $(eval $(call PXPROGRAM,$(B)/games/THRTEST.EXE,$(B)/pxobj/tests/px/thrtest.o,))
+
+# Apex Internal PC's engine (Milestone 34): Bochs (ext/bochs, LGPL) with the ApexOS display
+# (ports/bochs), configured with tools/pxexe.sh; on the disc in \APEX\IPC (C:\ApexOS\IPC installed)
+$(B)/ipc.stamp: tools/mkbochs.sh tools/pxexe.sh ports/bochs/apexgui.cc $(B)/pxobj/sdk/px/crt0.o $(PX_LIBC) $(PX_RT) $(B)/sdk/px/libapexos.so $(B)/assets.stamp
+	tools/mkbochs.sh $(B) $(B)/iso/APEX/IPC
+	@touch $@
+bochs: $(B)/ipc.stamp
 
 # ClassiCube (ext/classicube, BSD-3) with ApexOS window/audio backends (games/classicube)
 CC_SRC  := $(wildcard ext/classicube/src/*.c) $(wildcard games/classicube/*.c) $(wildcard ext/classicube/third_party/bearssl/*.c)
