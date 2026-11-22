@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 28
+MILESTONE    := 29
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -85,7 +85,7 @@ $(B)/gen/bootfont.h: tools/mkbootfont.py
 	@mkdir -p $(dir $@)
 	$(PY) tools/mkbootfont.py $@
 
-$(B)/assets.stamp: tools/mkassets.py tools/mklogo.py tools/mkedwall.py tools/mksounds.py tools/mkwalls.py tools/mkmusic.py tools/assets/PIXEL.MP3 $(wildcard assets/wallpapers/*.jpg) $(wildcard assets/userpics/*.jpg) $(wildcard assets/pinball/*) $(wildcard assets/videos/*)
+$(B)/assets.stamp: tools/iconsets.py tools/mkassets.py tools/mklogo.py tools/mkedwall.py tools/mksounds.py tools/mkwalls.py tools/mkmusic.py tools/assets/PIXEL.MP3 $(wildcard assets/wallpapers/*.jpg) $(wildcard assets/userpics/*.jpg) $(wildcard assets/pinball/*) $(wildcard assets/videos/*)
 	@mkdir -p $(B)/iso
 	$(PY) tools/mkassets.py $(B)/iso
 	$(PY) tools/mkedwall.py Full $(B)/iso/APEX/WEB
@@ -295,7 +295,8 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
 	cp $(B)/APEXKRNL.EXE $(B)/iso/APEX/SYSTEM32/APEXKRNL.EXE
 	$(if $(WOW_DLL),cp $(WOW_DLL) $(B)/iso/APEX/SYSTEM32/W32WOW.DLL)
-	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\n' > $(B)/iso/README.TXT
+	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
+	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\n' > $(B)/iso/README.TXT
 	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
 
 # The edition discs (Milestone 20): the same system, marked by \APEX\EDITION.INI, so Setup takes
@@ -361,7 +362,7 @@ build/officefonts.stamp: tools/mkofficefonts.py $(wildcard assets/fonts/office/*
 	rm -rf $(OFONTS)
 	$(PY) tools/mkofficefonts.py $(OFONTS)
 	touch $@
-$(B)/office.stamp: tools/mkoffice.py build/officefonts.stamp
+$(B)/office.stamp: tools/iconsets.py tools/mkoffice.py build/officefonts.stamp
 	@mkdir -p $(B)/office/disc
 	$(PY) tools/mkoffice.py $(B)/office/disc $(OFFDIR)
 	rm -rf $(B)/office/disc/FONTS
@@ -369,6 +370,14 @@ $(B)/office.stamp: tools/mkoffice.py build/officefonts.stamp
 	@touch $@
 $(B)/ApexOffice.iso: $(OFFICE_FILES) $(B)/office.stamp tools/mkiso.py
 	APEX_VOLID=APEX_OFFICE $(PY) tools/mkiso.py $(B)/office/disc - $@
+
+# ------------------------------------------------------------------ the upgrade (Milestone 29)
+# SETUP.EXE in the root of each ApexOS disc: run from a running ApexOS, it upgrades it in place
+$(B)/upgrade/SETUP.EXE: $(B)/pobj/upgrade/upgrade.o $(B)/sdk/APEXOS.DLL
+	@mkdir -p $(dir $@)
+	$(LD) -m $(PEEMU) --no-leading-underscore --dll --subsystem windows -e ProgramMain --image-base 0x10000000 -s \
+	    --section-alignment 0x1000 --file-alignment 0x200 -nostdlib -o $@ $< $(B)/sdk/APEXOS.DLL
+$(B)/pobj/upgrade/upgrade.o: boot/inc/apxlz.h
 
 # ------------------------------------------------------------------ the Apex Guest Additions disc
 define GAPROGRAM
@@ -512,7 +521,7 @@ PLUS_GAMES  := WAR REVERSI FREECELL HEARTS
 $(eval $(call PLUSPROGRAM,SETUP.EXE,$(wildcard plus/setup/*.c)))
 $(foreach g,$(PLUS_GAMES),$(eval $(call PLUSPROGRAM,$(PLUSDIR)/$(g).EXE,plus/$(shell echo $(g) | tr A-Z a-z)/$(shell echo $(g) | tr A-Z a-z).c $(PLUS_COMMON))))
 PLUS_FILES  := $(B)/plus/disc/SETUP.EXE $(foreach g,$(PLUS_GAMES),$(B)/plus/disc/$(PLUSDIR)/$(g).EXE)
-$(B)/plus.stamp: tools/mkplus.py tools/mkassets.py $(wildcard assets/plus/*)
+$(B)/plus.stamp: tools/iconsets.py tools/mkplus.py tools/mkassets.py $(wildcard assets/plus/*)
 	@mkdir -p $(B)/plus/disc
 	$(PY) tools/mkplus.py $(B)/plus/disc
 	@touch $@

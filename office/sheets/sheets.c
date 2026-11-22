@@ -1450,7 +1450,6 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         if (Modified && Win.Open) { wcsncpy(AfterFile, Args->Document, 259); Then(AFTER_OPENFILE); }
         else LoadFile(Args->Document);
     }
-    ShOpenWindow(&Win);
-    ShBringToFront(&Win);
+    OfcOpen(&Bar, &Win, Args);                  /* the splash first, the first time (Milestone 29) */
     return STATUS_SUCCESS;
 }

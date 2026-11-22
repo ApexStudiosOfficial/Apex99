@@ -869,7 +869,6 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         FindSpaces();
         if (SpaceCount) { Open(0); if (Source[0]) Sync(TRUE); }
     }
-    ShOpenWindow(&Win);
-    ShBringToFront(&Win);
+    OfcOpen(&Bar, &Win, Args);                  /* the splash first, the first time (Milestone 29) */
     return STATUS_SUCCESS;
 }

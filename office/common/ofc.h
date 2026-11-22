@@ -139,6 +139,8 @@ VOID  OfcShowTab(OFC_BAR *B, PSHWINDOW w, PCSTR Name);         /* e.g. a context
 VOID  OfcCloseBackstage(OFC_BAR *B, PSHWINDOW w);
 VOID  OfcGlyph(PSURFACE s, RECT r, UCHAR Glyph, ULONG Ink);    /* 16 pixels, centred in r */
 VOID  OfcGlyphLarge(PSURFACE s, RECT r, UCHAR Glyph);          /* 32 pixels */
+/* shows the program's window: the first time, after a moment of its splash screen (Milestone 29) */
+VOID  OfcOpen(OFC_BAR *B, PSHWINDOW Main, PAPEX_PROGRAM_ARGS Args);
 VOID  OfcTitle(PSHWINDOW w, OFC_BAR *B, PCHAR Buf, ULONG Size, BOOLEAN Modified);   /* "Letter.rtf - Apex Write" */
 
 /* recent files (Backstage Recent), kept per user and program */

@@ -45,7 +45,7 @@ static PAPXIMAGE BigIcon, ItemIcon[IT_COUNT];
 static CHAR FailText[300], Current[160], NotHere[300];
 
 typedef struct { WCHAR From[260], To[260]; } COPY_JOB;
-#define MAX_JOBS 40
+#define MAX_JOBS 120
 static COPY_JOB Jobs[MAX_JOBS];
 static ULONG JobCount, JobDone, TotalKB;
 static BOOLEAN Auto;
@@ -251,6 +251,18 @@ static VOID StartCopy(VOID)
     ShJoinPath(themes, ARRAYSIZE(themes), DiscRoot, L"THEMES");
     ShJoinPath(themesTo, ARRAYSIZE(themesTo), TARGET, L"Themes");
     AddJob(icons, "PRODUCT.AIM", TARGET, "PRODUCT.AIM");
+    /* the games' icons in each era's style (Milestone 29): ICONS\<set> */
+    static const PCWSTR sets[] = { L"CLASSIC", L"LUNA", L"AERO", L"M8", L"M10" };
+    for (int k = 0; k < (int)ARRAYSIZE(sets); k++) {
+        WCHAR from[260], to[260];
+        ShJoinPath(from, ARRAYSIZE(from), icons, sets[k]);
+        _snwprintf(to, ARRAYSIZE(to), L"%s\\ICONS\\%s", TARGET, sets[k]);
+        for (int g = IT_REVERSI; g <= IT_WAR; g++) {
+            if (!Items[g].Want) continue;
+            AddJob(from, Items[g].Icon, to, Items[g].Icon);
+            AddJob(from, Items[g].Small, to, Items[g].Small);
+        }
+    }
     if (Items[IT_THEMES].Want) for (ULONG f = 0; f < ARRAYSIZE(ThemeFiles); f++) AddJob(themes, ThemeFiles[f], themesTo, ThemeFiles[f]);
     for (int g = IT_REVERSI; g <= IT_WAR; g++) {
         if (!Items[g].Want) continue;

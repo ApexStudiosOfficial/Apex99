@@ -7,7 +7,7 @@
 #include "shell.h"
 
 enum { EL_THEME = 200, EL_PAGEPREV = 190, EL_PAGENEXT, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_DARKAPPS, EL_LINK = 40, EL_TAB = 50,
-       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120 };
+       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120, CMD_ICONS = 140 };
 
 /* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
 static ULONG BootStyle, LoginStyle;
@@ -25,13 +25,15 @@ SHWINDOW PersonalizeWindow;
 
 static PAPXIMAGE Thumbs[SH_THEME_COUNT];
 static ULONG Family = STYLE_FLUENT;         /* the tab being shown */
+#define FAMILY_CUSTOM STYLE_COUNT           /* the Custom tab (Milestone 29): installed themes, whatever their family */
+static ULONG ThemeTab(ULONG Theme) { return ShThemes[Theme].Custom ? FAMILY_CUSTOM : ShThemes[Theme].Style; }
 static const ULONG TabOrder[STYLE_COUNT] = { STYLE_FLUENT, STYLE_AERO, STYLE_METRO, STYLE_LUNA, STYLE_CLASSIC };
 
 /* the themes in the family being shown */
 static ULONG AllFamilyThemes(ULONG *Out)
 {
     ULONG n = 0;
-    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemes[i].Style == Family && ShThemeAllowed(i)) Out[n++] = i;
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ThemeTab(i) == Family && ShThemeAllowed(i)) Out[n++] = i;
     return n;
 }
 /* six to a page (Apex Plus gives Aero eight): the page being shown */
@@ -58,9 +60,11 @@ static ULONG Tabs(ULONG *Out)
     ULONG n = 0;
     for (int i = 0; i < STYLE_COUNT; i++) {
         BOOLEAN any = FALSE;
-        for (ULONG t = 0; t < SH_THEME_COUNT && !any; t++) any = ShThemes[t].Style == TabOrder[i] && ShThemeAllowed(t);
+        for (ULONG t = 0; t < SH_THEME_COUNT && !any; t++) any = ThemeTab(t) == TabOrder[i] && ShThemeAllowed(t);
         if (any) Out[n++] = TabOrder[i];
     }
+    for (ULONG t = 0; t < SH_THEME_COUNT; t++)               /* Custom: only once a theme has been installed */
+        if (ShThemes[t].Custom && ShThemeAllowed(t)) { Out[n++] = FAMILY_CUSTOM; break; }
     return n;
 }
 static BOOLEAN ThumbsLoaded;
@@ -79,7 +83,13 @@ static RECT TileRect(RECT c, ULONG i)
 }
 
 static LONG GlassTop(RECT c) { return c.top + 100 + 2 * TILE_H + TILE_G + 16; }
-static RECT TabRect(RECT c, int i) { return MakeRect(c.left + 24 + i * 116, c.top + 62, 112, 26); }
+static ULONG Tabs(ULONG *Out);
+static RECT TabRect(RECT c, int i)
+{
+    ULONG t[STYLE_COUNT + 1], n = Tabs(t);
+    LONG step = MIN(116L, (c.right - c.left - 40) / (LONG)MAX(n, 1u));
+    return MakeRect(c.left + 24 + i * step, c.top + 62, step - 4, 26);
+}
 static RECT SwatchRect(RECT c) { return MakeRect(c.left + 24, GlassTop(c) + 22, 64, 46); }
 static RECT TrackRect(RECT c) { return (RECT){ c.left + 230, GlassTop(c) + 34, c.right - 40, GlassTop(c) + 38 }; }
 static RECT SliderHitRect(RECT c) { RECT t = TrackRect(c); return (RECT){ t.left - 10, t.top - 12, t.right + 10, t.bottom + 12 }; }
@@ -95,7 +105,7 @@ static RECT ExitPreview(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 
 static PCSTR const ExitShort[EXIT_STYLES + 1] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
                                                   "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 9x)", "Match the theme" };
 static RECT PageArrow(RECT c, BOOLEAN Next) { return MakeRect(Next ? c.right - 30 : c.left + 8, c.top + 100 + TILE_H - 20, 22, 40 + TILE_G); }
-static RECT LinkRect(RECT c, int i) { return MakeRect(c.left + 16 + i * 150, c.bottom - 58, 142, 50); }
+static RECT LinkRect(RECT c, int i) { LONG w = (c.right - c.left - 32) / 5; return MakeRect(c.left + 16 + i * w, c.bottom - 58, w - 6, 50); }
 static RECT StatusRectP(RECT c) { return MakeRect(c.left + 24, c.bottom - 74, c.right - c.left - 200, 14); }
 
 static VOID LoadThumbs(VOID)
@@ -167,7 +177,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
              RGB(96, 110, 126));
     /* the five families as tabs */
     GdiFillRect(s, MakeRect(c.left + 16, c.top + 88, c.right - c.left - 32, 1), RGB(190, 204, 222));
-    ULONG tabs[STYLE_COUNT], nt = Tabs(tabs);
+    ULONG tabs[STYLE_COUNT + 1], nt = Tabs(tabs);
     for (int i = 0; i < (int)nt; i++) {
         RECT r = TabRect(c, i);
         BOOLEAN cur = tabs[i] == Family, hot = w->Hot == EL_TAB + i;
@@ -177,7 +187,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             GdiFillRect(s, MakeRect(r.left + 1, r.bottom, r.right - r.left - 2, 2), RGB(255, 255, 255));
             GdiFillRect(s, MakeRect(r.left + 2, r.top, r.right - r.left - 4, 2), ShColors.Accent);
         } else if (hot) ShDrawSelection(s, r, FALSE, TRUE);
-        PCSTR n = ShStyleNames[tabs[i]];
+        PCSTR n = tabs[i] == FAMILY_CUSTOM ? "Custom" : ShStyleNames[tabs[i]];
         PAPXFONT f = cur ? Apxw.FontUiBold : Apxw.FontUi;
         FontDraw(s, f, r.left + (r.right - r.left - FontMeasure(f, n)) / 2, r.top + 18, n, cur ? ShColors.Heading : RGB(60, 74, 92));
     }
@@ -264,16 +274,17 @@ footer:
     /* the links along the bottom, like Windows 7 */
     GdiFillRect(s, MakeRect(c.left, c.bottom - 64, c.right - c.left, 64), RGB(240, 245, 251));
     GdiFillRect(s, MakeRect(c.left, c.bottom - 64, c.right - c.left, 1), RGB(214, 224, 236));
-    static const PCSTR links[4] = { "Desktop Background", "Window Color", "Sounds", "Screen Saver" };
-    PAPXIMAGE icons[4] = { ShIcons.Picture, ShIcons.Palette, ShIcons.Speaker, ShIcons.ScrSave };
-    CHAR sub[4][48];
+    static const PCSTR links[5] = { "Desktop Background", "Window Color", "Sounds", "Screen Saver", "Icons" };
+    PAPXIMAGE icons[5] = { ShIcons.Picture, ShIcons.Palette, ShIcons.Speaker, ShIcons.ScrSave, ShIcons.Pc };
+    CHAR sub[5][48];
     strcpy(sub[0], ShAppearance.WallSource == WS_THEME ? ShThemes[ShSettings.Theme].Name
                    : ShAppearance.WallSource == WS_COLOR ? "Solid colour" : ShAppearance.WallSource == WS_FILE ? "Your picture"
                    : ShThemes[ShAppearance.WallIndex % SH_THEME_COUNT].Name);
     strcpy(sub[1], ShAppearance.CustomColor ? "Custom" : ShThemes[ShSettings.Theme].Name);
     strcpy(sub[2], ShGetMute() ? "Muted" : "Sound scheme");
     strcpy(sub[3], ShSaverNames[ShSaverKind]);
-    for (int i = 0; i < 4; i++) {
+    strcpy(sub[4], ShIconSet ? ShIconSetNames[ShIconSet] : "Match the theme");
+    for (int i = 0; i < 5; i++) {
         RECT r = LinkRect(c, i);
         if (w->Hot == EL_LINK + i) ShDrawSelection(s, r, FALSE, TRUE);
         GdiDrawImageScaled(s, icons[i], MakeRect(r.left + 4, r.top + 9, 32, 32), 255);
@@ -289,7 +300,7 @@ footer:
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    { ULONG tabs[STYLE_COUNT], nt = Tabs(tabs); for (int i = 0; i < (int)nt; i++) { RECT r = TabRect(c, i); if (PtInRect(&r, x, y)) return EL_TAB + i; } }
+    { ULONG tabs[STYLE_COUNT + 1], nt = Tabs(tabs); for (int i = 0; i < (int)nt; i++) { RECT r = TabRect(c, i); if (PtInRect(&r, x, y)) return EL_TAB + i; } }
     ULONG list[SH_THEME_COUNT], n = FamilyThemes(list);
     for (ULONG i = 0; i < n; i++) { RECT r = TileRect(c, i); if (PtInRect(&r, x, y)) return EL_THEME + (int)list[i]; }
     if (Pages() > 1) for (int k = 0; k < 2; k++) { RECT a = PageArrow(c, k == 1); if (PtInRect(&a, x, y)) return EL_PAGEPREV + k; }
@@ -313,7 +324,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     r = ExitPreview(c);
     if (PtInRect(&r, x, y)) return EL_EXITPREVIEW;
 links:
-    for (int i = 0; i < 4; i++) { r = LinkRect(c, i); if (PtInRect(&r, x, y)) return EL_LINK + i; }
+    for (int i = 0; i < 5; i++) { r = LinkRect(c, i); if (PtInRect(&r, x, y)) return EL_LINK + i; }
     return 0;
 }
 
@@ -374,16 +385,23 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     } else if (id == EL_LOGINLINK) {
         ShOpenWindow(&LogonStyleWindow);
         return;
+    } else if (id == EL_LINK + 4) {                   /* Icons (Milestone 29): each era's set, or the theme's */
+        static SH_MENU_ITEM m[ICONSET_COUNT];
+        for (int i = 0; i < ICONSET_COUNT; i++)
+            m[i] = (SH_MENU_ITEM){ ShIconSetNames[i], CMD_ICONS + i, FALSE, ShIconSet == (ULONG)i, .Radio = TRUE };
+        RECT r = LinkRect(ShClientRect(w), 4);
+        ShShowPopupMenu(w, m, ICONSET_COUNT, r.left, r.top - 4 - ICONSET_COUNT * 24);
+        return;
     } else if (id >= EL_LINK && id < EL_LINK + 4) {
         static PSHWINDOW const targets[4] = { &BackgroundWindow, &WindowColorWindow, &SoundsWindow, &ScreenSaverWindow };
         ShOpenWindow(targets[id - EL_LINK]);
         return;
-    } else if (id >= EL_TAB && id < EL_TAB + STYLE_COUNT) {
-        ULONG tabs[STYLE_COUNT], nt = Tabs(tabs);
+    } else if (id >= EL_TAB && id < EL_TAB + STYLE_COUNT + 1) {
+        ULONG tabs[STYLE_COUNT + 1], nt = Tabs(tabs);
         if ((ULONG)(id - EL_TAB) < nt) Family = tabs[id - EL_TAB];
     } else if (id == EL_DEFAULTS) {
         if (ShSettings.Theme != SH_DEFAULT_THEME) ShApplyTheme(SH_DEFAULT_THEME, TRUE);
-        Family = ShStyle;
+        Family = ThemeTab(ShSettings.Theme);
         ShApplyGlass(55, TRUE);
         ShSaveSettings();
     }
@@ -397,7 +415,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         ULONG t = ShSettings.Theme;
         do t = (t + (k->Code == 0x4D ? 1 : SH_THEME_COUNT - 1)) % SH_THEME_COUNT; while (!ShThemeAllowed(t) && t != ShSettings.Theme);
         ShApplyTheme(t, TRUE);
-        Family = ShStyle;
+        Family = ThemeTab(ShSettings.Theme);
         ShSaveSettings();
         ShInvalidateWindow(w);
     }
@@ -405,7 +423,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 
 static VOID OpenedP(PSHWINDOW w)
 {
-    Family = ShStyle;                           /* start on the current theme's family */
+    Family = ThemeTab(ShSettings.Theme);        /* start on the current theme's tab */
     ReadScreens();
     /* Server has no boot and login screen section: the window is that much shorter */
     LONG h = ShEffectiveEdition() == ED_SERVER ? 632 : 748;
@@ -416,6 +434,18 @@ static VOID OpenedP(PSHWINDOW w)
 
 static VOID ScreenCommand(PSHWINDOW w, int Cmd)
 {
+    if (Cmd >= CMD_ICONS && Cmd < CMD_ICONS + ICONSET_COUNT) {
+        ShSetIconSet((ULONG)(Cmd - CMD_ICONS));
+        ShSaveSettings();
+        /* Apex Office or Apex Plus from before icon sets: their own icons stay as they were */
+        BOOLEAN o = ShIconSetMissing("Apex Office"), p = ShIconSetMissing("Apex Plus");
+        if ((o || p) && ShEffectiveIconSet() != ICONSET_FLUENT)
+            _snprintf(ScreenNote, sizeof(ScreenNote), "%s%s%s came before icon sets: install %s again from %s disc to get %s icons in this style too.",
+                      o ? "Apex Office" : "", o && p ? " and " : "", p ? "Apex Plus" : "", o && p ? "them" : "it", o && p ? "their" : "its", o && p ? "their" : "its");
+        else ScreenNote[0] = 0;
+        ShInvalidateWindow(w);
+        return;
+    }
     if (Cmd >= CMD_EXIT && Cmd <= CMD_EXIT + EXIT_MATCH) {          /* the shutdown screen: each account's own choice */
         ShExitStyle = (ULONG)(Cmd - CMD_EXIT);
         ShSaveSettings();

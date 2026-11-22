@@ -1347,7 +1347,6 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         ShUtf16ToUtf8(to, sizeof(to), Args->Document, (ULONG)wcslen(Args->Document));
         if (!_strnicmp(to, "mailto:", 7)) ItemOpenMail(to + 7, "", "", "", NULL);
     }
-    ShOpenWindow(&Win);
-    ShBringToFront(&Win);
+    OfcOpen(&Bar, &Win, Args);                  /* the splash first, the first time (Milestone 29) */
     return STATUS_SUCCESS;
 }

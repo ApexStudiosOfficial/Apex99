@@ -110,6 +110,7 @@ RECT StyCaptionRect(PSHWINDOW w, int Kind)
     switch (ShStyle) {
     case STYLE_FLUENT: return MakeRect(r.right - 46 * (slot + 1) - 1, r.top + 1, 46, 28);
     case STYLE_METRO:
+        if (ShLook == LOOK_METRO10) return MakeRect(r.right - 1 - 46 * (slot + 1), r.top + 1, 46, 29);   /* Windows 10's, flush in the corner */
         if (slot == 0) return MakeRect(r.right - FRAME - 46, r.top + 1, 46, 21);
         return MakeRect(r.right - FRAME - 46 - 27 * slot, r.top + 1, 27, 21);
     case STYLE_LUNA: return MakeRect(r.right - 6 - 23 * (slot + 1) + 2, r.top + 5, 21, 21);
@@ -170,6 +171,13 @@ VOID StyDrawCaptionButton(PSURFACE s, RECT r, int Kind, BOOLEAN Hot, BOOLEAN Pre
         return;
     }
     case STYLE_METRO: {
+        if (ShLook == LOOK_METRO10) {
+            ULONG ink = ShDark ? (Active ? RGB(255, 255, 255) : RGB(130, 130, 130)) : (Active ? RGB(0, 0, 0) : RGB(153, 153, 153));
+            if (Kind == 2 && (Hot || Pressed)) { GdiFillRect(s, r, Pressed ? RGB(241, 112, 122) : RGB(232, 17, 35)); ink = RGB(255, 255, 255); }
+            else if (Hot || Pressed) GdiFillRect(s, r, ShDark ? (Pressed ? RGB(80, 80, 80) : RGB(60, 60, 60)) : (Pressed ? RGB(204, 204, 204) : RGB(229, 229, 229)));
+            ThinGlyph(s, r, Kind, Maximized, ink);
+            return;
+        }
         ULONG frame = ShColors.TitleBar;
         BOOLEAN light = Luma(frame) > 160;
         ULONG ink = light ? RGB(40, 40, 40) : RGB(255, 255, 255);
@@ -296,6 +304,13 @@ VOID StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right)
     case STYLE_METRO: {
         ULONG f = Active ? ShColors.TitleBar : ShColors.TitleBarInactive;
         GdiFillRect(s, r, f);
+        if (ShLook == LOOK_METRO10) {                    /* a one-pixel edge in the accent; the title on the left */
+            GdiRoundFrame(s, r, 0, Active ? (ShColors.Accent | 0xFF000000) : (ShDark ? RGB(70, 70, 70) : RGB(170, 170, 170)));
+            iconX = r.left + 8;
+            titleX = noIcon ? r.left + 12 : r.left + 32;
+            baseline = r.top + 20;
+            break;
+        }
         GdiRoundFrame(s, r, 0, ShMix(f, RGB(0, 0, 0), 60));
         center = TRUE;
         break;
@@ -755,6 +770,12 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
         GdiFillRect(s, MakeRect(m.left + 1, Left.bottom, m.right - m.left - 2, 1), ShDark ? ARGB(40, 255, 255, 255) : ARGB(30, 0, 0, 0));
         break;
     case STYLE_METRO:
+        if (ShLook == LOOK_METRO10) {                    /* Windows 10's: near-black, whatever the theme */
+            if (ShSettings.Transparency && Apxw.WallBlur) GdiAcrylic(s, Apxw.WallBlur, m, 0, ARGB(225, 31, 31, 31));
+            else GdiFillRect(s, m, RGB(31, 31, 31));
+            GdiFillRect(s, Left, ARGB(40, 0, 0, 0));
+            break;
+        }
         GdiFillRect(s, m, ShColors.TitleBar | 0xFF000000);
         GdiFillRect(s, Left, ARGB(50, 0, 0, 0));
         break;

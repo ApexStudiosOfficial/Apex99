@@ -95,6 +95,11 @@ const APX_THEME ShThemes[SH_THEME_COUNT] = {
     { "Cow Jade", "Polished green jade and soft light", PLUSWEB(L"JADE.JPG"), PLUSWEB(L"JADE.AIM"),
       { 38, 140, 108 }, { 16, 82, 64 }, { 30, 150, 118 }, STYLE_LUNA, FALSE, .Look = LOOK_JADE, .Plus = TRUE },
 #undef PLUSWEB
+    /* Metro 2015 (Milestone 29): Windows 10's look, beside Metro's Windows 8 one */
+    { "Metro 2015 Light", "White title bars edged in colour, a dark taskbar and tiles", L"\\SystemRoot\\WEB\\METRO15L.JPG", L"\\SystemRoot\\WEB\\THUMB22.AIM",
+      { 0, 120, 215 }, { 16, 16, 16 }, { 0, 120, 215 }, STYLE_METRO, FALSE, .Look = LOOK_METRO10 },
+    { "Metro 2015 Dark", "Dark title bars edged in colour, a dark taskbar and tiles", L"\\SystemRoot\\WEB\\METRO15D.JPG", L"\\SystemRoot\\WEB\\THUMB23.AIM",
+      { 0, 120, 215 }, { 16, 16, 16 }, { 0, 120, 215 }, STYLE_METRO, TRUE, .Look = LOOK_METRO10 },
 };
 ULONG ShLook;
 
@@ -300,10 +305,51 @@ VOID ShFormatTime(PCHAR Out, ULONG Size, LARGE_INTEGER Time)
     _snprintf(Out, Size, "%u/%u/%u %u:%02u %s", tf.Month, tf.Day, tf.Year, h12, tf.Minute, tf.Hour < 12 ? "AM" : "PM");
 }
 
+/* ------------------------------------------------------------ icon sets (Milestone 29)
+   Every icon has a copy in each era's style in ICONS\<set> beside it (tools/iconsets.py): the
+   system's in SYSTEM32\ICONS\<set>, Apex Office's and Apex Plus's in their folders' ICONS\<set>.
+   Loading an .AIM picks the copy for the set in use, when there is one. */
+ULONG ShIconSet;
+const PCSTR ShIconSetNames[ICONSET_COUNT] = { "Match the theme", "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
+                                              "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 9x)" };
+static PCWSTR const IconSetDirs[ICONSET_COUNT] = { NULL, NULL, L"M8", L"M10", L"AERO", L"LUNA", L"CLASSIC" };
+ULONG ShEffectiveIconSet(VOID)
+{
+    if (ShIconSet && ShIconSet < ICONSET_COUNT) return ShIconSet;
+    switch (ShStyle) {
+    case STYLE_FLUENT: return ICONSET_FLUENT;
+    case STYLE_METRO: return ShLook == LOOK_METRO10 ? ICONSET_METRO10 : ICONSET_METRO8;
+    case STYLE_LUNA: return ICONSET_LUNA;
+    case STYLE_CLASSIC: return ICONSET_CLASSIC;
+    default: return ICONSET_AERO;
+    }
+}
+
+static BOOLEAN IconSetPath(PCWSTR Path, PWCHAR Out, ULONG Chars)
+{
+    PCWSTR dir = IconSetDirs[ShEffectiveIconSet()];
+    SIZE_T n = wcslen(Path);
+    if (!dir || n < 5 || n + 24 >= Chars || _wcsicmp(Path + n - 4, L".AIM")) return FALSE;
+    PCWSTR leaf = wcsrchr(Path, L'\\');
+    if (!leaf) return FALSE;
+    SIZE_T d = (SIZE_T)(leaf - Path);
+    BOOLEAN inIcons = d >= 6 && !_wcsnicmp(leaf - 6, L"\\ICONS", 6);
+    wcsncpy(Out, Path, d);
+    Out[d] = 0;
+    _snwprintf(Out + d, Chars - d, inIcons ? L"\\%s%s" : L"\\ICONS\\%s%s", dir, leaf);
+    return TRUE;
+}
+
 PAPXIMAGE ShLoadImageFile(PCWSTR Path)
 {
     PVOID data;
     ULONG size;
+    WCHAR alt[300];
+    if (IconSetPath(Path, alt, ARRAYSIZE(alt)) && NT_SUCCESS(IoReadWholeFile(alt, &data, &size))) {
+        PAPXIMAGE img = ImgFromBuffer(data, size);
+        if (img) return img;
+        ExFreePool(data);
+    }
     if (!NT_SUCCESS(IoReadWholeFile(Path, &data, &size))) return NULL;
     PAPXIMAGE img = ImgFromBuffer(data, size);
     if (!img) ExFreePool(data);
@@ -374,6 +420,52 @@ static VOID ShLoadIcons(VOID)
              Apxw.CursorWE ? "loaded" : "missing");
 }
 
+/* the set in use changed: its icons (each set loaded once, then kept), and the windows that
+   show the old ones change to the new */
+#define ICON_SLOTS (sizeof(SH_ICONS) / sizeof(PAPXIMAGE))
+static PAPXIMAGE IconCache[ICONSET_COUNT][ICON_SLOTS];
+static ULONG IconsShown = (ULONG)-1;
+VOID ShLoadInstalledPrograms(VOID);                     /* installed.c */
+static VOID ShRefreshIcons(VOID)
+{
+    if (!ShIcons.Folder) return;                         /* not loaded yet (early in start-up) */
+    ULONG set = ShEffectiveIconSet();
+    if (set == ICONSET_MATCH) set = ICONSET_FLUENT;
+    if (IconsShown == (ULONG)-1) { IconsShown = set == ICONSET_FLUENT ? set : ICONSET_FLUENT; memcpy(IconCache[ICONSET_FLUENT], &ShIcons, sizeof(ShIcons)); }
+    if (set == IconsShown) return;
+    PAPXIMAGE old[ICON_SLOTS];
+    memcpy(old, &ShIcons, sizeof(ShIcons));
+    if (IconCache[set][0]) memcpy(&ShIcons, IconCache[set], sizeof(ShIcons));
+    else { ShLoadIcons(); memcpy(IconCache[set], &ShIcons, sizeof(ShIcons)); }
+    PAPXIMAGE *now = (PAPXIMAGE *)&ShIcons;
+    for (int i = 0; i < WinCount; i++)
+        for (ULONG k = 0; k < ICON_SLOTS; k++) if (Windows[i]->Icon && Windows[i]->Icon == old[k]) { Windows[i]->Icon = now[k]; break; }
+    IconsShown = set;
+    ShLoadInstalledPrograms();                       /* Apex Office's and Apex Plus's in the Start menu */
+    ShInvalidateStartMenu();
+    ShInvalidate(MakeRect(0, 0, W, H));
+    DbgPrint("Shell: icons: %s\n", ShIconSetNames[set]);
+}
+
+VOID ShSetIconSet(ULONG Set)
+{
+    ShIconSet = Set < ICONSET_COUNT ? Set : ICONSET_MATCH;
+    ShRefreshIcons();
+}
+
+BOOLEAN ShIconSetMissing(PCSTR Product)
+{
+    for (ULONG k = 0; k < ShProductCount; k++) {
+        if (_stricmp(ShProducts[k].Name, Product)) continue;
+        WCHAR p[260];
+        ShJoinPath(p, ARRAYSIZE(p), ShProducts[k].Folder, L"ICONS\\M8");
+        HANDLE h;
+        if (NT_SUCCESS(ZwOpenFile(&h, p, FILE_DIRECTORY_FILE))) { ZwClose(h); return FALSE; }
+        return TRUE;
+    }
+    return FALSE;
+}
+
 /* ------------------------------------------------------------ settings
    C:\Users\<you>\settings.ini once accounts exist, otherwise C:\ApexOS\settings.ini.
    A new account starts from the machine's C:\ApexOS\settings.ini, like Windows' Default profile. */
@@ -436,6 +528,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "SwapButtons")) ShSwapButtons = v != 0;
         else if (!_stricmp(buf, "DoubleClickMs") && v >= 200 && v <= 900) ShDoubleClickMs = v;
         else if (!_stricmp(buf, "ShutdownScreen") && v <= EXIT_MATCH) ShExitStyle = v;
+        else if (!_stricmp(buf, "IconSet") && v < ICONSET_COUNT) ShIconSet = v;
         else if (!_stricmp(buf, "NightLight")) ShNightLight = v != 0;
         else if (!_stricmp(buf, "FocusAssist")) ShFocusAssist = v != 0;
         else if (!_stricmp(buf, "DarkApps")) ShDarkApps = v != 0;
@@ -483,10 +576,10 @@ NTSTATUS ShSaveSettings(VOID)
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n"
-                       "NightLight=%u\r\nFocusAssist=%u\r\nDarkApps=%u\r\nGadgets=%u\r\nGadgetPos=%d,%d,%d,%d,%d,%d,%d,%d\r\n",
+                       "NightLight=%u\r\nFocusAssist=%u\r\nDarkApps=%u\r\nGadgets=%u\r\nGadgetPos=%d,%d,%d,%d,%d,%d,%d,%d\r\nIconSet=%u\r\n",
                        ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs, ShExitStyle,
                        ShNightLight ? 1 : 0, ShFocusAssist ? 1 : 0, ShDarkApps ? 1 : 0, ShGadgetsShown,
-                       ShGadgetX[0], ShGadgetY[0], ShGadgetX[1], ShGadgetY[1], ShGadgetX[2], ShGadgetY[2], ShGadgetX[3], ShGadgetY[3]);
+                       ShGadgetX[0], ShGadgetY[0], ShGadgetX[1], ShGadgetY[1], ShGadgetX[2], ShGadgetY[2], ShGadgetX[3], ShGadgetY[3], ShIconSet);
         n += _snprintf(text + n, sizeof(text) - n, "[Taskbar]\r\nAutoHide=%u\r\nSmallButtons=%u\r\nLocation=%u\r\nClock=%u\r\n"
                        "VolumeIcon=%u\r\nShowDesktopButton=%u\r\nStartMenu=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
                        ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop, ShTaskbar.MenuStyle);
@@ -574,6 +667,13 @@ static VOID ShComputeColors(VOID)
         ShColors.TitleTextInactive = ShDark ? RGB(150, 150, 150) : RGB(130, 130, 130);
         break;
     case STYLE_METRO:
+        if (ShLook == LOOK_METRO10) {                    /* Windows 10: plain title bars, the colour only round the edge */
+            ShColors.TitleBar = ShDark ? RGB(31, 31, 31) : RGB(255, 255, 255);
+            ShColors.TitleBarInactive = ShDark ? RGB(43, 43, 43) : RGB(255, 255, 255);
+            ShColors.TitleText = ShDark ? RGB(255, 255, 255) : RGB(0, 0, 0);
+            ShColors.TitleTextInactive = ShDark ? RGB(130, 130, 130) : RGB(153, 153, 153);
+            break;
+        }
         ShColors.TitleBar = ShDark ? ShMix(RGB(43, 43, 43), tint, 120) : tint;
         ShColors.TitleBarInactive = ShDark ? RGB(60, 60, 60) : RGB(235, 235, 235);
         ShColors.TitleText = RGB(255, 255, 255);
@@ -597,6 +697,7 @@ static VOID ShComputeColors(VOID)
         ShColors.TitleBar = ShColors.TitleBarInactive = tint;
         break;
     }
+    ShRefreshIcons();                              /* the theme's icons (Milestone 29) */
 }
 
 ULONG ShWallPictureTheme(ULONG Slot)
@@ -1778,10 +1879,36 @@ static VOID DrawMenu(PSURFACE s, const SH_MENU_ITEM *Items, ULONG Count, RECT R,
     }
 }
 
+/* menus fade in (Milestone 29): for their first moments they're mixed with what's under them */
+#define POPUP_FADE_MS 140
+static ULONGLONG PopupShownAt;
+static BOOLEAN PopupFading(VOID) { return PopupOpen && PopupShownAt && KeQueryTickCount() - PopupShownAt < POPUP_FADE_MS; }
 static VOID DrawPopup(PSURFACE s)
 {
     if (!PopupOpen) return;
+    RECT fb, b = PopupBounds();
+    PULONG under = NULL;
+    ULONG a = 255;
+    if (PopupFading() && IntersectRect(&fb, &s->Clip, &b)) {
+        a = (ULONG)((KeQueryTickCount() - PopupShownAt) * 255 / POPUP_FADE_MS);
+        under = ExAllocatePoolWithTag(NonPagedPool, (fb.right - fb.left) * (fb.bottom - fb.top) * 4, 'edaF');
+        if (under) for (LONG y = fb.top; y < fb.bottom; y++) memcpy(under + (y - fb.top) * (fb.right - fb.left), s->Bits + y * s->Stride + fb.left, (fb.right - fb.left) * 4);
+    }
     DrawMenu(s, PopupItems, PopupCount, PopupRect, PopupHot, SubOpen ? SubParent : -1);
+    if (under) {
+        ULONG ia = 255 - a;
+        LONG w = fb.right - fb.left;
+        for (LONG y = fb.top; y < fb.bottom; y++) {
+            PULONG d = s->Bits + y * s->Stride + fb.left, u = under + (y - fb.top) * w;
+            for (LONG x = 0; x < w; x++) {
+                ULONG m = d[x], o = u[x];
+                ULONG rb = ((m & 0xFF00FF) * a + (o & 0xFF00FF) * ia) >> 8 & 0xFF00FF;
+                ULONG g = ((m & 0x00FF00) * a + (o & 0x00FF00) * ia) >> 8 & 0x00FF00;
+                d[x] = 0xFF000000 | rb | g;
+            }
+        }
+        ExFreePool(under);
+    }
     if (SubOpen) DrawMenu(s, SubItems, SubCount, SubRect, SubHot, -1);
 }
 
@@ -2188,6 +2315,7 @@ VOID ShShowPopupMenu(PSHWINDOW Owner, const SH_MENU_ITEM *Items, ULONG Count, LO
     PopupRect = LayoutMenu(PopupItems, PopupCount, X, Y, 0);
     PopupOpen = TRUE;
     PopupHot = -1;
+    PopupShownAt = ShAnimations && ShStyle != STYLE_CLASSIC ? KeQueryTickCount() : 0;   /* Classic menus just appear, like 95's */
     ShInvalidate(PopupBounds());
     ShPlaySound(SND_MENU);
 }
@@ -4480,6 +4608,7 @@ VOID DesktopThread(PVOID Context)
     MousePropsInitialize();
     SystemRestoreInitialize();
     ThemeCreatorInitialize();
+    ApxVerInitialize();
     AppearanceInitialize();
     ScreenSaverInitialize();
     NotepadInitialize();
@@ -4526,6 +4655,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&MousePropsWindow);
     ShRegisterWindow(&SystemRestoreWindow);
     ShRegisterWindow(&ThemeCreatorWindow);
+    ShRegisterWindow(&ApxVerWindow);
     ShRegisterWindow(&BackgroundWindow);
     ShRegisterWindow(&WindowColorWindow);
     ShRegisterWindow(&ScreenSaverWindow);
@@ -4675,6 +4805,10 @@ VOID DesktopThread(PVOID Context)
         }
         ShGameDesktopTick();
         if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); ShGadgetsTick(); }
+        if (PopupShownAt) {                             /* the menu fading in: once more after it ends, at full strength */
+            ShInvalidate(PopupBounds());
+            if (!PopupFading()) PopupShownAt = 0; else ShWantFrames();
+        }
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
         ShFileOpsTick();

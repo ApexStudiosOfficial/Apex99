@@ -473,7 +473,6 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         ShRegisterWindow(&Win);
     }
     if (Args->Document) OfcDocOpen(&Doc, Args->Document);
-    ShOpenWindow(&Win);
-    ShBringToFront(&Win);
+    OfcOpen(&Bar, &Win, Args);                  /* the splash first, the first time (Milestone 29) */
     return STATUS_SUCCESS;
 }

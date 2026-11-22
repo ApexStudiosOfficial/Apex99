@@ -14,7 +14,9 @@ drawn by this script: no outside pictures.
 import sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mkassets
 from mkassets import _finish_icon, _grad_fill, _shadow, save_apxi
+mkassets.ICON_SETS = True      # each era's style too (Milestone 29)
 from PIL import Image, ImageDraw, ImageFilter
 
 out = sys.argv[1]

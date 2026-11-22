@@ -31,6 +31,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Event Viewer", "eventvwr.exe", "The system's event log: errors, warnings and information", &ShIcons.Events, NULL, OpenEventViewer, PC_CONTROL, FALSE },
     { "Apex Security", "apexsec.exe", "Antivirus: scan for threats, quarantine, real-time protection", &ShIcons.Security, &SecurityWindow, NULL, PC_SYSTEM, FALSE },
     { "System Restore", "rstrui.exe", "Undo system changes with a restore point", &ShIcons.CPanel, &SystemRestoreWindow, NULL, PC_SYSTEM, FALSE },
+    { "About ApexOS", "apxver.exe", "The version of ApexOS, and who it's licensed to", &ShIcons.Pc, &ApxVerWindow, NULL, PC_SYSTEM, FALSE },
     { "System Information", "msinfo32.exe", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, PC_SYSTEM, FALSE },
     { "Control Panel", "control.exe", "Display, background, sounds, taskbar...", &ShIcons.CPanel, &ControlPanelWindow, NULL, PC_MAIN, FALSE },
     { "Garbage Bin", "garbage", "Deleted files, until you empty it", &ShIcons.Garbage, &GarbageWindow, NULL, PC_SYSTEM, FALSE },
@@ -124,7 +125,7 @@ const SH_PROGRAM *ShFindProgram(PCSTR Name)
 {
     static const struct { PCSTR Alias, Exe; } aliases[] = {
         { "minesweeper", "winmine.exe" }, { "mine", "winmine.exe" }, { "computer", "explorer.exe" }, { "file explorer", "fileexplorer.exe" }, { "files", "fileexplorer.exe" },
-        { "syscheck", "msinfo32.exe" }, { "winver", "msinfo32.exe" }, { "sounds", "mmsys.cpl" }, { "display", "desk.cpl" },
+        { "syscheck", "msinfo32.exe" }, { "winver", "apxver.exe" }, { "sounds", "mmsys.cpl" }, { "display", "desk.cpl" },
         { "themes", "personalize" }, { "control panel", "control.exe" }, { "setup", "setup.exe" },
         { "netplwiz", "nusrmgr.cpl" }, { "recycle bin", "garbage" }, { "paint", "mspaint.exe" }, { "solitaire", "sol.exe" }, { "music", "wmplayer.exe" }, { "pinball", "pinball.exe" }, { "pictures", "photos.exe" }, { "photo viewer", "photos.exe" }, { "mplayer", "wmplayer.exe" }, { "klondike", "sol.exe" }, { "pbrush", "mspaint.exe" }, { "trash", "garbage" }, { "users", "nusrmgr.cpl" }, { "user accounts", "nusrmgr.cpl" },
         { "browser", "iexplore.exe" }, { "internet explorer", "iexplore.exe" }, { "internet", "iexplore.exe" }, { "web", "iexplore.exe" },

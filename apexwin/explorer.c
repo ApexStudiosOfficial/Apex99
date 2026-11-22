@@ -240,6 +240,15 @@ static VOID LoadDrives(VOID)
     for (WCHAR l = 'A'; l <= 'Z' && DriveCount < ARRAYSIZE(Drives); l++) {
         ULONG kind = IoQueryDriveKind(l);
         if (kind == DRIVE_KIND_NONE) continue;
+        if (kind == DRIVE_KIND_FLOPPY) {
+            /* Milestone 29: a floppy drive isn't read until it's opened, like Windows - an empty
+               drive takes seconds to answer, and Computer used to wait for it every time */
+            DRIVE *d = &Drives[DriveCount++];
+            memset(d, 0, sizeof(*d));
+            d->Letter = l;
+            d->Kind = kind;
+            continue;
+        }
         WCHAR root[] = L"X:\\";
         root[0] = l;
         HANDLE h;
@@ -360,8 +369,12 @@ static VOID Reload(VOID)
     if (Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) wcscpy(focus, Ex->Entries[Ex->Selected].Name);
     Ex->Count = 0;
     Ex->Renaming = FALSE;
+    ULONGLONG t0 = KeQueryTickCount();
     LoadDrives();
+    ULONGLONG t1 = KeQueryTickCount();
     LoadUserFolders();
+    ULONGLONG t2 = KeQueryTickCount();
+    if (t2 - t0 > 50) DbgPrint("Explorer: drives %u ms, user folders %u ms\n", (ULONG)(t1 - t0), (ULONG)(t2 - t1));
     if (Ex->CurPath[0]) {
         HANDLE h;
         NTSTATUS st = ZwOpenFile(&h, Ex->CurPath, FILE_DIRECTORY_FILE);
@@ -873,7 +886,9 @@ static VOID PaintComputer(PSHWINDOW w, PSURFACE s, RECT c)
         GdiDrawImage(s, DriveIcon(d, TRUE), r.left + 6, r.top + 8, 255);
         DriveName(d, b, sizeof(b));
         FontDrawFit(s, Apxw.FontUi, r.left + 62, r.top + 18, b, RGB(20, 30, 44), r.right - r.left - 68);
-        if (d->Empty) {
+        if (d->Kind == DRIVE_KIND_FLOPPY && !d->Total) {
+            FontDraw(s, Apxw.FontSmall, r.left + 62, r.top + 40, "Double-click to open", RGB(110, 120, 132));
+        } else if (d->Empty) {
             FontDraw(s, Apxw.FontSmall, r.left + 62, r.top + 40, d->Kind == DRIVE_KIND_CDROM ? "No disc" : "No disk", RGB(110, 120, 132));
         } else if (d->Cd) {
             ShFormatSize(t1, sizeof(t1), d->Total);
@@ -1710,8 +1725,12 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
 static VOID Opened(PSHWINDOW w)
 {
     Ex = Of(w);
+    ULONGLONG t0 = KeQueryTickCount();
     if (IoQueryDriveKind('C') == DRIVE_KIND_FIXED) ShEnsureUserFolders();
+    ULONGLONG t1 = KeQueryTickCount();
+    Ex->SeenGen = IoDriveGeneration;                     /* loaded now: the first tick needn't load it again */
     Reload();
+    DbgPrint("Explorer: opened in %u ms (user folders checked in %u ms)\n", (ULONG)(KeQueryTickCount() - t0), (ULONG)(t1 - t0));
 }
 
 VOID ExplorerInitialize(VOID)

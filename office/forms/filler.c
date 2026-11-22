@@ -501,7 +501,6 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
             if (UseTemplate(Args->Document)) { ValuesInit(&Form, &Values); Doc.Path[0] = 0; _snprintf(Doc.Name, sizeof(Doc.Name), "%s", Form.Title); Doc.Modified = FALSE; OfcDocTitle(&Doc); Bar.Backstage = FALSE; }
         } else OfcDocOpen(&Doc, Args->Document);
     }
-    ShOpenWindow(&Win);
-    ShBringToFront(&Win);
+    OfcOpen(&Bar, &Win, Args);                  /* the splash first, the first time (Milestone 29) */
     return STATUS_SUCCESS;
 }

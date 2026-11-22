@@ -232,8 +232,14 @@ def make_orb(size, out, hover=False):
 
 
 # ---------------------------------------------------------------- shell icons
+ICON_SETS = False      # Milestone 29: also write the icon in each era's style (iconsets.py)
+
+
 def _finish_icon(im, size, out):
     """im: RGBA PIL image at high resolution (straight alpha) -> APXI at size"""
+    if ICON_SETS:
+        import iconsets
+        iconsets.write_variants(im, size, out, save_apxi)
     arr = np.asarray(im).astype(np.float32) / 255
     pm = arr.copy(); pm[..., :3] *= pm[..., 3:4]
     pm_im = Image.fromarray((pm * 255 + 0.5).astype(np.uint8), 'RGBA').resize((size, size), Image.LANCZOS)
@@ -1111,6 +1117,8 @@ def icon_mediacenter(N=256):
 
 
 def make_icons(root):
+    global ICON_SETS
+    ICON_SETS = True
     os.makedirs(root, exist_ok=True)
     for name, fn in (('FOLDER', icon_folder), ('DOC', lambda: icon_document(lines=False)),
                      ('TXT', lambda: icon_document(lines=True)), ('HDD', lambda: icon_drive(cd=False)),
@@ -1405,7 +1413,9 @@ def _cover(im, w, h):
 
 # the themes' pictures (assets/wallpapers, at most 1920x1080) -> \SystemRoot\WEB\<NAME>.JPG and THUMB<n>.AIM
 THEME_WALLS = ['AURORA', 'MEADOW', 'LAGOON', 'SUNSET', 'MIDNIGHT', 'FLUENT', 'FLUENT', 'METROL', 'METROD',
-               'LUNAB', 'LUNAG', 'LUNAS', None, 'ECO']        # in the order of ShThemes; None = Classic
+               'LUNAB', 'LUNAG', 'LUNAS', None, 'ECO',        # in the order of ShThemes; None = Classic
+               '', '', '', '', '', '', '',                     # 15-21: Apex Plus's (on its disc)
+               'METRO15L', 'METRO15D']                         # Milestone 29
 
 
 def make_theme_wallpapers(web):
@@ -1414,6 +1424,7 @@ def make_theme_wallpapers(web):
     os.makedirs(web, exist_ok=True)
     for i, n in enumerate(THEME_WALLS):
         out = os.path.join(web, 'THUMB%d.AIM' % (i + 1))
+        if n == '': continue
         if n is None:
             im = Image.new('RGB', (160, 120), (0, 128, 128))          # Classic: the teal desktop
             d = ImageDraw.Draw(im)
@@ -1851,6 +1862,7 @@ def main():
     make_sample_pictures(os.path.join(root, 'APEX', 'MEDIA', 'PICTURES'), os.path.join(root, 'APEX', 'WEB'))
     mkmusic.make_all(os.path.join(root, 'APEX', 'MEDIA', 'MUSIC'))
     make_icons(os.path.join(root, 'APEX', 'SYSTEM32', 'ICONS'))
+    globals()['ICON_SETS'] = False
     make_user_pictures(os.path.join(root, 'APEX', 'SYSTEM32', 'ICONS'))
     print('mkassets: done')
 

@@ -287,6 +287,50 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 29
+
+**Upgrading from a running ApexOS.** Every ApexOS disc now has a `SETUP.EXE` in its root. Put the disc
+in a computer that already runs ApexOS (from the hard disk), open it in Computer and double-click
+SETUP.EXE. It shows what's on the computer and what's on the disc, then:
+
+1. makes a restore point (System Restore can take the computer back),
+2. copies the new system files over C:\ApexOS - accounts, passwords, files, settings, themes and
+   installed programs (Apex Office, Apex Plus, the games) are kept, and parts left out when ApexOS was
+   installed stay left out,
+3. writes the new start-up files in front of drive C: (and the UEFI ones in C:\EFI\BOOT),
+4. offers to restart into the new version.
+
+It works from Milestone 27 on (tested from 27 to 29). It refuses a disc for another edition (use the
+Full disc or your edition's), an older disc, and the wrong architecture (an x86 disc's SETUP.EXE on a
+64-bit ApexOS says so). Booting from the disc still installs or upgrades as before. Installing over
+Windows or Linux is next.
+
+**Icon sets.** Every icon - ApexOS's, Apex Office's and Apex Plus's - now comes in six styles:
+Fluent (the usual ones), Metro Classic (flat), Metro 2015 (flat and light with a fine outline), Aero
+(richer, with a glassy shine), Kid's Toy (bright, outlined, with a soft shadow) and Classic (chunky
+256-colour pixels). They follow the theme, or pick one in Personalize → **Icons** (the new link along
+the bottom). They're made by `tools/iconsets.py` from the same drawings, so every icon has every style.
+Apex Office or Apex Plus installed before this milestone keeps its own icons until it's installed
+again from a new disc; Personalize says so.
+
+**Metro 2015** (Light and Dark), in the Metro tab beside Metro Light and Dark (Windows 8's look):
+Windows 10's - plain white or near-black title bars edged with a line of the accent colour, the
+title on the left, wide flat caption buttons with the red close, a near-black Start menu with tiles
+and a dark taskbar, over beams of light (`tools/mkmetro15.py`).
+
+**The rest:**
+
+- **About ApexOS** (`apxver`, or `winver`): the edition with the family's logo, the version, build and
+  architecture, Apex Plus if installed, and who it's licensed to.
+- **Menus fade in** (about a seventh of a second), in every family but Classic, when animations are on.
+- **Apex Office's splash screen**: the program's colour, mark and name and "Starting..." for a moment
+  the first time it starts, like Office 2010's. A click or a key skips it.
+- **A Custom tab in Personalize** for installed themes (.apxtheme), shown only once one is installed.
+  Families with more than six themes page with arrows (Milestone 28).
+- **Computer opens quickly**: it used to try reading the floppy drive every time it opened (twice),
+  which on a real or VirtualBox floppy controller with no disk takes seconds. Now the floppy drive is
+  only read when you open it, like Windows ("Double-click to open").
+
 ### Milestone 28 — Apex Plus
 
 A new disc, **ApexPlus.iso**, in the spirit of Microsoft Plus!. Insert it in an installed ApexOS and

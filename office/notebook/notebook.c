@@ -1340,7 +1340,6 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         if (OfcHasExt(Args->Document, L".anb")) OpenDone(NULL, Args->Document);
         else OpenFolder(Args->Document);
     }
-    ShOpenWindow(&Win);
-    ShBringToFront(&Win);
+    OfcOpen(&Bar, &Win, Args);                  /* the splash first, the first time (Milestone 29) */
     return STATUS_SUCCESS;
 }

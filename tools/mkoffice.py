@@ -8,7 +8,9 @@ samples in OFFICE\\SAMPLES\\ (Setup copies them to Documents under longer names)
 """
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mkassets
 from mkassets import _finish_icon, _grad_fill, _shadow, FONTDIR
+mkassets.ICON_SETS = True      # each era's style too (Milestone 29)
 from PIL import Image, ImageDraw, ImageFont
 
 out = sys.argv[1]

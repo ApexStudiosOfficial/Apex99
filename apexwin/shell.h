@@ -94,7 +94,7 @@ typedef struct _APX_THEME {
     UCHAR Look;                 /* LOOK_*: a variation on its family's drawing */
     BOOLEAN Plus;               /* only once Apex Plus has installed its themes */
 } APX_THEME;
-enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE };
+enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE, LOOK_METRO10 };
 extern ULONG ShLook;            /* the current theme's */
 
 /* theme families (style.c) */
@@ -103,8 +103,8 @@ extern const PCSTR ShStyleNames[STYLE_COUNT];
 extern ULONG ShStyle;           /* the current theme's family */
 extern BOOLEAN ShDark;
 
-#define SH_BUILTIN_THEMES 21     /* 14..20: Apex Plus's (Milestone 28) */
-#define SH_THEME_COUNT 29       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
+#define SH_BUILTIN_THEMES 23     /* 14..20: Apex Plus's (Milestone 28); 21, 22: Metro 2015 (Milestone 29) */
+#define SH_THEME_COUNT 31       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
 #define SH_DEFAULT_THEME 5      /* Fluent Dark */
 extern APX_THEME ShThemes[SH_THEME_COUNT];
 
@@ -394,6 +394,8 @@ NTSTATUS ShSavePicture(PCWSTR Path, PSURFACE S);       /* .png .jpg .gif .bmp, b
 BOOLEAN  ShIsPictureFileName(PCWSTR Name);
 BOOLEAN  ShIsAudioFileName(PCWSTR Name);
 extern SHWINDOW SolitaireWindow;
+extern SHWINDOW ApxVerWindow;                /* About ApexOS: apxver, winver (Milestone 29) */
+VOID ApxVerInitialize(VOID);
 /* playing cards, as Solitaire draws them (Milestone 28: for the Apex Plus card games).
    Card = suit * 13 + rank: suits clubs, diamonds, hearts, spades; rank 0 = ace .. 12 = king */
 #define SH_CARD_W 71
@@ -722,6 +724,13 @@ typedef struct _SH_ICONS {
               Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16, Mouse, Mouse16;
 } SH_ICONS;
 extern SH_ICONS ShIcons;
+/* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */
+enum { ICONSET_MATCH, ICONSET_FLUENT, ICONSET_METRO8, ICONSET_METRO10, ICONSET_AERO, ICONSET_LUNA, ICONSET_CLASSIC, ICONSET_COUNT };
+extern ULONG ShIconSet;                      /* the choice (settings.ini IconSet=); MATCH follows the theme */
+extern const PCSTR ShIconSetNames[ICONSET_COUNT];
+ULONG ShEffectiveIconSet(VOID);
+VOID  ShSetIconSet(ULONG Set);               /* and puts the icons on screen */
+BOOLEAN ShIconSetMissing(PCSTR Product);     /* an installed product that came before icon sets (reinstall it for them) */
 
 
 /* windows for ported programs (gamewin.c): usable from the program's own threads */

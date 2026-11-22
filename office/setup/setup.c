@@ -459,6 +459,22 @@ static VOID StartCopy(VOID)
         AddJob(Source, Icons16[i], Target, Icons16[i], TRUE);
     }
     AddJob(Source, L"OFFICE.AIM", Target, L"PRODUCT.AIM", TRUE);
+    /* the icons in each era's style (Milestone 29): ICONS\<set> on the disc and in the program's folder */
+    static const PCWSTR sets[] = { L"CLASSIC", L"LUNA", L"AERO", L"M8", L"M10" };
+    for (int k = 0; k < (int)ARRAYSIZE(sets); k++) {
+        WCHAR from[260], to[260], rel[32];
+        _snwprintf(rel, ARRAYSIZE(rel), L"ICONS\\%s", sets[k]);
+        ShJoinPath(from, ARRAYSIZE(from), Source, rel);
+        ShJoinPath(to, ARRAYSIZE(to), Target, rel);
+        MakeFolders(to);
+        for (int i = 0; i < PROGRAMS; i++) {
+            if (!Want[i] || !Has(i)) continue;
+            WCHAR ic[32];
+            RtlAnsiToUnicode(ic, ARRAYSIZE(ic), Programs[i].Icon);
+            AddJob(from, ic, to, ic, TRUE);
+            AddJob(from, Icons16[i], to, Icons16[i], TRUE);
+        }
+    }
     if (Want[C_FONTS]) {
         /* the disc's FONTS folder (beside OFFICE), to Program Files\Apex Office\FONTS, where the programs look */
         WCHAR from[260], to[260];

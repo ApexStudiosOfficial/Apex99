@@ -1300,6 +1300,98 @@ VOID OfcInit(OFC_BAR *B, PAPEX_PROGRAM_ARGS Args)
     }
 }
 
+/* ============================================================ the splash (Milestone 29)
+   Like Office 2010's: a white card with the program's mark in its colour, its name, and
+   "Starting..." while it gets ready; then the window. A click on it, or Esc, skips it. */
+static SHWINDOW Splash;
+static PSHWINDOW SplashMain;
+static OFC_BAR *SplashBar;
+static ULONGLONG SplashAt;
+#define SPLASH_MS 1600
+
+static VOID SplashDone(VOID)
+{
+    if (!SplashMain) return;
+    PSHWINDOW m = SplashMain;
+    SplashMain = NULL;
+    ShCloseWindow(&Splash);
+    ShOpenWindow(m);
+    ShBringToFront(m);
+}
+
+static VOID SplashPaint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    const OFC_APP *a = SplashBar ? SplashBar->App : NULL;
+    ULONG acc = a ? a->Accent : RGB(43, 87, 154), dark = a ? a->AccentDark : RGB(28, 62, 116);
+    for (LONG i = 8; i >= 1; i--)                                     /* its shadow */
+        GdiRoundRect(s, (RECT){ c.left + 8 - i, c.top + 8 - i + 3, c.right - 8 + i, c.bottom - 8 + i + 3 }, 6 + i, ARGB(8, 0, 0, 0), ARGB(10, 0, 0, 0));
+    RECT card = { c.left + 8, c.top + 8, c.right - 8, c.bottom - 8 };
+    GdiRoundRect(s, card, 6, RGB(255, 255, 255), RGB(246, 247, 249));
+    GdiRoundFrame(s, card, 6, RGB(200, 204, 212));
+    /* a band of the program's colour down the left, with its mark */
+    RECT band = { card.left, card.top, card.left + 120, card.bottom };
+    GdiRoundRect(s, band, 6, acc, dark);
+    GdiFillRect(s, MakeRect(band.right - 6, band.top, 6, band.bottom - band.top), dark);
+    GdiSoftGlow(s, band.left + 60, band.top + 70, 70, ARGB(70, 255, 255, 255));
+    RECT tile = MakeRect(band.left + 28, band.top + 46, 64, 64);
+    GdiRoundRect(s, tile, 8, RGB(255, 255, 255), RGB(236, 240, 246));
+    if (a) OfcGlyphLarge(s, MakeRect(tile.left + 16, tile.top + 16, 32, 32), a->Glyph);
+    LONG x = band.right + 24;
+    FontDraw(s, Apxw.FontUi, x, card.top + 40, "Apex Office", RGB(110, 116, 126));
+    FontDraw(s, Apxw.FontDisplay, x, card.top + 84, a ? a->Name : "Apex Office", acc);
+    FontDraw(s, Apxw.FontSmall, x, card.top + 106, a && a->Tagline ? a->Tagline : "", RGB(110, 116, 126));
+    /* starting: dots that run along */
+    FontDraw(s, Apxw.FontUi, x, card.bottom - 30, "Starting...", RGB(70, 76, 86));
+    ULONG t = (ULONG)(KeQueryTickCount() - SplashAt);
+    for (int k = 0; k < 5; k++) {
+        LONG p = (LONG)((t / 6 + (ULONG)k * 18) % 240);
+        if (p > 200) continue;
+        LONG dx = x + 90 + p;
+        GdiRoundRect(s, MakeRect(dx, card.bottom - 38, 5, 5), 2, acc, acc);
+    }
+    FontDraw(s, Apxw.FontSmall, card.right - 16 - FontMeasure(Apxw.FontSmall, "Copyright (c) Apex Studios"), card.top + 22, "Copyright (c) Apex Studios", RGB(150, 154, 162));
+}
+
+static int SplashHit(PSHWINDOW w, LONG x, LONG y, RECT c) { UNREFERENCED_PARAMETER(w); UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(c); return 1; }
+static VOID SplashClick(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl) { UNREFERENCED_PARAMETER(w); UNREFERENCED_PARAMETER(id); UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl); SplashDone(); }
+static VOID SplashKey(PSHWINDOW w, PKEY_EVENT k) { UNREFERENCED_PARAMETER(w); if (!k->Up) SplashDone(); }
+static VOID SplashTick(PSHWINDOW w)
+{
+    if (!SplashMain) return;
+    if (KeQueryTickCount() - SplashAt >= SPLASH_MS) { SplashDone(); return; }
+    ShInvalidateWindow(w);
+    ShWantFrames();
+}
+
+VOID OfcOpen(OFC_BAR *B, PSHWINDOW Main, PAPEX_PROGRAM_ARGS Args)
+{
+    static BOOLEAN registered;
+    if (!Args || !Args->FirstRun || Main->Open || SplashMain) { ShOpenWindow(Main); ShBringToFront(Main); return; }
+    if (!registered) {
+        registered = TRUE;
+        Splash.Title = B && B->App ? B->App->Name : "Apex Office";
+        Splash.Icon = Main->Icon;
+        Splash.Frameless = TRUE;
+        Splash.Dialog = TRUE;
+        Splash.FixedSize = TRUE;
+        Splash.NoDarkFilter = TRUE;
+        Splash.Paint = SplashPaint;
+        Splash.HitTest = SplashHit;
+        Splash.Click = SplashClick;
+        Splash.Key = SplashKey;
+        Splash.Tick = SplashTick;
+        ShRegisterWindow(&Splash);
+    }
+    RECT wa = ShWorkArea();
+    Splash.Rect = MakeRect(wa.left + (wa.right - wa.left - 476) / 2, wa.top + (wa.bottom - wa.top - 236) / 2, 476, 236);
+    SplashBar = B;
+    SplashMain = Main;
+    SplashAt = KeQueryTickCount();
+    ShOpenWindow(&Splash);
+    ShBringToFront(&Splash);
+}
+
 /* ============================================================ files */
 BOOLEAN OfcDocumentsFolder(PWCHAR Out, ULONG Chars)
 {
