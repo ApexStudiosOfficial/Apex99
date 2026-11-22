@@ -582,9 +582,17 @@ VOID     LogonSetMessage(PCSTR Text);             /* NULL = back to the tiles */
 VOID     LogonSetBusy(BOOLEAN Busy);              /* the spinning ring beside "Welcome" / "Logging off..." */
 RECT     LogonSpinnerRect(VOID);                  /* where it is (to redraw just that) */
 VOID     LogonPaint(PSURFACE s, LONG W, LONG H);
-VOID     LogonPaintPreview(PSURFACE s, LONG W, LONG H, BOOLEAN Box);   /* the Control Panel's Login Screen preview */
+VOID     LogonPaintPreview(PSURFACE s, LONG W, LONG H, BOOLEAN Box, ULONG Style);   /* previews (Login Screen, Personalize) */
+BOOLEAN  LogonNeedsFrame(VOID);                   /* the lock screen's clock or its lifting wants a redraw */
 BOOLEAN  ShLogonBoxStyle(VOID);                   /* the Log On box instead of the Welcome screen (logon.ini) */
 NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box);
+/* the boot screen's and login screen's looks (bootstyle.c, Milestone 26) */
+enum { SCREEN_FLUENT, SCREEN_METRO8, SCREEN_METRO10, SCREEN_AERO, SCREEN_XP, SCREEN_STYLES };
+extern PCSTR const ShScreenStyleNames[SCREEN_STYLES];
+ULONG    ShBootScreenStyle(VOID);
+ULONG    ShLoginScreenStyle(VOID);
+NTSTATUS ShSetBootScreenStyle(ULONG Style);       /* STATUS_NOT_FOUND: saved, but not started from an installed ApexOS */
+NTSTATUS ShSetLoginScreenStyle(ULONG Style);
 extern SHWINDOW LogonStyleWindow;
 VOID     LogonStyleInitialize(VOID);
 VOID     LogonMouse(LONG x, LONG y, BOOLEAN Down);

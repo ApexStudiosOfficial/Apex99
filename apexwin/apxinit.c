@@ -210,7 +210,7 @@ static VOID SplashBackground(PSURFACE S, RECT Clip)
 }
 
 /*
- * The boot screen of an installed ApexOS, like Windows XP's: black, the ApexOS logo with the
+ * The Kid's Toy boot screen of an installed ApexOS, like Windows XP's: black, the ApexOS logo with the
  * edition's name, and under it a framed bar where three blocks glide across, again and again,
  * in the edition's colour. Setup wrote the edition into the boot files (\APEX\EDITION.INI, a
  * boot module: the disk isn't readable yet when this starts).
@@ -227,19 +227,31 @@ static ULONG EditionColor(PCSTR Name)
     return RGB(48, 110, 230);
 }
 
-static PCSTR BootEdition(PCHAR Buf, ULONG Size)
+/* a "Key=" line of \APEX\EDITION.INI (Setup's boot module; Personalize rewrites its BootScreen= line) */
+static PCSTR BootIni(PCSTR Key, PCHAR Buf, ULONG Size)
 {
-    ULONG n;
+    ULONG n, kl = (ULONG)strlen(Key);
     PCHAR d = KeFindBootModule("\\APEX\\EDITION.INI", &n);
     if (!d) return NULL;
-    for (ULONG i = 0; i + 8 < n; i++) {
-        if ((i && d[i - 1] != '\n') || _strnicmp(d + i, "Edition=", 8)) continue;
+    for (ULONG i = 0; i + kl < n; i++) {
+        if ((i && d[i - 1] != '\n') || _strnicmp(d + i, Key, kl)) continue;
         ULONG k = 0;
-        for (ULONG j = i + 8; j < n && d[j] != '\r' && d[j] != '\n' && k + 1 < Size; j++) Buf[k++] = d[j];
+        for (ULONG j = i + kl; j < n && d[j] != '\r' && d[j] != '\n' && k + 1 < Size; j++) Buf[k++] = d[j];
+        while (k && Buf[k - 1] == ' ') k--;
         Buf[k] = 0;
         return k ? Buf : NULL;
     }
     return NULL;
+}
+static PCSTR BootEdition(PCHAR Buf, ULONG Size) { return BootIni("Edition=", Buf, Size); }
+
+/* which boot screen: Fluent unless the boot files say otherwise (the order of SCREEN_* in shell.h) */
+enum { BS_FLUENT, BS_METRO8, BS_METRO10, BS_AERO, BS_XP };
+static ULONG BootScreen(VOID)
+{
+    CHAR b[8];
+    PCSTR v = BootIni("BootScreen=", b, sizeof(b));
+    return v && v[0] >= '0' && v[0] <= '4' ? (ULONG)(v[0] - '0') : BS_FLUENT;
 }
 
 static ULONG Shade(ULONG c, int Pct)                            /* lighter (+) or darker (-) */
@@ -250,9 +262,8 @@ static ULONG Shade(ULONG c, int Pct)                            /* lighter (+) o
     return RGB(r, g, b);
 }
 
-static VOID SplashThread(PVOID Context)
+static VOID XpSplash(VOID)
 {
-    UNREFERENCED_PARAMETER(Context);
     PSURFACE s = Apxw.Back;
     LONG W = Apxw.Width, H = Apxw.Height;
     RECT full = { 0, 0, W, H };
@@ -302,6 +313,106 @@ static VOID SplashThread(PVOID Context)
         frame++;
         KeSleepMs(33);
     }
+}
+
+/*
+ * The other boot screens (Milestone 26), all on black:
+ *   Aero (Windows 7): four coloured lights swirl in and become the glowing logo, "Starting ApexOS" under it
+ *   Metro Classic (Windows 8): the logo, and dots chasing round a ring under it
+ *   Metro 2015 (Windows 10): the same, the logo smaller and higher, the dots further down
+ *   Fluent (Windows 11): the logo, and an arc turning under it
+ */
+static VOID SplashDots(PSURFACE s, LONG cx, LONG cy, LONG R, ULONG Ms)
+{
+    ULONG t = Ms % 2200;
+    for (int i = 0; i < 5; i++) {
+        LONG p = (LONG)t - i * 120;
+        if (p < 0 || p > 1700) continue;
+        LONG u = p * 1024 / 1700, ang = u + 768 - 150 * GdiSin(u) / 4096;
+        LONG x = cx + R * GdiCos(ang) / 4096, y = cy + R * GdiSin(ang) / 4096;
+        ULONG a = p > 1500 ? (ULONG)(1700 - p) * 255 / 200 : 255;
+        GdiRoundRect(s, MakeRect(x - 2, y - 2, 5, 5), 2, ARGB(a, 255, 255, 255), ARGB(a, 255, 255, 255));
+    }
+}
+static VOID SplashArc(PSURFACE s, LONG cx, LONG cy, LONG R, ULONG Ms)
+{
+    LONG start = (LONG)(Ms % 1000) * 1024 / 1000;
+    LONG len = 120 + (LONG)(380 * (GdiSin((LONG)(Ms % 1600) * 1024 / 1600) + 4096) / 8192);
+    for (LONG k = 0; k <= len; k += 6) {
+        LONG ang = start + k, x = cx + R * GdiCos(ang) / 4096, y = cy + R * GdiSin(ang) / 4096;
+        GdiRoundRect(s, MakeRect(x - 2, y - 2, 4, 4), 2, RGB(255, 255, 255), RGB(255, 255, 255));
+    }
+}
+
+static VOID ModernSplash(ULONG Style)
+{
+    PSURFACE s = Apxw.Back;
+    LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
+    RECT full = { 0, 0, W, H };
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
+    LONG logo = Style == BS_METRO8 ? 128 : Style == BS_METRO10 ? 104 : Style == BS_FLUENT ? 96 : 112;
+    LONG ly = Style == BS_METRO10 ? H / 2 - 150 : Style == BS_AERO ? H / 2 - 110 : H / 2 - 120;
+    LONG sy = Style == BS_METRO10 ? H / 2 + 130 : H / 2 + 90;          /* the spinner */
+    RECT stage = MakeRect(0, ly - 80, W, sy + 60 - (ly - 80));
+    GdiSetClip(s, NULL);
+    GdiFillRect(s, full, RGB(0, 0, 0));
+    ApxwPresent(s, full);
+    ULONGLONG start = KeQueryTickCount();
+    ULONG frame = 0;
+    while (SplashRunning) {
+        ULONG ms = (ULONG)(KeQueryTickCount() - start);
+        if (DisplayTakenOver || (frame && frame % 15 == 0)) {
+            DisplayTakenOver = FALSE;
+            GdiSetClip(s, NULL);
+            GdiFillRect(s, full, RGB(0, 0, 0));
+            ApxwPresent(s, full);
+        }
+        GdiSetClip(s, &stage);
+        GdiFillRect(s, stage, RGB(0, 0, 0));
+        if (Style == BS_AERO) {
+            /* the lights: red, green, blue and yellow, circling in for 1.6 s, then the logo glowing */
+            static const ULONG lights[4] = { RGB(240, 70, 40), RGB(120, 200, 40), RGB(40, 140, 240), RGB(250, 200, 40) };
+            LONG lcx = cx, lcy = ly + logo / 2;
+            if (ms < 1600) {
+                LONG left = 1600 - (LONG)ms, r = 150 * left / 1600;
+                for (int i = 0; i < 4; i++) {
+                    LONG ang = i * 256 + (LONG)ms * 700 / 1000;
+                    LONG x = lcx + r * GdiCos(ang) / 4096, y = lcy + r * GdiSin(ang) / 4096 * 2 / 3;
+                    GdiSoftGlow(s, x, y, 26 + (1600 - left) / 60, (ULONG)(200 << 24) | (lights[i] & 0xFFFFFF));
+                    GdiSoftGlow(s, x, y, 8, ARGB(230, 255, 255, 255));
+                }
+            }
+            ULONG a = ms < 1300 ? 0 : MIN((ms - 1300) * 255 / 700, 255u);
+            if (a) {
+                ULONG pulse = 60 + (ULONG)(30 * (GdiSin((LONG)(ms % 2400) * 1024 / 2400) + 4096) / 8192);
+                GdiSoftGlow(s, lcx, lcy, logo, ARGB(pulse * a / 255, 60, 140, 255));
+                if (mark) GdiDrawImageScaled(s, mark, MakeRect(cx - logo / 2, ly, logo, logo), a);
+                PCSTR t = "Starting ApexOS";
+                LONG tw = FontMeasure(Apxw.FontDisplay, t);
+                FontDraw(s, Apxw.FontDisplay, cx - tw / 2, ly + logo + 70, t, ARGB(a, 255, 255, 255));
+            }
+        } else {
+            ULONG a = MIN(ms * 255 / 500, 255u);
+            if (mark) GdiDrawImageScaled(s, mark, MakeRect(cx - logo / 2, ly, logo, logo), a);
+            if (ms > 600) {
+                if (Style == BS_FLUENT) SplashArc(s, cx, sy, 16, ms);
+                else SplashDots(s, cx, sy, Style == BS_METRO8 ? 20 : 17, ms);
+            }
+        }
+        GdiSetClip(s, NULL);
+        ApxwPresent(s, stage);
+        frame++;
+        KeSleepMs(25);
+    }
+}
+
+static VOID SplashThread(PVOID Context)
+{
+    UNREFERENCED_PARAMETER(Context);
+    ULONG style = BootScreen();
+    DbgPrint("Boot: boot screen %u\n", style);
+    if (style == BS_XP) XpSplash();
+    else ModernSplash(style);
     KeSetEvent(&SplashStopped, 0, FALSE);
 }
 

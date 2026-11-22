@@ -1,4 +1,4 @@
-# ApexOS — Milestone 25
+# ApexOS — Milestone 26
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M26) | **Milestone 26**: five boot screens and five login screens to choose from in Personalize (Windows 11, 8, 10, Vista/7 and XP looks; Fluent's by default), the lock screen of Windows 8 to 11, and Start menus that fade in (Aero, Kid's Toy) or slide up (Fluent, Metro) |
 | `ApexOS-<Edition>-<arch>.iso` (M25) | **Milestone 25**: a thin taskbar (Aero's orb stands out of it like Vista's), programs pinned to the taskbar, icon-only buttons that combine by program (or not), a Windows 7 network chooser with Wi-Fi (WPA2-Personal) and a simulated adapter to try it, detection of Intel Wi-Fi cards, and Theme Creator in Ultimate: your own themes as .apxtheme files that install on any edition but Server |
 | `ApexOS-<Edition>-<arch>.iso` (M24) | **Milestone 24**: deeper Kid's Toy (XP Luna) and Classic (Windows 9x) taskbars and Start buttons, a Windows 9x Start menu with the banner down its side (Classic's default, and a choice for every theme in Taskbar Properties), a Windows 10 Start menu for Metro and a Windows 11 one for Fluent; Control Panel by category or icons, centred, with search; System Information like Windows 7's; Select, Text, Crop, Rotate and Zoom in Apex Paint; Custom fields, sound and keyboard play in Minesweeper; Vegas scoring, timed games, card backs and Hint in Solitaire; Update and History in Apex Security; Services and Performance Monitor in Administrative Tools |
 | `ApexOS-<Edition>-<arch>.iso` (M23) | **Milestone 23**: exFAT and NTFS drives (read and write) next to FAT, GPT disks, SATA (AHCI) disks and DVD drives, USB keyboards and mice, USB 3 (xHCI) controllers and USB hubs, starting from a USB drive made in Rufus's **ISO Image** mode as well as DD mode, and NVIDIA and AMD cards named by family on the Standard VGA driver |
@@ -44,7 +45,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M7.iso` | Control Panel: screen resolution, desktop background and window colour, taskbar settings, screen savers |
 | `ApexOS-M6.iso` | System sounds and sound schemes, proper error dialogs, the copy/move progress window, drive Properties, the desktop right-click menu and desktop files |
 
-The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`, `m25`), so any of them can be rebuilt.
+The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`, `m25`, `m26`), so any of them can be rebuilt.
 
 ## Running it in VirtualBox
 
@@ -285,6 +286,36 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
+
+### Milestone 26
+
+**Boot and login screens.** Personalize has a new "Boot and login screens" section with a choice
+of five looks for each:
+
+| Choice | Boot screen | Login screen |
+|---|---|---|
+| **Fluent** (Windows 11 style, the default) | the logo on black, an arc turning under it | the lock screen with the time centred at the top; then the blurred background, your round account picture, and a rounded password box |
+| **Metro Classic** (Windows 8 style) | the logo, dots chasing round a ring | the lock screen with a big clock in the corner; then a coloured screen with your picture, your name and the password box beside it |
+| **Metro 2015** (Windows 10 style) | the logo, the dots further down | the lock screen with the clock in the corner; then the blurred background with your round picture, and the other accounts in the bottom-left corner |
+| **Aero** (Windows Vista/7 style) | four coloured lights swirl together into the glowing logo, "Starting ApexOS" | the Welcome screen as it was: account tiles on the logon picture |
+| **Kid's Toy** (Windows XP style) | the previous boot screen: the logo and three blocks gliding along a bar | blue bands, the logo on the left, the accounts listed on the right, "Turn off ApexOS" in the corner |
+
+The lock screen of the Windows 8 to 11 looks goes up when you click or press a key. Both choices
+belong to the computer, so only an administrator can change them. If the Login Box (Control
+Panel, Login Screen) is on, the login screen choice is greyed out, with a link to turn Login
+Screen back on. The Command Prompt's `SCREENS` command shows and changes both too
+(`screens boot 4`, `screens login 2`). The boot screen is chosen before any disk can be read, so the choice is also
+written into the boot files in front of drive C:; starting from the disc always shows Setup's
+own boot screen.
+
+**Start menu animation.** With Aero and Kid's Toy the Start menu fades in, like Windows 7 and XP.
+With Fluent and Metro it slides up out of the taskbar as it fades in, like Windows 10 and 11
+(down, with the taskbar at the top). Classic shows it straight away, like Windows 95. Turning
+off animations in the display settings turns this off too; hold Shift for slow motion.
+
+**Fixes.** Since Milestone 25, the settings saved after the theme's name (the glass, taskbar
+buttons, pinned programs and more) weren't read back at startup; they are again. Choosing
+an installed custom theme in Personalize could adjust the glass slider instead.
 
 ### Milestone 25
 

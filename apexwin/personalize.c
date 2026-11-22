@@ -6,7 +6,16 @@
  */
 #include "shell.h"
 
-enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 16, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_LINK = 40, EL_TAB = 50 };
+enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_LINK = 40, EL_TAB = 50,
+       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, CMD_BOOT = 100, CMD_LOGIN = 110 };
+
+/* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
+static ULONG BootStyle, LoginStyle;
+static BOOLEAN LoginBox;
+static CHAR ScreenNote[160];
+static PCSTR const ScreenShort[SCREEN_STYLES] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
+                                                  "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)" };
+static VOID ReadScreens(VOID) { BootStyle = ShBootScreenStyle(); LoginStyle = ShLoginScreenStyle(); LoginBox = ShLogonBoxStyle(); }
 
 #define TILE_W  176
 #define TILE_H  150
@@ -59,6 +68,10 @@ static RECT TrackRect(RECT c) { return (RECT){ c.left + 230, GlassTop(c) + 34, c
 static RECT SliderHitRect(RECT c) { RECT t = TrackRect(c); return (RECT){ t.left - 10, t.top - 12, t.right + 10, t.bottom + 12 }; }
 static RECT CheckRect(RECT c) { return MakeRect(c.left + 108, GlassTop(c) + 58, 200, 18); }
 static RECT DefaultsRect(RECT c) { return MakeRect(c.right - 156, GlassTop(c) + 52, 140, 28); }
+static LONG ScreensTop(RECT c) { return GlassTop(c) + 92; }
+static RECT BootCombo(RECT c) { return MakeRect(c.left + 112, ScreensTop(c) + 18, 196, 26); }
+static RECT LoginCombo(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 18, MIN(196, c.right - c.left - 436), 26); }
+static RECT LoginLink(RECT c) { return MakeRect(c.left + 24, ScreensTop(c) + 50, c.right - c.left - 48, 16); }
 static RECT LinkRect(RECT c, int i) { return MakeRect(c.left + 16 + i * 150, c.bottom - 58, 142, 50); }
 static RECT StatusRectP(RECT c) { return MakeRect(c.left + 24, c.bottom - 74, c.right - c.left - 200, 14); }
 
@@ -176,6 +189,23 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     ShDrawCheckbox(s, ck.left, ck.top + 2, ShSettings.Transparency, w->Hot == EL_TRANSP);
     FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 14, "Enable transparency", RGB(20, 30, 44));
 
+    /* the boot and login screens (read again now and then: Login Screen may have changed the box) */
+    static ULONGLONG lastRead;
+    if (ShTicks() - lastRead > 1500) { lastRead = ShTicks(); ReadScreens(); }
+    LONG sy = ScreensTop(c);
+    FontDraw(s, Apxw.FontUiBold, x, sy + 8, "Boot and login screens", RGB(40, 52, 68));
+    LONG bw2 = FontMeasure(Apxw.FontUiBold, "Boot and login screens") + 10;
+    GdiFillRect(s, MakeRect(x + bw2, sy + 3, c.right - x - 24 - bw2, 1), RGB(214, 224, 236));
+    FontDraw(s, Apxw.FontUi, x, sy + 36, "Boot screen:", RGB(40, 52, 68));
+    ShDrawCombo(s, BootCombo(c), ScreenShort[BootStyle], w->Hot == EL_BOOT, TRUE);
+    FontDraw(s, Apxw.FontUi, c.left + 330, sy + 36, "Login screen:", LoginBox ? RGB(150, 156, 166) : RGB(40, 52, 68));
+    ShDrawCombo(s, LoginCombo(c), ScreenShort[LoginStyle], w->Hot == EL_LOGIN && !LoginBox, !LoginBox);
+    if (LoginBox) {                                   /* the Login Box replaces the screen: say how to have it back */
+        RECT l = LoginLink(c);
+        FontDrawFit(s, Apxw.FontSmall, l.left, l.top + 12, "The Login Box is on, so the login screen isn't used. Click here to turn on Login Screen.",
+                    w->Hot == EL_LOGINLINK ? RGB(0, 102, 204) : RGB(170, 90, 20), l.right - l.left);
+    } else if (ScreenNote[0]) FontDrawFit(s, Apxw.FontSmall, x, sy + 62, ScreenNote, RGB(90, 104, 122), c.right - x - 24);
+
     /* footer */
     ShDrawButton(s, DefaultsRect(c), "Restore defaults", w->Hot == EL_DEFAULTS, w->Pressed == EL_DEFAULTS);
     /* the links along the bottom, like Windows 7 */
@@ -215,6 +245,12 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     if (PtInRect(&r, x, y)) return EL_TRANSP;
     r = DefaultsRect(c);
     if (PtInRect(&r, x, y)) return EL_DEFAULTS;
+    r = BootCombo(c);
+    if (PtInRect(&r, x, y)) return EL_BOOT;
+    r = LoginCombo(c);
+    if (PtInRect(&r, x, y) && !LoginBox) return EL_LOGIN;
+    r = LoginLink(c);
+    if (PtInRect(&r, x, y) && LoginBox) return EL_LOGINLINK;
     for (int i = 0; i < 4; i++) { r = LinkRect(c, i); if (PtInRect(&r, x, y)) return EL_LINK + i; }
     return 0;
 }
@@ -250,6 +286,17 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     } else if (id == EL_TRANSP) {
         ShApplyGlass(ShSettings.Intensity, !ShSettings.Transparency);
         ShSaveSettings();
+    } else if (id == EL_BOOT || id == EL_LOGIN) {
+        static SH_MENU_ITEM m[SCREEN_STYLES];
+        ULONG cur = id == EL_BOOT ? BootStyle : LoginStyle;
+        for (int i = 0; i < SCREEN_STYLES; i++)
+            m[i] = (SH_MENU_ITEM){ ShScreenStyleNames[i], (id == EL_BOOT ? CMD_BOOT : CMD_LOGIN) + i, FALSE, cur == (ULONG)i, .Radio = TRUE };
+        RECT r = id == EL_BOOT ? BootCombo(ShClientRect(w)) : LoginCombo(ShClientRect(w));
+        ShShowPopupMenu(w, m, SCREEN_STYLES, r.left, r.bottom + 1);
+        return;
+    } else if (id == EL_LOGINLINK) {
+        ShOpenWindow(&LogonStyleWindow);
+        return;
     } else if (id >= EL_LINK && id < EL_LINK + 4) {
         static PSHWINDOW const targets[4] = { &BackgroundWindow, &WindowColorWindow, &SoundsWindow, &ScreenSaverWindow };
         ShOpenWindow(targets[id - EL_LINK]);
@@ -283,6 +330,27 @@ static VOID OpenedP(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
     Family = ShStyle;                           /* start on the current theme's family */
+    ReadScreens();
+    ScreenNote[0] = 0;
+}
+
+static VOID ScreenCommand(PSHWINDOW w, int Cmd)
+{
+    BOOLEAN boot = Cmd >= CMD_BOOT && Cmd < CMD_BOOT + SCREEN_STYLES;
+    ULONG style = (ULONG)(Cmd - (boot ? CMD_BOOT : CMD_LOGIN));
+    if (style >= SCREEN_STYLES) return;
+    if (!ShIsAdmin()) {
+        ShErrorBox(w, "Personalize", "The boot and login screens are the computer's: only an administrator can change them.");
+        return;
+    }
+    NTSTATUS st = boot ? ShSetBootScreenStyle(style) : ShSetLoginScreenStyle(style);
+    if (boot && st == STATUS_NOT_FOUND)
+        strcpy(ScreenNote, "Saved. ApexOS shows it when it starts from the hard disk it's installed on, not from the disc.");
+    else if (!NT_SUCCESS(st))
+        _snprintf(ScreenNote, sizeof(ScreenNote), "That couldn't be saved (error %08X): drive C: may not be available.", st);
+    else _snprintf(ScreenNote, sizeof(ScreenNote), "The %s screen will be %s.", boot ? "boot" : "login", ScreenShort[style]);
+    ReadScreens();
+    ShInvalidateWindow(w);
 }
 
 VOID PersonalizeInitialize(VOID)
@@ -290,9 +358,10 @@ VOID PersonalizeInitialize(VOID)
     SHWINDOW *w = &PersonalizeWindow;
     w->Title = "Personalize";
     w->Icon = Apxw.OrbHot;
-    w->Rect = MakeRect(190, 30, 640, 650);
+    w->Rect = MakeRect(190, 16, 640, 712);
     w->MinW = 640;
-    w->MinH = 650;
+    w->MinH = 712;
+    w->MenuCommand = ScreenCommand;
     w->Paint = Paint;
     w->Opened = OpenedP;
     w->HitTest = HitTest;

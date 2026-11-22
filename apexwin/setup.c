@@ -713,10 +713,14 @@ static NTSTATUS InstallBootManager(PCWSTR Media, ULONG Partition, PCSTR Edition)
         lba += (sectors + 7) & ~7u;
         Permille = 860 + i * 8;
     }
-    if (Edition && Edition[0] && lba + 1 < partStart) {
+    if (lba + 1 < partStart) {
+        /* 256 bytes, so Personalize can change the boot screen in place later (bootstyle.c) */
         CHAR ini[512];
-        memset(ini, 0, sizeof(ini));
-        ULONG n = (ULONG)_snprintf(ini, sizeof(ini), "Edition=%s\r\n", Edition);
+        memset(ini, ' ', sizeof(ini));
+        ULONG n = (ULONG)_snprintf(ini, sizeof(ini), "Edition=%s\r\nBootScreen=%u\r\n", Edition ? Edition : "", ShBootScreenStyle());
+        ini[n] = ' ';
+        ini[254] = '\r'; ini[255] = '\n';
+        n = 256;
         st = WriteSectors(dev, lba, ini, n);
         if (!NT_SUCCESS(st)) goto out;
         PUCHAR e = entries + ARRAYSIZE(modules) * 48;

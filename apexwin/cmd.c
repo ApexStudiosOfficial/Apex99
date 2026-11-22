@@ -977,6 +977,27 @@ static VOID CmdTheme(ARGS *A)
     Out("The theme is now %s.\n", ShThemes[pick].Name);
 }
 
+/* SCREENS: shows or sets the boot and login screens ("screens boot 4", "screens login 2"), like Personalize */
+static VOID CmdScreens(ARGS *A)
+{
+    if (A->Count < 3) {
+        Out("\nBoot screen:   %s\nLogin screen:  %s%s\n\n", ShScreenStyleNames[ShBootScreenStyle()], ShScreenStyleNames[ShLoginScreenStyle()],
+            ShLogonBoxStyle() ? "  (not used: the Login Box is on)" : "");
+        for (ULONG i = 0; i < SCREEN_STYLES; i++) Out("  %u  %s\n", i + 1, ShScreenStyleNames[i]);
+        Out("\nSCREENS BOOT number or SCREENS LOGIN number changes one.\n");
+        return;
+    }
+    BOOLEAN boot = !_stricmp(A->V[1], "boot"), login = !_stricmp(A->V[1], "login");
+    ULONG n = 0;
+    for (PCSTR q = A->V[2]; *q >= '0' && *q <= '9'; q++) n = n * 10 + (ULONG)(*q - '0');
+    if ((!boot && !login) || n < 1 || n > SCREEN_STYLES) { Out("Type SCREENS BOOT or SCREENS LOGIN, then a number from 1 to %u.\n", SCREEN_STYLES); return; }
+    if (!ShIsAdmin()) { Out("Only an administrator can change the boot and login screens.\n"); return; }
+    NTSTATUS st = boot ? ShSetBootScreenStyle(n - 1) : ShSetLoginScreenStyle(n - 1);
+    if (boot && st == STATUS_NOT_FOUND) Out("Saved, but this computer isn't started from an installed ApexOS on disk 0.\n");
+    else if (!NT_SUCCESS(st)) Out("That couldn't be saved (error %08X).\n", st);
+    else Out("The %s screen is now %s.\n", boot ? "boot" : "login", ShScreenStyleNames[n - 1]);
+}
+
 static VOID CmdVol(ARGS *A)
 {
     WCHAR d = CurDrive;
@@ -1490,6 +1511,7 @@ static const CMD Commands[] = {
     { "type", CmdType, "Displays the contents of a text file.", "TYPE file..." },
     { "beep", CmdBeep, NULL, NULL },
     { "theme", CmdTheme, "Lists the themes, or changes the theme.", "THEME [name | number]" },
+    { "screens", CmdScreens, "Shows or changes the boot and login screens.", "SCREENS [BOOT | LOGIN number]" },
     { "ver", CmdVer, "Displays the ApexOS version.", "VER" },
     { "vol", CmdVol, "Displays a disk volume label and serial number.", "VOL [drive:]" },
     { "whoami", CmdWhoami, "Displays the current user.", "WHOAMI" },

@@ -34,7 +34,7 @@ static VOID BuildPreview(VOID)
     if (!big) return;
     if (!Preview) Preview = GdiCreateSurface(PV_W, PV_H);
     if (!Preview) { GdiFreeSurface(big); return; }
-    LogonPaintPreview(big, W, H, PendBox);
+    LogonPaintPreview(big, W, H, PendBox, ShLoginScreenStyle());
     for (LONG y = 0; y < PV_H; y++) {
         LONG y0 = y * H / PV_H, y1 = MAX((y + 1) * H / PV_H, y0 + 1);
         for (LONG x = 0; x < PV_W; x++) {
