@@ -1103,6 +1103,7 @@ static HIT HitTest(LONG x, LONG y)
     HIT h = { HP_NONE, NULL, 0 };
     if (PopupOpen && SubOpen && PtInRect(&SubRect, x, y)) { h.Part = HP_SUBPOPUP; h.Element = SubItemAt(x, y); return h; }
     if (PopupOpen && PtInRect(&PopupRect, x, y)) { h.Part = HP_POPUP; h.Element = PopupItemAt(x, y); return h; }
+    if (PvItem >= 0 && PtInRect(&PvRect, x, y)) { h.Part = HP_PREVIEW; h.Element = PvHitTest(x, y); return h; }
     if (FullWin && IsVisible(FullWin)) {
         h.Win = FullWin;
         h.Part = HP_WIN_CLIENT;
@@ -2020,7 +2021,7 @@ static VOID RenderRegion(RECT r)
        touches it, nothing underneath can show, so start compositing at that window. This keeps
        typing in Notepad from redrawing the wallpaper, the glass and every window below. */
     int first = -1;
-    for (int i = ZCount - 1; i >= 0; i--) {
+    for (int i = ZCount - 1; i >= 0 && !Peeking(); i--) {
         PSHWINDOW w = ZOrder[i];
         if (!IsVisible(w) || w == AnimHide) continue;
         RECT ext = { w->Rect.left - 14, w->Rect.top - 14, w->Rect.right + 14, w->Rect.bottom + 20 }, x;
@@ -2038,10 +2039,14 @@ static VOID RenderRegion(RECT r)
         }
     }
     for (int i = first; i < ZCount; i++)
-        if (IsVisible(ZOrder[i]) && ZOrder[i] != AnimHide) DrawWindow(s, ZOrder[i]);
+        if (IsVisible(ZOrder[i]) && ZOrder[i] != AnimHide) {
+            if (Peeking() && ZOrder[i] != PeekWin) DrawGhost(s, ZOrder[i]);
+            else DrawWindow(s, ZOrder[i]);
+        }
     DrawSnapPreview(s);
     if (!ShSetupMode) {
         DrawTaskbar(s);
+        DrawPreview(s);
         DrawStartMenu(s);
         DrawVolume(s);
         DrawBalloon(s);
@@ -2873,6 +2878,181 @@ static VOID DesktopKey(PKEY_EVENT k)
         RECT r = IconSelected >= 0 ? DeskIconRect(IconSelected) : MakeRect(W / 2, H / 3, 1, 1);
         DesktopContextMenu(IconSelected, r.left + 20, r.top + 20);
     }
+}
+
+
+/* ------------------------------------------------------------ taskbar previews and Aero Peek (Milestone 27)
+   Resting the pointer on a taskbar button shows its windows above it: thumbnails in Aero, Fluent
+   and Metro (Windows 7 - 11), a list of titles in Kid's Toy and Classic (XP and 9x had no
+   thumbnails). Resting on a thumbnail turns every other window into a glass outline (Aero Peek),
+   and so does resting on Show desktop. A click picks the window; the x closes it. */
+#define PV_TW 184
+#define PV_TH 116
+
+static BOOLEAN PvThumbs(VOID) { return ShStyle == STYLE_AERO || ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO; }
+
+static RECT PvCell(int k)
+{
+    if (PvThumbs()) return MakeRect(PvRect.left + 8 + k * (PV_TW + 16), PvRect.top + 8, PV_TW + 8, PV_TH + 30);
+    return MakeRect(PvRect.left + 3, PvRect.top + 3 + k * 24, PvRect.right - PvRect.left - 6, 24);
+}
+static RECT PvCloseRect(int k) { RECT c = PvCell(k); return MakeRect(c.right - 22, c.top + 4, 18, 18); }
+
+static VOID PeekSet(PSHWINDOW w, BOOLEAN All)
+{
+    if (PeekWin == w && PeekAll == All) return;
+    PeekWin = w;
+    PeekAll = All;
+    ShInvalidate(MakeRect(0, 0, W, H));
+}
+
+static VOID PvClose(VOID)
+{
+    if (PvItem < 0) return;
+    ShInvalidate(InflateRectR(PvRect, 8));
+    for (int k = 0; k < PvCount; k++) if (PvThumb[k]) { GdiFreeSurface(PvThumb[k]); PvThumb[k] = NULL; }
+    PvItem = -1;
+    PvHot = -1;
+    PeekSet(NULL, FALSE);
+}
+
+static VOID PvOpen(int i)
+{
+    PvClose();
+    LayoutItems();
+    if (i < 0 || i >= TbItemCount || !TbItems[i].N || MenuOpen || PopupOpen || ShSwitcherActive()) return;
+    TB_ITEM *t = &TbItems[i];
+    PvCount = MIN(t->N, (int)((W - 40) / (PV_TW + 16)));
+    for (int k = 0; k < PvCount; k++) {
+        PvWin[k] = t->Win[k];
+        PvThumb[k] = PvThumbs() ? ShWindowThumbnail(t->Win[k], PV_TW, PV_TH) : NULL;
+    }
+    LONG pw = PvThumbs() ? PvCount * (PV_TW + 16) + 8 : 260, ph = PvThumbs() ? PV_TH + 46 : PvCount * 24 + 6;
+    RECT b = ItemRect(i);
+    LONG x = CLAMP((b.left + b.right) / 2 - pw / 2, 4, W - pw - 4);
+    LONG y = ShTaskbar.Top ? b.bottom + 6 : b.top - ph - 6;
+    PvRect = MakeRect(x, y, pw, ph);
+    PvItem = i;
+    PvHot = -1;
+    ShInvalidate(InflateRectR(PvRect, 8));
+}
+
+static int PvHitTest(LONG x, LONG y)
+{
+    for (int k = 0; k < PvCount; k++) {
+        RECT c = PvCell(k), cl = PvCloseRect(k);
+        if (PtInRect(&cl, x, y) && k == PvHot) return 100 + k;
+        if (PtInRect(&c, x, y)) return k;
+    }
+    return -1;
+}
+
+static VOID DrawPreview(PSURFACE s)
+{
+    if (PvItem < 0) return;
+    RECT r = PvRect, x;
+    if (!IntersectRect(&x, &r, &(RECT){ s->Clip.left - 8, s->Clip.top - 8, s->Clip.right + 8, s->Clip.bottom + 8 })) return;
+    switch (ShStyle) {
+    case STYLE_AERO:
+        StyDrawShadow(s, r, FALSE, TRUE);
+        if (Apxw.WallBlur) GdiGlass(s, Apxw.WallBlur, r, 6, ARGB(110, 40, 70, 110), 70);
+        else GdiRoundRect(s, r, 6, RGB(70, 100, 140), RGB(40, 60, 90));
+        break;
+    case STYLE_FLUENT:
+        StyDrawShadow(s, r, FALSE, TRUE);
+        if (Apxw.WallBlur) GdiGlass(s, Apxw.WallBlur, r, 8, ShDark ? ARGB(215, 38, 38, 42) : ARGB(215, 238, 238, 242), 0);
+        else GdiRoundRect(s, r, 8, RGB(40, 40, 44), RGB(40, 40, 44));
+        GdiRoundFrame(s, r, 8, ARGB(80, 128, 128, 128));
+        break;
+    case STYLE_METRO:
+        GdiFillRect(s, r, RGB(43, 43, 43));
+        GdiRoundFrame(s, r, 0, RGB(70, 70, 70));
+        break;
+    case STYLE_LUNA:
+        GdiFillRect(s, r, RGB(255, 255, 225));
+        GdiRoundFrame(s, r, 0, RGB(0, 0, 0));
+        break;
+    default:
+        GdiFillRect(s, r, RGB(255, 255, 225));
+        GdiRoundFrame(s, r, 0, RGB(0, 0, 0));
+        break;
+    }
+    BOOLEAN lightText = ShStyle == STYLE_AERO || ShStyle == STYLE_METRO || (ShStyle == STYLE_FLUENT && ShDark);
+    for (int k = 0; k < PvCount; k++) {
+        RECT c = PvCell(k);
+        PSHWINDOW w = PvWin[k];
+        if (k == PvHot) {
+            if (ShStyle == STYLE_LUNA) GdiFillRect(s, c, RGB(49, 106, 197));
+            else if (ShStyle == STYLE_CLASSIC) GdiFillRect(s, c, RGB(0, 0, 128));
+            else GdiRoundRect(s, c, ShStyle == STYLE_METRO ? 0 : 5, ARGB(60, 255, 255, 255), ARGB(40, 255, 255, 255));
+        }
+        BOOLEAN white = lightText || (k == PvHot && !PvThumbs());
+        GdiDrawImageScaled(s, w->Icon, MakeRect(c.left + 4, c.top + 4, 16, 16), 255);
+        FontDrawFit(s, Apxw.FontUi, c.left + 24, c.top + 17, ShTitle(w), white ? RGB(255, 255, 255) : RGB(0, 0, 0), c.right - c.left - (k == PvHot ? 54 : 30));
+        if (PvThumbs() && PvThumb[k]) {
+            PSURFACE t = PvThumb[k];
+            LONG tx = c.left + 4 + (PV_TW - t->Width) / 2, ty = c.top + 26 + (PV_TH - t->Height) / 2;
+            GdiStretchSurface(s, MakeRect(tx, ty, t->Width, t->Height), t, MakeRect(0, 0, t->Width, t->Height), ShStyle == STYLE_FLUENT ? 4 : 0);
+        }
+        if (k == PvHot) {                                        /* the close button */
+            RECT cl = PvCloseRect(k);
+            BOOLEAN hc = Hot.Part == HP_PREVIEW && Hot.Element == 100 + k;
+            if (hc || PvThumbs()) GdiRoundRect(s, cl, 3, hc ? RGB(232, 17, 35) : ARGB(60, 255, 255, 255), hc ? RGB(200, 10, 25) : ARGB(60, 255, 255, 255));
+            LONG cx = (cl.left + cl.right) / 2, cy = (cl.top + cl.bottom) / 2;
+            ULONG xc = white || hc ? RGB(255, 255, 255) : RGB(0, 0, 0);
+            GdiLine(s, cx - 4, cy - 4, cx + 4, cy + 4, xc);
+            GdiLine(s, cx - 4, cy + 4, cx + 4, cy - 4, xc);
+        }
+    }
+}
+
+/* each pass of the desktop loop */
+static VOID PreviewTick(VOID)
+{
+    ULONGLONG now = KeQueryTickCount();
+    BOOLEAN overBtn = Hot.Part == HP_TASKBTN && DragMode == DRAG_NONE && !MenuOpen && !PopupOpen;
+    BOOLEAN overPv = PvItem >= 0 && PtInRect(&PvRect, ShMouseX, ShMouseY);
+    if (overBtn) {
+        if (Hot.Element != PvPending) { PvPending = Hot.Element; PvSince = now; }
+        if (PvItem != PvPending && now - PvSince >= (PvItem >= 0 ? 60u : 450u)) PvOpen(PvPending);
+    } else PvPending = -1;
+    if (PvItem >= 0 && !overBtn && !overPv) {
+        if (!PvLeftAt) PvLeftAt = now;
+        else if (now - PvLeftAt > 350) PvClose();
+    } else PvLeftAt = 0;
+    int k = overPv ? PvHitTest(ShMouseX, ShMouseY) : -1;
+    if (k >= 100) k -= 100;
+    if (PvItem >= 0 && k != PvHot) { PvHot = k; PvHotSince = now; ShInvalidate(PvRect); }
+    BOOLEAN peekable = ShStyle != STYLE_CLASSIC && ShStyle != STYLE_LUNA;
+    if (Hot.Part == HP_SHOWDESK && peekable) {
+        if (!SdHotSince) SdHotSince = now;
+        if (now - SdHotSince >= 500) PeekSet(NULL, TRUE);
+        return;
+    }
+    SdHotSince = 0;
+    if (PvItem >= 0 && PvHot >= 0 && peekable && now - PvHotSince >= 500) PeekSet(PvWin[PvHot], FALSE);
+    else PeekSet(NULL, FALSE);
+}
+
+static VOID PreviewClick(int Element)
+{
+    if (Element < 0) return;
+    BOOLEAN close = Element >= 100;
+    PSHWINDOW w = PvWin[close ? Element - 100 : Element];
+    PvClose();
+    if (!w->Open) return;
+    if (close) { ShCloseWindow(w); return; }
+    if (w->Minimized) ShOpenWindow(w);
+    else BringToFront(w);
+}
+
+/* a window's ghost while another is peeked at */
+static VOID DrawGhost(PSURFACE s, PSHWINDOW w)
+{
+    RECT r = w->Rect;
+    GdiRoundRect(s, r, 6, ARGB(28, 255, 255, 255), ARGB(18, 255, 255, 255));
+    GdiRoundFrame(s, r, 6, ARGB(150, 255, 255, 255));
+    GdiRoundFrame(s, InflateRectR(r, -1), 5, ARGB(90, 0, 0, 0));
 }
 
 static VOID ActivateHit(HIT h, BOOLEAN Dbl, LONG x, LONG y)
@@ -4285,6 +4465,7 @@ VOID DesktopThread(PVOID Context)
             continue;
         }
         ShGameDesktopTick();
+        if (!ShSetupMode && !LogonActive) PreviewTick();
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
         ShFileOpsTick();
