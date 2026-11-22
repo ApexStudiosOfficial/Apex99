@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE := 34
+MILESTONE := 35
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -304,11 +304,16 @@ $(B)/APEXKRNL.EXE: $(KERNEL_LINK) tools/kmerge.ld
 
 # ------------------------------------------------------------------ CD image
 WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
-$(B)/ApexOS-Full-$(ARCH).iso: $(B)/ipc.stamp $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+# the kernel's function names, for the stop screen and crash reports (Milestone 35)
+$(B)/APEXKRNL.SYM: $(B)/APEXKRNL.EXE tools/mksym.py
+	$(PY) tools/mksym.py $(B)/apexkrnl.sym $(B)/APEXKRNL.EXE $@
+
+$(B)/ApexOS-Full-$(ARCH).iso: $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
 	cp $(B)/APEXKRNL.EXE $(B)/iso/APEX/SYSTEM32/APEXKRNL.EXE
+	cp $(B)/APEXKRNL.SYM $(B)/iso/APEX/SYSTEM32/APEXKRNL.SYM
 	$(if $(WOW_DLL),cp $(WOW_DLL) $(B)/iso/APEX/SYSTEM32/W32WOW.DLL)
 	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\n' > $(B)/iso/README.TXT
