@@ -287,6 +287,35 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 30
+
+**ApexOS Starter** (ApexOS-Starter-x86.iso and -x86-64.iso; keys 21-24 in ProductKeys.txt), like
+Windows 7 Starter: the essentials only - Apex Thundershock, Paint, Media Player, Solitaire, Minesweeper,
+Notepad, Command Prompt, Task Manager, Control Panel and Apex Security - and one theme in two shades,
+Fluent Light and Fluent Dark. No Photos, Pinball, Media Center, Administrative Tools, other themes or
+installed themes; Apex Plus installs its games and Media Center on it, not its themes or Theme
+Creator. Its boot screen's bar is orange. The keys for the other editions are unchanged.
+
+**Apex Thundershock** - Apex Browser's new name, with a lightning-bolt icon and a new look:
+
+- **Tabs**: up to ten, each with its own page, history and address. **Ctrl+T** opens one (or the +),
+  **Ctrl+W** closes it (or its x), **Ctrl+Tab** / **Ctrl+Shift+Tab** move between them; a loading tab
+  shows a spinner. Pages in other tabs keep loading.
+- A storm-dark strip of tabs over a light toolbar with round buttons, a pill-shaped address bar
+  (a lock for secure sites; it glows yellow while you type) and a menu (New tab, Close tab, Start page,
+  About). A thin line of lightning yellow shows a page loading, and a bubble in the corner says where
+  a link goes - no status bar, so pages get more room.
+- A new start page, built with the new CSS below.
+- Web standards in the engine: **calc()** now really calculates (+ - * /, brackets, mixing % with px,
+  em, rem, vw...; it used to take the first term), **:nth-child(An+B)**, :nth-last-child,
+  :nth-of-type, :nth-last-of-type, :first-of-type and :last-of-type, **linear-gradient()**
+  backgrounds (any direction or angle, first to last colour) and **box-shadow**. It already had flex,
+  grid, var(), media queries and JavaScript (Duktape).
+
+Still missing for the modern web: TLS 1.3, compressed downloads (gzip), WebP and SVG pictures,
+:hover, position: sticky, multi-stop gradients and modern JavaScript (ES2015+). Those are next for the
+browser.
+
 ### Milestone 29
 
 **Upgrading from a running ApexOS.** Every ApexOS disc now has a `SETUP.EXE` in its root. Put the disc

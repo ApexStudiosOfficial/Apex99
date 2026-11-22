@@ -903,38 +903,28 @@ def icon_cpanel(N=256):
 
 
 def icon_browser(N=256):
-    """Apex Browser: a blue globe with a gold orbit sweeping round it"""
+    """Apex Thundershock (Milestone 30): a storm-blue disc with a bolt of yellow lightning
+    crackling across it"""
     im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     s = N / 48
-    g = Image.new('L', (N, N), 0); ImageDraw.Draw(g).ellipse([8*s, 8*s, 40*s, 40*s], fill=255)
-    im = Image.alpha_composite(im, _shadow(g, N, (0, int(1.5*s)), int(2*s), 90))
-    im = Image.alpha_composite(im, _grad_fill(N, (0, 8*s, N, 40*s), (90, 190, 255, 255), (10, 70, 170, 255), g))
-    lines = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    d = ImageDraw.Draw(lines)
-    w = max(1, int(1.1*s))
-    c = (220, 240, 255, 150)
-    d.ellipse([16*s, 8*s, 32*s, 40*s], outline=c, width=w)
-    d.line([(24*s, 8*s), (24*s, 40*s)], fill=c, width=w)
-    d.line([(8*s, 24*s), (40*s, 24*s)], fill=c, width=w)
-    d.arc([10*s, 13*s, 38*s, 21*s], 180, 360, fill=c, width=w)
-    d.arc([10*s, 27*s, 38*s, 35*s], 0, 180, fill=c, width=w)
-    lm = Image.new('L', (N, N), 0); ImageDraw.Draw(lm).ellipse([8*s, 8*s, 40*s, 40*s], fill=255)
-    lines.putalpha(Image.fromarray(np.minimum(np.asarray(lines.getchannel('A')), np.asarray(lm)).astype(np.uint8)))
-    im = Image.alpha_composite(im, lines)
-    gl = Image.new('L', (N, N), 0); ImageDraw.Draw(gl).ellipse([12*s, 9*s, 36*s, 24*s], fill=70)
-    im = Image.alpha_composite(im, _grad_fill(N, (0, 0, N, N), (255, 255, 255, 255), (255, 255, 255, 255), gl))
-    orbit = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    od = ImageDraw.Draw(orbit)
-    od.ellipse([2*s, 17*s, 46*s, 33*s], outline=(255, 196, 40, 255), width=int(2.6*s))
-    orbit = orbit.rotate(28, resample=Image.BICUBIC, center=(24*s, 24*s))
-    # the orbit passes behind the globe at the top
-    behind = Image.new('L', (N, N), 0); ImageDraw.Draw(behind).ellipse([8*s, 8*s, 40*s, 40*s], fill=255)
-    ImageDraw.Draw(behind).rectangle([0, 24*s, N, N], fill=0)
-    oa = np.asarray(orbit.getchannel('A')).astype(np.int32)
-    oa = np.where(np.asarray(behind) > 0, 0, oa).astype(np.uint8)
-    orbit.putalpha(Image.fromarray(oa))
-    im = Image.alpha_composite(im, orbit)
-    ImageDraw.Draw(im).ellipse([37*s, 8*s, 42*s, 13*s], fill=(255, 230, 120, 255))
+    g = Image.new('L', (N, N), 0); ImageDraw.Draw(g).ellipse([5*s, 5*s, 43*s, 43*s], fill=255)
+    im = Image.alpha_composite(im, _shadow(g, N, (0, int(1.5*s)), int(2*s), 100))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 5*s, N, 43*s), (70, 92, 220, 255), (24, 20, 92, 255), g))
+    # a ring of electric light round the rim
+    ring = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    ImageDraw.Draw(ring).ellipse([6*s, 6*s, 42*s, 42*s], outline=(140, 200, 255, 200), width=max(1, int(1.2*s)))
+    im = Image.alpha_composite(im, ring)
+    # clouds of glow behind the bolt
+    glow = Image.new('L', (N, N), 0); ImageDraw.Draw(glow).ellipse([14*s, 12*s, 36*s, 38*s], fill=150)
+    glow = glow.filter(ImageFilter.GaussianBlur(5*s))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 0, N, N), (255, 230, 120, 255), (255, 230, 120, 255), glow))
+    bolt = [(27*s, 6*s), (14*s, 26*s), (22.5*s, 26*s), (17*s, 43*s), (35*s, 19*s), (25.5*s, 19*s), (31*s, 6*s)]
+    bm = Image.new('L', (N, N), 0); ImageDraw.Draw(bm).polygon(bolt, fill=255)
+    im = Image.alpha_composite(im, _shadow(bm, N, (int(0.8*s), int(1.2*s)), int(1.2*s), 120))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 6*s, N, 43*s), (255, 248, 170, 255), (255, 170, 0, 255), bm))
+    ImageDraw.Draw(im).line(bolt + [bolt[0]], fill=(150, 80, 0, 255), width=max(1, int(0.8*s)), joint='curve')
+    sh = Image.new('L', (N, N), 0); ImageDraw.Draw(sh).polygon([(26*s, 8*s), (17*s, 24*s), (20*s, 24*s), (28.5*s, 8*s)], fill=150)
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 0, N, N), (255, 255, 255, 255), (255, 255, 255, 255), sh))
     return im
 
 

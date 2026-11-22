@@ -1,5 +1,5 @@
 /*
- * webjs.c - JavaScript for Apex Browser: the Duktape engine (duktape.c, ES5.1 with some
+ * webjs.c - JavaScript for Apex Thundershock: the Duktape engine (duktape.c, ES5.1 with some
  * ES2015) and the page's objects: window, document, elements, events and timers.
  *
  * Each document has its own heap. The page's <script>s run on the loader's thread before
@@ -973,7 +973,7 @@ static const char Bootstrap[] =
 " get pathname(){var m=/^\\w+:\\/\\/[^\\/?#]*([^?#]*)/.exec(__url());return m&&m[1]?m[1]:'/';},"
 " get search(){var m=/(\\?[^#]*)/.exec(__url());return m?m[1]:'';},get hash(){var m=/(#.*)$/.exec(__url());return m?m[1]:'';}};"
 "d.location=g.location;"
-"g.navigator={userAgent:'Mozilla/5.0 (ApexOS; Apex Browser) Duktape',appName:'Apex Browser',platform:'ApexOS',language:'en-US',languages:['en-US'],cookieEnabled:false,onLine:true};"
+"g.navigator={userAgent:'Mozilla/5.0 (ApexOS; Apex Thundershock) Duktape',appName:'Apex Thundershock',platform:'ApexOS',language:'en-US',languages:['en-US'],cookieEnabled:false,onLine:true};"
 "g.screen={width:1024,height:768,availWidth:1024,availHeight:728,colorDepth:32};"
 "g.innerWidth=1000;g.innerHeight=650;g.devicePixelRatio=1;g.scrollX=g.scrollY=g.pageXOffset=g.pageYOffset=0;"
 "g.scrollTo=g.scroll=g.scrollBy=function(){};g.focus=g.blur=function(){};g.open=function(u){if(u)__navigate(u);return null;};"

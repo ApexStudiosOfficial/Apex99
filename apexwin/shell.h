@@ -540,13 +540,13 @@ VOID SetupBeginFirstBoot(VOID);              /* setup.c: the First Boot pages, i
 VOID ShFirstBootDone(BOOLEAN HasPassword);   /* shell.c: load what First Boot saved and go to the desktop */
 PSURFACE SetupBuildBackground(LONG W, LONG H);
 /* product keys (prodkey.c) */
-enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_COUNT };
+enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_STARTER /* Milestone 30 */, ED_COUNT };
 enum { ARCH_X86, ARCH_X64, ARCH_LEGACY = -1 };
 extern const PCSTR ShEditionNames[ED_COUNT];
 extern const PCSTR ShArchNames[2];           /* "x86", "x86-64" */
 extern BOOLEAN ShServerDisc;                 /* booted from (or installed from) the ApexOS Server disc */
 extern int ShDiscEdition, ShDiscArch;        /* the disc's \APEX\EDITION.INI (ED_NONE: a disc without one) */
-enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE };
+enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE, FEAT_FULL_DESKTOP /* not Starter */ };
 VOID ShLoadDiscEdition(VOID);
 int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
 int     ShEffectiveEdition(VOID);
@@ -767,7 +767,7 @@ void ApexScreenGetSize(int *Width, int *Height);
 void ApexMessageBox(int h, const char *Title, const char *Text);              /* waits for OK */
 int  ApexClipboardGetText(char *Out, int Size);                               /* its length */
 void ApexClipboardSetText(const char *Text, int Length);
-void ApexOpenUrl(const char *Url);                                            /* in Apex Browser */
+void ApexOpenUrl(const char *Url);                                            /* in Apex Thundershock */
 /* the shell's side */
 VOID    ShGameInitialize(VOID);
 VOID    ShGameDesktopTick(VOID);

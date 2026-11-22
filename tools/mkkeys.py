@@ -76,7 +76,7 @@ def main():
     print("the other architecture's, or a key from Milestone 19 or before - is turned down")
     print("as incorrect. tools/mkkeys.py makes more (\"mkkeys.py Ultimate x86-64 3\").")
     print()
-    print("  Home          everything for home and play: Apex Browser, Paint, Photos, Media")
+    print("  Home          everything for home and play: Apex Thundershock, Paint, Photos, Media")
     print("                Player, the games, Notepad, Command Prompt, Apex Security.")
     print("  Professional  Home, plus Administrative Tools (Disk Management, Event Viewer,")
     print("                Network Utilities, System).")

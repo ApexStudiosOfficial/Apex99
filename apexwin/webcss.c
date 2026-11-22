@@ -1,5 +1,5 @@
 /*
- * webcss.c - Apex Browser's style sheets: parses CSS (the browser's own
+ * webcss.c - Apex Thundershock's style sheets: parses CSS (the browser's own
  * sheet, <style>, <link rel=stylesheet>, style="" attributes and the old
  * presentational attributes like bgcolor) and works out every element's
  * style - selectors with combinators, specificity, !important, simple
@@ -22,7 +22,7 @@ enum {
     P_FLEX_DIRECTION, P_FLEX_WRAP, P_FLEX_FLOW, P_JUSTIFY_CONTENT, P_ALIGN_ITEMS, P_ALIGN_SELF, P_FLEX, P_FLEX_GROW,
     P_FLEX_SHRINK, P_FLEX_BASIS, P_ORDER, P_GAP, P_ROW_GAP, P_COLUMN_GAP, P_GRID_GAP, P_GRID_ROW_GAP, P_GRID_COLUMN_GAP,
     P_GRID_TEMPLATE_COLUMNS, P_GRID_COLUMN, P_GRID_COLUMN_START, P_GRID_COLUMN_END, P_TOP, P_RIGHT, P_BOTTOM, P_LEFT, P_INSET,
-    P_MAX_HEIGHT, P_MIN_HEIGHT, P_BOX_SIZING, P_BORDER_RADIUS, P_TRANSFORM, P_CLIP_PATH, P_PLACE_ITEMS, P_COUNT
+    P_MAX_HEIGHT, P_MIN_HEIGHT, P_BOX_SIZING, P_BORDER_RADIUS, P_TRANSFORM, P_CLIP_PATH, P_PLACE_ITEMS, P_BOX_SHADOW, P_BACKGROUND_IMAGE, P_COUNT
 };
 static const PCSTR PropNames[P_COUNT] = {
     "", "", "display", "color", "background", "background-color", "font", "font-size", "font-weight",
@@ -36,6 +36,7 @@ static const PCSTR PropNames[P_COUNT] = {
     "flex-shrink", "flex-basis", "order", "gap", "row-gap", "column-gap", "grid-gap", "grid-row-gap", "grid-column-gap",
     "grid-template-columns", "grid-column", "grid-column-start", "grid-column-end", "top", "right", "bottom", "left", "inset",
     "max-height", "min-height", "box-sizing", "border-radius", "transform", "clip-path", "place-items",
+    "box-shadow", "background-image",
 };
 
 typedef struct { UCHAR Prop; BOOLEAN Important; PCSTR Name; PCSTR Value; } WDECL;
@@ -56,7 +57,11 @@ typedef struct {
     UCHAR Pseudo;
     UCHAR Comb;                 /* how this part relates to the one on its left */
     struct _WCOMPOUND *Not;     /* :not(one simple compound) */
+    /* :nth-child(An+B) and its family (Milestone 30): which, and A and B */
+    UCHAR Nth;                  /* NTH_* */
+    SHORT NthA, NthB;
 } WCOMPOUND;
+enum { NTH_NONE, NTH_CHILD, NTH_LAST_CHILD, NTH_OF_TYPE, NTH_LAST_OF_TYPE };
 
 typedef struct _WRULE {
     struct _WRULE *Next;        /* in its bucket */
@@ -273,6 +278,40 @@ static PCSTR Ident(CSSCTX *C, PCSTR *S, PCSTR E)
 static BOOLEAN ParseCompound(CSSCTX *C, PCSTR *S, PCSTR E, WCOMPOUND *P, ULONG *Spec);
 
 /* :pseudo-classes; returns FALSE when the selector should be dropped (pseudo-elements) */
+/* An+B: "2n+1", "odd", "even", "3", "-n+3", "n" */
+static BOOLEAN ParseNth(PCSTR s, PCSTR e, LONG *A, LONG *B)
+{
+    CHAR t[32];
+    ULONG n = 0;
+    for (; s < e && n < sizeof(t) - 1; s++) if (!isspace((UCHAR)*s)) t[n++] = (CHAR)tolower((UCHAR)*s);
+    t[n] = 0;
+    if (!strcmp(t, "odd")) { *A = 2; *B = 1; return TRUE; }
+    if (!strcmp(t, "even")) { *A = 2; *B = 0; return TRUE; }
+    PCSTR p = t;
+    LONG sign = 1, v = 0;
+    BOOLEAN digits = FALSE;
+    if (*p == '+' || *p == '-') { sign = *p == '-' ? -1 : 1; p++; }
+    while (*p >= '0' && *p <= '9') { v = v * 10 + (*p++ - '0'); digits = TRUE; }
+    if (*p == 'n') {
+        *A = sign * (digits ? v : 1);
+        p++;
+        *B = 0;
+        if (!*p) return TRUE;
+        LONG bs = *p == '-' ? -1 : *p == '+' ? 1 : 0;
+        if (!bs) return FALSE;
+        p++;
+        LONG bv = 0;
+        BOOLEAN bd = FALSE;
+        while (*p >= '0' && *p <= '9') { bv = bv * 10 + (*p++ - '0'); bd = TRUE; }
+        *B = bs * bv;
+        return bd && !*p;
+    }
+    if (!digits || *p) return FALSE;
+    *A = 0;
+    *B = sign * v;
+    return TRUE;
+}
+
 static BOOLEAN ParsePseudo(CSSCTX *C, PCSTR *S, PCSTR E, WCOMPOUND *P, ULONG *Spec)
 {
     PCSTR s = *S;
@@ -293,6 +332,20 @@ static BOOLEAN ParsePseudo(CSSCTX *C, PCSTR *S, PCSTR E, WCOMPOUND *P, ULONG *Sp
         !_stricmp(name, "first-letter") || !_stricmp(name, "selection") || !_stricmp(name, "placeholder") ||
         !_stricmp(name, "marker")) return FALSE;
     *Spec += 100;
+    /* :nth-child(2n+1), odd, even, 3, -n+3; :nth-last-child, :nth-of-type, :nth-last-of-type;
+       :first-of-type and :last-of-type as nth-of-type(1) (Milestone 30) */
+    int nth = !_stricmp(name, "nth-child") ? NTH_CHILD : !_stricmp(name, "nth-last-child") ? NTH_LAST_CHILD :
+              !_stricmp(name, "nth-of-type") || !_stricmp(name, "first-of-type") ? NTH_OF_TYPE :
+              !_stricmp(name, "nth-last-of-type") || !_stricmp(name, "last-of-type") ? NTH_LAST_OF_TYPE : NTH_NONE;
+    if (nth && !P->Nth) {
+        LONG a = 0, b = 1;
+        if (!_stricmp(name, "first-of-type") || !_stricmp(name, "last-of-type")) { a = 0; b = 1; }
+        else if (!arg || !ParseNth(arg, argEnd, &a, &b)) { P->Pseudo |= PS_NEVER; return TRUE; }
+        P->Nth = (UCHAR)nth;
+        P->NthA = (SHORT)a;
+        P->NthB = (SHORT)b;
+        return TRUE;
+    }
     if (!_stricmp(name, "first-child")) P->Pseudo |= PS_FIRST_CHILD;
     else if (!_stricmp(name, "last-child")) P->Pseudo |= PS_LAST_CHILD;
     else if (!_stricmp(name, "only-child")) P->Pseudo |= PS_ONLY_CHILD;
@@ -684,6 +737,22 @@ static BOOLEAN HasWord(PCSTR List, PCSTR Word)
 static WNODE *PrevElement(WNODE *n) { for (n = n->Prev; n; n = n->Prev) if (n->Type == N_ELEMENT) return n; return NULL; }
 static WNODE *NextElement(WNODE *n) { for (n = n->Next; n; n = n->Next) if (n->Type == N_ELEMENT) return n; return NULL; }
 
+/* where n is among its siblings, 1-based: counting from the end, or only its own tag */
+static LONG NthIndex(WNODE *n, int Kind)
+{
+    LONG i = 1;
+    BOOLEAN last = Kind == NTH_LAST_CHILD || Kind == NTH_LAST_OF_TYPE, type = Kind == NTH_OF_TYPE || Kind == NTH_LAST_OF_TYPE;
+    for (WNODE *s = last ? NextElement(n) : PrevElement(n); s; s = last ? NextElement(s) : PrevElement(s))
+        if (!type || !strcmp(s->Name, n->Name)) i++;
+    return i;
+}
+static BOOLEAN NthMatches(LONG A, LONG B, LONG I)
+{
+    if (!A) return I == B;
+    LONG d = I - B;                                  /* I = A*k + B for some k >= 0 */
+    return d % A == 0 && d / A >= 0;
+}
+
 static BOOLEAN MatchCompound(WDOC *D, WNODE *n, WCOMPOUND *c)
 {
     if (c->Tag && strcmp(c->Tag, n->Name)) return FALSE;
@@ -711,6 +780,7 @@ static BOOLEAN MatchCompound(WDOC *D, WNODE *n, WCOMPOUND *c)
         if ((c->Pseudo & PS_EMPTY) && n->First) return FALSE;
         if ((c->Pseudo & PS_CHECKED) && !n->Checked) return FALSE;
     }
+    if (c->Nth && !NthMatches(c->NthA, c->NthB, NthIndex(n, c->Nth))) return FALSE;
     if (c->Not && MatchCompound(D, n, (WCOMPOUND *)c->Not)) return FALSE;
     return TRUE;
 }
@@ -736,14 +806,105 @@ static BOOLEAN MatchFrom(WDOC *D, WNODE *n, WRULE *r, int idx, int Budget)
 /* ------------------------------------------------------------ values */
 static LONG Vw;                                 /* the viewport, for vw units */
 
+/* calc() (Milestone 30): + - * / over lengths and percentages, nested brackets; the result is a
+   percentage plus pixels. Values are x256 fixed point. */
+typedef struct { LONG Pct, Px; BOOLEAN Num; } CALCV;
+static LONG UnitPx(LONG v, PCSTR *P, PCSTR e, LONG Em, BOOLEAN *Pct, BOOLEAN *Num)
+{
+    PCSTR p = *P;
+    *Pct = *Num = FALSE;
+    static const struct { PCSTR U; LONG Mul, Div; } units[] = {
+        { "rem", 16, 1 }, { "px", 1, 1 }, { "pt", 4, 3 }, { "pc", 16, 1 }, { "in", 96, 1 }, { "cm", 9600, 254 }, { "mm", 960, 254 } };
+    if (p < e && *p == '%') { *P = p + 1; *Pct = TRUE; return v; }
+    for (ULONG i = 0; i < ARRAYSIZE(units); i++) {
+        ULONG l = (ULONG)strlen(units[i].U);
+        if ((ULONG)(e - p) >= l && !_strnicmp(p, units[i].U, l)) { *P = p + l; return v * units[i].Mul / units[i].Div; }
+    }
+    if (e - p >= 2 && !_strnicmp(p, "em", 2)) { *P = p + 2; return v * Em; }
+    if (e - p >= 2 && (!_strnicmp(p, "ex", 2) || !_strnicmp(p, "ch", 2))) { *P = p + 2; return v * Em / 2; }
+    if (e - p >= 2 && !_strnicmp(p, "vw", 2)) { *P = p + 2; return v * Vw / 100; }
+    if (e - p >= 2 && !_strnicmp(p, "vh", 2)) { *P = p + 2; return v * 6; }
+    *Num = TRUE;
+    return v;
+}
+static BOOLEAN CalcSum(PCSTR *P, PCSTR e, LONG Em, CALCV *Out, int Depth);
+static BOOLEAN CalcFactor(PCSTR *P, PCSTR e, LONG Em, CALCV *Out, int Depth)
+{
+    PCSTR p = SkipWs(*P, e);
+    if (Depth > 8) return FALSE;
+    if (e - p >= 5 && !_strnicmp(p, "calc(", 5)) p += 4;
+    if (p < e && *p == '(') {
+        p++;
+        if (!CalcSum(&p, e, Em, Out, Depth + 1)) return FALSE;
+        p = SkipWs(p, e);
+        if (p >= e || *p != ')') return FALSE;
+        *P = p + 1;
+        return TRUE;
+    }
+    BOOLEAN ok, pct, num;
+    LONG v = ParseNum(&p, e, &ok);
+    if (!ok) return FALSE;
+    LONG x = UnitPx(v, &p, e, Em, &pct, &num);
+    Out->Pct = pct ? x : 0;
+    Out->Px = pct || num ? 0 : x;
+    if (num) Out->Px = x;
+    Out->Num = num;
+    *P = p;
+    return TRUE;
+}
+static BOOLEAN CalcProduct(PCSTR *P, PCSTR e, LONG Em, CALCV *Out, int Depth)
+{
+    if (!CalcFactor(P, e, Em, Out, Depth)) return FALSE;
+    for (;;) {
+        PCSTR p = SkipWs(*P, e);
+        if (p >= e || (*p != '*' && *p != '/')) return TRUE;
+        CHAR op = *p++;
+        CALCV r;
+        if (!CalcFactor(&p, e, Em, &r, Depth)) return FALSE;
+        if (op == '*') {
+            if (r.Num) { Out->Pct = Out->Pct * r.Px / 256; Out->Px = Out->Px * r.Px / 256; }
+            else if (Out->Num) { LONG k = Out->Px; *Out = r; Out->Pct = Out->Pct * k / 256; Out->Px = Out->Px * k / 256; }
+            else return FALSE;
+        } else {
+            if (!r.Num || !r.Px) return FALSE;
+            Out->Pct = Out->Pct * 256 / r.Px;
+            Out->Px = Out->Px * 256 / r.Px;
+        }
+        *P = p;
+    }
+}
+static BOOLEAN CalcSum(PCSTR *P, PCSTR e, LONG Em, CALCV *Out, int Depth)
+{
+    if (!CalcProduct(P, e, Em, Out, Depth)) return FALSE;
+    for (;;) {
+        PCSTR p = SkipWs(*P, e);
+        if (p >= e || (*p != '+' && *p != '-')) return TRUE;
+        CHAR op = *p++;
+        CALCV r;
+        if (!CalcProduct(&p, e, Em, &r, Depth)) return FALSE;
+        LONG k = op == '-' ? -1 : 1;
+        Out->Pct += k * r.Pct;
+        Out->Px += k * r.Px;
+        Out->Num = Out->Num && r.Num;
+        *P = p;
+    }
+}
+
 /* a length in pixels: em relative to Em; percentages come back as U_PCT */
 static BOOLEAN ParseLen(PCSTR s, PCSTR e, LONG Em, WLEN *Out)
 {
     s = SkipWs(s, e);
+    Out->Px = 0;
     if (e - s >= 4 && !_strnicmp(s, "auto", 4)) { Out->U = U_AUTO; Out->V = 0; return TRUE; }
     if (e - s >= 5 && !_strnicmp(s, "calc(", 5)) {
-        /* calc(100% - 20px) and friends: take the first term, it's usually close enough */
-        s += 5;
+        PCSTR p = s;
+        CALCV v;
+        if (CalcFactor(&p, e, Em, &v, 0)) {
+            if (v.Pct) { Out->U = U_PCT; Out->V = (SHORT)CLAMP(v.Pct / 256, -1000, 1000); Out->Px = (SHORT)CLAMP(v.Px / 256, -10000, 10000); }
+            else { Out->U = U_PX; Out->V = (SHORT)CLAMP(v.Px / 256, -10000, 10000); }
+            return TRUE;
+        }
+        s += 5;                                       /* something calc can't do: the first term, as before */
         s = SkipWs(s, e);
     }
     if (e - s >= 4 && (!_strnicmp(s, "min(", 4) || !_strnicmp(s, "max(", 4))) s += 4;
@@ -818,7 +979,7 @@ static LONG FontSizeOf(PCSTR s, PCSTR e, LONG Parent)
     if (Is(s, e, "larger")) return Parent * 6 / 5;
     WLEN l;
     if (!ParseLen(s, e, Parent, &l)) return 0;
-    if (l.U == U_PCT) return Parent * l.V / 100;
+    if (l.U == U_PCT) return Parent * l.V / 100 + l.Px;
     if (l.U == U_PX) return l.V;
     return 0;
 }
@@ -1135,6 +1296,30 @@ static VOID ApplyBox(WSTYLE *St, UCHAR p, PCSTR s, PCSTR e, PCSTR val)
             St->Radius = (UCHAR)(l.U == U_PX ? CLAMP(l.V, 0, 255) : l.U == U_PCT && l.V >= 50 ? 255 : 0);
         break;
     }
+    case P_BOX_SHADOW: {
+        /* the first shadow (Milestone 30): x y [blur [spread]] colour; inset ones aren't drawn */
+        St->Shadow = 0;
+        if (Is(s, e, "none")) break;
+        PCSTR ts[8], te[8];
+        ULONG n = Tokens(s, e, ts, te, 8), lens = 0;
+        LONG v[3] = { 0, 0, 0 };
+        ULONG col = 0x40000000, c;
+        BOOLEAN ok;
+        for (ULONG i = 0; i < n; i++) {
+            if (Is(ts[i], te[i], "inset")) { lens = 99; break; }
+            WLEN wl;
+            if (lens < 3 && ParseLen(ts[i], te[i], St->FontSize, &wl) && wl.U == U_PX) { v[lens++] = wl.V; continue; }
+            c = WebParseColor(ts[i], (ULONG)(te[i] - ts[i]), &ok);
+            if (ok) col = c;
+        }
+        if (lens >= 2 && lens < 99 && GetA(col)) {
+            St->Shadow = col;
+            St->ShadowX = (CHAR)CLAMP(v[0], -60, 60);
+            St->ShadowY = (CHAR)CLAMP(v[1], -60, 60);
+            St->ShadowBlur = (UCHAR)CLAMP(v[2], 0, 60);
+        }
+        break;
+    }
     case P_TRANSFORM: {
         St->TransX = St->TransY = 0;
         St->TransXPct = St->TransYPct = FALSE;
@@ -1235,27 +1420,46 @@ static VOID Apply(WDOC *D, WNODE *N, WSTYLE *St, WSTYLE *Parent, WDECL *Dc, int 
         c = WebParseColor(s, (ULONG)(e - s), &ok);
         if (ok && GetA(c)) St->Color = c | 0xFF000000u;
         break;
-    case P_BACKGROUND: case P_BACKGROUND_COLOR: {
-        if (Is(s, e, "none")) { St->Background = 0; break; }
+    case P_BACKGROUND: case P_BACKGROUND_COLOR: case P_BACKGROUND_IMAGE: {
+        if (Is(s, e, "none")) { if (p != P_BACKGROUND_IMAGE) St->Background = 0; St->GradDir = 0; break; }
         PCSTR ts[8], te[8];
         ULONG n = Tokens(s, e, ts, te, 8);
         for (ULONG i = 0; i < n; i++) {
-            if (!_strnicmp(ts[i], "url(", 4) || !_strnicmp(ts[i], "linear-gradient", 15) || !_strnicmp(ts[i], "radial-gradient", 15)) {
-                /* a gradient: use its first colour */
+            if (!_strnicmp(ts[i], "url(", 4) || !_strnicmp(ts[i], "linear-gradient", 15) || !_strnicmp(ts[i], "radial-gradient", 15) ||
+                !_strnicmp(ts[i], "-webkit-linear-gradient", 23) || !_strnicmp(ts[i], "repeating-linear-gradient", 25)) {
+                /* a linear gradient (Milestone 30): its first and last colours and its direction; a radial one
+                   or a picture behind: its first colour */
                 PCSTR g = ts[i];
                 while (g < te[i] && *g != '(') g++;
                 if (g < te[i] && _strnicmp(ts[i], "url(", 4)) {
-                    PCSTR gs[8], ge[8];
-                    ULONG gn = Tokens(g + 1, te[i] - 1, gs, ge, 8);
+                    PCSTR gs[16], ge[16];
+                    ULONG gn = Tokens(g + 1, te[i] - 1, gs, ge, 16), colours = 0;
+                    UCHAR dir = GD_DOWN;
                     for (ULONG k = 0; k < gn; k++) {
+                        if (Is(gs[k], ge[k], "right")) dir = GD_RIGHT;
+                        else if (Is(gs[k], ge[k], "left")) dir = GD_LEFT;
+                        else if (Is(gs[k], ge[k], "top")) dir = GD_UP;
+                        else if (Is(gs[k], ge[k], "bottom")) dir = GD_DOWN;
+                        else if (ge[k] - gs[k] > 3 && !_strnicmp(ge[k] - 3, "deg", 3)) {
+                            LONG deg = 0;
+                            for (PCSTR d = gs[k] + (*gs[k] == '-'); d < ge[k] && *d >= '0' && *d <= '9'; d++) deg = deg * 10 + (*d - '0');
+                            if (*gs[k] == '-') deg = -deg;
+                            deg %= 360;
+                            if (deg < 0) deg += 360;
+                            dir = deg >= 45 && deg < 135 ? GD_RIGHT : deg >= 135 && deg < 225 ? GD_DOWN : deg >= 225 && deg < 315 ? GD_LEFT : GD_UP;
+                        }
                         c = WebParseColor(gs[k], (ULONG)(ge[k] - gs[k]), &ok);
-                        if (ok) { St->Background = c; break; }
+                        if (!ok) continue;
+                        if (!colours++) St->Background = c;
+                        St->Background2 = c;
                     }
+                    if (colours >= 2 && !_strnicmp(ts[i], "linear", 6)) St->GradDir = dir;
+                    else if (colours >= 2 && !_strnicmp(ts[i], "-webkit-linear", 14)) St->GradDir = dir;
                 }
                 continue;
             }
             c = WebParseColor(ts[i], (ULONG)(te[i] - ts[i]), &ok);
-            if (ok) St->Background = c;
+            if (ok) { St->Background = c; St->GradDir = GD_NONE; }
         }
         break;
     }

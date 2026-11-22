@@ -19,7 +19,7 @@ static SHWINDOW Win;
 
 typedef struct { PCWSTR Disc, Dest; } PFILE;
 enum { IT_THEMES, IT_REVERSI, IT_FREECELL, IT_HEARTS, IT_WAR, IT_THEMECREATOR, IT_MEDIACENTER, IT_COUNT };
-enum { HAVE_NO, HAVE_PLUS, HAVE_EDITION };
+enum { HAVE_NO, HAVE_PLUS, HAVE_EDITION, HAVE_NOTHERE };     /* NOTHERE: not for this edition (Starter's themes) */
 typedef struct {
     PCSTR Name, Text;
     PCSTR Exe, File, Icon, Small;           /* games */
@@ -74,6 +74,8 @@ static VOID Scan(VOID)
             ShJoinPath(p, ARRAYSIZE(p), TARGET, f);
             it->Have = Exists(p) && ShProductInstalled("Apex Plus") ? HAVE_PLUS : HAVE_NO;
         }
+        /* ApexOS Starter (Milestone 30) keeps to Fluent Light and Dark: no themes, no Theme Creator */
+        if ((i == IT_THEMES || i == IT_THEMECREATOR) && ShEffectiveEdition() == ED_STARTER) it->Have = HAVE_NOTHERE;
         it->Want = it->Have == HAVE_NO;
     }
 }
@@ -142,6 +144,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             BOOLEAN hot = w->Hot == EL_CHECK + k && it->Have == HAVE_NO;
             if (hot) GdiRoundRect(s, b, 4, RGB(238, 236, 252), RGB(238, 236, 252));
             if (it->Have == HAVE_NO) ShDrawCheckbox(s, b.left + 8, b.top + 6, it->Want, hot);
+            else if (it->Have == HAVE_NOTHERE) GdiFillRect(s, MakeRect(b.left + 10, b.top + 13, 11, 2), RGB(160, 166, 176));   /* a dash: not here */
             else {                                      /* already there: a green tick, no box */
                 GdiLine(s, b.left + 10, b.top + 13, b.left + 14, b.top + 17, RGB(40, 150, 60));
                 GdiLine(s, b.left + 14, b.top + 17, b.left + 21, b.top + 8, RGB(40, 150, 60));
@@ -150,7 +153,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             }
             if (ItemIcon[k]) GdiDrawImageScaled(s, ItemIcon[k], MakeRect(b.left + 30, b.top + 4, 20, 20), it->Have == HAVE_NO ? 255 : 150);
             CHAR t[96];
-            PCSTR why = it->Have == HAVE_EDITION ? "  (comes with your edition of ApexOS)" : it->Have == HAVE_PLUS ? "  (already installed)" : "";
+            PCSTR why = it->Have == HAVE_EDITION ? "  (comes with your edition of ApexOS)" : it->Have == HAVE_PLUS ? "  (already installed)" :
+                        it->Have == HAVE_NOTHERE ? "  (not for ApexOS Starter)" : "";
             _snprintf(t, sizeof(t), "%s%s", it->Name, why);
             FontDraw(s, Apxw.FontUiBold, b.left + 56, b.top + 18, t, it->Have == HAVE_NO ? head2 : RGB(130, 136, 146));
             FontDrawFit(s, Apxw.FontSmall, b.left + 56, b.top + 36, it->Text, RGB(100, 110, 122), b.right - b.left - 60);

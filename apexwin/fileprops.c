@@ -150,7 +150,7 @@ static VOID Describe(VOID)
     } else if (!_wcsicmp(x, L"exe")) { strcpy(Fp.Type, "Application (.exe)"); strcpy(Fp.Opens, "Itself (a program)"); }
     else if (ShIsPictureFileName(Fp.Name)) { _snprintf(Fp.Type, sizeof(Fp.Type), "%s Picture (.%s)", a, a); strcpy(Fp.Opens, "Photos"); }
     else if (ShIsAudioFileName(Fp.Name)) { _snprintf(Fp.Type, sizeof(Fp.Type), "%s Audio (.%s)", a, a); strcpy(Fp.Opens, "Media Player"); }
-    else if (!_wcsicmp(x, L"htm") || !_wcsicmp(x, L"html")) { strcpy(Fp.Type, "HTML Document (.htm)"); strcpy(Fp.Opens, "Apex Browser"); }
+    else if (!_wcsicmp(x, L"htm") || !_wcsicmp(x, L"html")) { strcpy(Fp.Type, "HTML Document (.htm)"); strcpy(Fp.Opens, "Apex Thundershock"); }
     else if (a[0]) _snprintf(Fp.Type, sizeof(Fp.Type), "%s File (.%s)", a, a);
     else strcpy(Fp.Type, "File");
 }

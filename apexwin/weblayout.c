@@ -1,5 +1,5 @@
 /*
- * weblayout.c - Apex Browser's layout and painting. A styled document
+ * weblayout.c - Apex Thundershock's layout and painting. A styled document
  * becomes a flat list of things to draw (DITEMs) in page coordinates:
  * blocks with their backgrounds and borders, lines of words, pictures, form
  * controls, list bullets and tables. Floats push the lines beside them aside;
@@ -111,7 +111,7 @@ static VOID Shift(LCTX *C, ULONG From, LONG Dx, LONG Dy)
     for (ULONG i = From; i < C->L->Count; i++) { C->L->Items[i].X += Dx; C->L->Items[i].Y += Dy; }
 }
 
-static LONG Res(WLEN l, LONG Base) { return l.U == U_PX ? l.V : l.U == U_PCT ? Base * l.V / 100 : 0; }
+static LONG Res(WLEN l, LONG Base) { return l.U == U_PX ? l.V : l.U == U_PCT ? Base * l.V / 100 + l.Px : 0; }
 
 static BOOLEAN Visible(WNODE *n)
 {
@@ -808,7 +808,7 @@ static VOID TableMeasure(LCTX *C, WNODE *t, LONG Avail, LONG *Min, LONG *Max)
     *Min = mn + ex;
     *Max = mx + ex;
     if (St->Width.U == U_PX) { *Max = MAX(St->Width.V, *Min); *Min = MAX(*Min, MIN(St->Width.V, *Min)); }
-    else if (St->Width.U == U_PCT) *Max = MAX(*Max, Avail * St->Width.V / 100);
+    else if (St->Width.U == U_PCT) *Max = MAX(*Max, Avail * St->Width.V / 100 + St->Width.Px);
     FreeGrid(G);
 }
 
@@ -1368,7 +1368,7 @@ static LONG LayoutGrid(LCTX *C, WNODE *n, LONG X, LONG Y, LONG W)
     for (LONG c = 0; c < cols; c++) {
         width[c] = 0;
         if (tr[c].U == U_PX) width[c] = tr[c].V;
-        else if (tr[c].U == U_PCT) width[c] = W * tr[c].V / 100;
+        else if (tr[c].U == U_PCT) width[c] = W * tr[c].V / 100 + tr[c].Px;
         else if (tr[c].U == U_FR) fr += tr[c].V;
         else if (tr[c].U == U_MINMAX) { fr += 100; width[c] = tr[c].V; }
         else {
@@ -1500,12 +1500,18 @@ static LONG LayoutBlock(LCTX *C, WNODE *n, LONG x, LONG y, LONG W)
     BOOLEAN cb = St->Position != POS_STATIC || n == C->D->Root;      /* a containing block for positioned boxes inside */
     LONG bg = -1;
     BOOLEAN border = St->Border[0] || St->Border[1] || St->Border[2] || St->Border[3];
-    if (GetA(St->Background) || border) {
+    if (GetA(St->Background) || border || GetA(St->Shadow)) {
         bg = ItemAdd(C, DI_RECT);
         if (bg >= 0) {
             DITEM *it = &C->L->Items[bg];
             it->X = x; it->Y = y; it->W = W;
             it->Back = St->Background;
+            it->Back2 = St->Background2;
+            it->GradDir = St->GradDir;
+            it->Shadow = St->Shadow;
+            it->ShadowX = St->ShadowX;
+            it->ShadowY = St->ShadowY;
+            it->ShadowBlur = St->ShadowBlur;
             it->Color = St->BorderColor;
             it->Len = (ULONG)St->Border[0] | ((ULONG)St->Border[1] << 8) | ((ULONG)St->Border[2] << 16) | ((ULONG)St->Border[3] << 24);
             it->Style = St->Radius;
@@ -1883,8 +1889,34 @@ VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOO
         case DI_RECT: {
             ULONG bt = it->Len & 255, br = (it->Len >> 8) & 255, bb = (it->Len >> 16) & 255, bl = it->Len >> 24;
             ULONG c = it->Color | 0xFF000000u;
-            if (it->Style && it->W > 2 && it->H > 2) {         /* border-radius */
-                LONG rad = MIN((LONG)it->Style, MIN(it->W, it->H) / 2);
+            LONG rad = it->Style && it->W > 2 && it->H > 2 ? MIN((LONG)it->Style, MIN(it->W, it->H) / 2) : 0;
+            if (GetA(it->Shadow) && it->W > 2 && it->H > 2) {       /* box-shadow: soft layers out from the box */
+                LONG blur = MAX((LONG)it->ShadowBlur, 1), steps = MIN(blur, 12L);
+                ULONG a = GetA(it->Shadow);
+                for (LONG k = steps; k >= 1; k--) {
+                    LONG grow = blur * k / steps / 2;
+                    ULONG la = a * 2 / (ULONG)(steps + 2);
+                    RECT sr = { r.left + it->ShadowX - grow, r.top + it->ShadowY - grow, r.right + it->ShadowX + grow, r.bottom + it->ShadowY + grow };
+                    GdiRoundRect(S, sr, rad + grow, (it->Shadow & 0xFFFFFF) | (la << 24), (it->Shadow & 0xFFFFFF) | (la << 24));
+                }
+            }
+            if (it->GradDir && GetA(it->Back)) {                  /* linear-gradient() */
+                ULONG a = it->Back, b = it->Back2;
+                if (it->GradDir == GD_UP || it->GradDir == GD_LEFT) { ULONG t = a; a = b; b = t; }
+                if (it->GradDir == GD_DOWN || it->GradDir == GD_UP) {
+                    if (rad) GdiRoundRect(S, r, rad, a, b); else GdiGradientRect(S, r, a, b);
+                } else {
+                    for (LONG k = 0; k < it->W; k++) {           /* across: a column at a time */
+                        ULONG f = (ULONG)(k * 255 / MAX(it->W - 1, 1));
+                        ULONG col = 0;
+                        for (int ch = 0; ch < 32; ch += 8) col |= ((((a >> ch) & 255) * (255 - f) + ((b >> ch) & 255) * f) / 255) << ch;
+                        GdiFillRect(S, MakeRect(r.left + k, r.top, 1, it->H), col);
+                    }
+                }
+                if (bt || br || bb || bl) GdiRoundFrame(S, r, rad, c);
+                break;
+            }
+            if (rad) {                                            /* border-radius */
                 if (GetA(it->Back)) GdiRoundRect(S, r, rad, it->Back, it->Back);
                 if (bt || br || bb || bl) GdiRoundFrame(S, r, rad, c);
                 break;

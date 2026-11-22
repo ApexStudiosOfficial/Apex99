@@ -1,5 +1,5 @@
 /*
- * web.h - Apex Browser's engine: the document tree (webhtml.c), styles
+ * web.h - Apex Thundershock's engine: the document tree (webhtml.c), styles
  * (webcss.c), layout and painting (weblayout.c). browser.c is the window.
  *
  * A document lives in one arena that is freed as a whole. The HTML and CSS
@@ -36,6 +36,7 @@ enum { WS_NORMAL, WS_PRE, WS_NOWRAP, WS_PRE_WRAP };
 enum { TA_LEFT, TA_CENTER, TA_RIGHT };
 enum { FF_SANS, FF_SERIF, FF_MONO };
 enum { LS_NONE, LS_DISC, LS_CIRCLE, LS_SQUARE, LS_DECIMAL, LS_ALPHA, LS_ROMAN };
+enum { GD_NONE, GD_DOWN, GD_RIGHT, GD_UP, GD_LEFT };
 enum { U_AUTO, U_PX, U_PCT, U_FR, U_MINMAX };     /* U_FR: grid fractions; U_MINMAX: minmax(V px, 1fr) */
 enum { IN_FLOW, IN_FLEX, IN_GRID };              /* how a box lays out its children */
 enum { POS_STATIC, POS_RELATIVE, POS_ABSOLUTE, POS_FIXED, POS_STICKY };
@@ -44,7 +45,7 @@ enum { AI_STRETCH, AI_START, AI_END, AI_CENTER, AI_BASELINE };
 #define WGRID_TRACKS 24
 enum { VA_BASELINE, VA_MIDDLE, VA_BOTTOM, VA_TOP };
 
-typedef struct { SHORT V; UCHAR U; } WLEN;      /* a length: auto, pixels or percent */
+typedef struct { SHORT V; UCHAR U; SHORT Px; } WLEN;   /* a length: auto, pixels or percent (+ Px: calc(100% - 20px), Milestone 30) */
 
 typedef struct _WVAR { struct _WVAR *Next; PCSTR Name, Value; } WVAR;   /* --custom: properties */
 
@@ -82,6 +83,12 @@ typedef struct _WSTYLE {
     WLEN MaxHeight, MinHeight;
     BOOLEAN BorderBox;                           /* box-sizing: border-box */
     UCHAR Radius;                                /* border-radius, px */
+    /* Milestone 30: linear-gradient() backgrounds and box-shadow */
+    UCHAR GradDir;                               /* GD_*: 0 = a plain colour */
+    ULONG Background2;                           /* the gradient's last colour */
+    ULONG Shadow;                                /* box-shadow's colour (alpha 0 = none) */
+    CHAR ShadowX, ShadowY;
+    UCHAR ShadowBlur;
     SHORT TransX, TransY;                        /* transform: translate() */
     BOOLEAN TransXPct, TransYPct;                /* ...in percent of the box */
 } WSTYLE;
@@ -202,6 +209,10 @@ typedef struct _DITEM {
     WNODE *Link;                                 /* the <a> (or NULL) */
     WNODE *Node;                                 /* pictures and form controls */
     WNODE *Elem;                                 /* the element it belongs to */
+    /* DI_RECT (Milestone 30): a gradient's second colour and direction, and a shadow */
+    ULONG Back2, Shadow;
+    UCHAR GradDir, ShadowBlur;
+    CHAR ShadowX, ShadowY;
 } DITEM;
 
 typedef struct _WLAYOUT {

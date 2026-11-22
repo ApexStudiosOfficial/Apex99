@@ -6,7 +6,7 @@ architecture: a disc takes only its own keys. Any other key - another edition's,
 the other architecture's, or a key from Milestone 19 or before - is turned down
 as incorrect. tools/mkkeys.py makes more ("mkkeys.py Ultimate x86-64 3").
 
-  Home          everything for home and play: Apex Browser, Paint, Photos, Media
+  Home          everything for home and play: Apex Thundershock, Paint, Photos, Media
                 Player, the games, Notepad, Command Prompt, Apex Security.
   Professional  Home, plus Administrative Tools (Disk Management, Event Viewer,
                 Network Utilities, System).

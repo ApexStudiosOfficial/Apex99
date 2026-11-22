@@ -1,10 +1,14 @@
 /*
- * browser.c - Apex Browser, ApexOS's web browser (its Internet Explorer).
+ * browser.c - Apex Thundershock, ApexOS's web browser (Apex Browser until
+ * Milestone 30).
  *
- * Back, Forward, Refresh/Stop and Home, an address bar that also searches,
- * a status bar that shows where links go, forms (text boxes, check boxes,
- * lists, buttons - GET and POST), pictures, and secure sites over TLS 1.2.
- * There's no JavaScript, so pages show what they send as HTML.
+ * Tabs (Ctrl+T, Ctrl+W, Ctrl+Tab), Back, Forward, Refresh/Stop and Home, an
+ * address bar that also searches, a bubble that shows where links go, forms
+ * (text boxes, check boxes, lists, buttons - GET and POST), pictures, secure
+ * sites over TLS 1.2 and JavaScript (webjs.c).
+ *
+ * Each tab keeps its own page, history and address; the one on screen lives
+ * in this file's globals, and switching tabs swaps them (TABSTATE).
  *
  * Each page loads on its own worker thread ("WebPage"): it downloads the
  * page and its style sheets, parses and styles it, hands the document over,
@@ -15,14 +19,20 @@
 
 SHWINDOW BrowserWindow;
 
-#define BAR_H      42
-#define STATUS_H   24
+#define TAB_H      34                       /* the strip of tabs */
+#define TOOL_H     44                       /* the buttons and the address */
+#define BAR_H      (TAB_H + TOOL_H)
+#define STATUS_H   0                        /* no status bar: a bubble over the page (Milestone 30) */
+#define MAX_TABS   10
+#define APP_NAME   "Apex Thundershock"
 #define SCROLL_W   15
 #define HISTORY    40
 #define HOME_URL   "apex://start"
 #define SEARCH_URL "https://html.duckduckgo.com/html/?q="
 
-enum { BR_BACK = EL_FIRST, BR_FORWARD, BR_REFRESH, BR_HOME, BR_ADDRESS, BR_GO, BR_PAGE, BR_SCROLL };
+enum { BR_BACK = EL_FIRST, BR_FORWARD, BR_REFRESH, BR_HOME, BR_ADDRESS, BR_GO, BR_PAGE, BR_SCROLL, BR_NEWTAB, BR_MENU,
+       BR_TAB = 60, BR_TABCLOSE = 80 };
+enum { CMD_NEWTAB = 200, CMD_CLOSETAB, CMD_HOME, CMD_ABOUT };
 
 /* ------------------------------------------------------------ a page being loaded */
 typedef struct _PAGELOAD {
@@ -67,34 +77,41 @@ static WNODE *MenuSelect;
 
 /* ------------------------------------------------------------ built-in pages */
 static const char StartPage[] =
-    "<!DOCTYPE html><html><head><title>Apex Browser</title><style>"
-    "body{margin:0;font-family:sans-serif;background:#f3f6fb;color:#1d2433}"
-    ".top{background:#1f4e8c;color:#fff;padding:34px 20px 30px;text-align:center}"
-    ".top h1{margin:0 0 4px;font-size:32px;font-weight:bold}.top p{margin:0;color:#cfe0f7;font-size:14px}"
-    "form{margin:22px 0 0}input[type=text]{width:420px}"
-    ".wrap{max-width:760px;margin:0 auto;padding:10px 20px 30px}"
-    "h2{font-size:18px;margin:26px 0 8px;color:#1f4e8c}"
-    "table.links{width:100%;border-spacing:10px}td.card{background:#fff;border:1px solid #d5dce8;padding:10px 12px;vertical-align:top;width:33%}"
-    "td.card a{font-weight:bold;color:#0b57d0;text-decoration:none;font-size:15px}td.card span{color:#5a6475;font-size:13px}"
+    "<!DOCTYPE html><html><head><title>New tab</title><style>"
+    ":root{--storm:#1a1e30;--bolt:#ffc400;--ink:#1d2433}"
+    "body{margin:0;font-family:sans-serif;background:#f4f5f9;color:var(--ink)}"
+    ".top{background:linear-gradient(to bottom,#2a2f6e,var(--storm));color:#fff;padding:40px 20px 34px;text-align:center}"
+    ".top h1{margin:0 0 4px;font-size:34px;font-weight:bold}.top h1 b{color:var(--bolt)}"
+    ".top p{margin:0;color:#c9cfee;font-size:14px}"
+    "form{margin:22px auto 0;width:calc(100% - 40px);max-width:560px}"
+    "input[type=text]{width:calc(100% - 110px);padding:6px 10px}"
+    "input[type=submit]{border-radius:18px;padding:8px 18px;background:var(--bolt);border:0;font-weight:bold}"
+    ".wrap{max-width:820px;margin:0 auto;padding:12px 20px 30px}"
+    "h2{font-size:17px;margin:26px 0 10px;color:#3a3f8c}"
+    ".grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}"
+    ".card{background:#fff;border-radius:10px;padding:12px 14px;box-shadow:0 2px 6px rgba(20,24,60,.18)}"
+    ".card:nth-child(3n+1){background:linear-gradient(to right,#fff6d6,#fff)}"
+    ".card a{font-weight:bold;color:#3949c8;text-decoration:none;font-size:15px}.card span{color:#5a6475;font-size:13px}"
     ".tip{color:#5a6475;font-size:13px;line-height:1.5}"
     "</style></head><body>"
-    "<div class=top><h1>Apex Browser</h1><p>Search the web, or type an address in the bar above.</p>"
-    "<form action='https://html.duckduckgo.com/html/' method=get><input type=text name=q size=48 placeholder='Search with DuckDuckGo'> "
+    "<div class=top><h1><b>Apex</b> Thundershock</h1><p>Search the web, or type an address in the bar above.</p>"
+    "<form action='https://html.duckduckgo.com/html/' method=get><input type=text name=q placeholder='Search with DuckDuckGo'>"
     "<input type=submit value='Search'></form></div>"
-    "<div class=wrap><h2>Sites that work well</h2><table class=links>"
-    "<tr><td class=card><a href='http://frogfind.com/'>FrogFind</a><br><span>A search engine that turns pages into simple ones</span></td>"
-    "<td class=card><a href='https://en.wikipedia.org/wiki/Main_Page'>Wikipedia</a><br><span>The free encyclopedia</span></td>"
-    "<td class=card><a href='http://68k.news/'>68k.news</a><br><span>Headlines from the past, today</span></td></tr>"
-    "<tr><td class=card><a href='https://lite.cnn.com/'>CNN Lite</a><br><span>The news, text only</span></td>"
-    "<td class=card><a href='https://text.npr.org/'>NPR Text</a><br><span>National Public Radio, text only</span></td>"
-    "<td class=card><a href='https://news.ycombinator.com/'>Hacker News</a><br><span>Links and discussion</span></td></tr>"
-    "<tr><td class=card><a href='http://info.cern.ch/hypertext/WWW/TheProject.html'>The first website</a><br><span>CERN, 1991</span></td>"
-    "<td class=card><a href='https://www.gutenberg.org/'>Project Gutenberg</a><br><span>Free books to read</span></td>"
-    "<td class=card><a href='https://wiby.me/'>Wiby</a><br><span>A search engine for the classic web</span></td></tr>"
-    "</table>"
-    "<h2>Good to know</h2><p class=tip>Apex Browser shows pages the way they're written in HTML and CSS. It doesn't run "
-    "JavaScript, so some modern sites look plain or ask you to turn it on. Secure sites (https) work when they offer "
-    "TLS 1.2. Press <b>F5</b> to reload, <b>Alt+Left</b> to go back, and <b>Ctrl+L</b> to type an address.</p></div>"
+    "<div class=wrap><h2>Sites that work well</h2><div class=grid>"
+    "<div class=card><a href='http://frogfind.com/'>FrogFind</a><br><span>A search engine that turns pages into simple ones</span></div>"
+    "<div class=card><a href='https://en.wikipedia.org/wiki/Main_Page'>Wikipedia</a><br><span>The free encyclopedia</span></div>"
+    "<div class=card><a href='http://68k.news/'>68k.news</a><br><span>Headlines from the past, today</span></div>"
+    "<div class=card><a href='https://lite.cnn.com/'>CNN Lite</a><br><span>The news, text only</span></div>"
+    "<div class=card><a href='https://text.npr.org/'>NPR Text</a><br><span>National Public Radio, text only</span></div>"
+    "<div class=card><a href='https://news.ycombinator.com/'>Hacker News</a><br><span>Links and discussion</span></div>"
+    "<div class=card><a href='http://info.cern.ch/hypertext/WWW/TheProject.html'>The first website</a><br><span>CERN, 1991</span></div>"
+    "<div class=card><a href='https://www.gutenberg.org/'>Project Gutenberg</a><br><span>Free books to read</span></div>"
+    "<div class=card><a href='https://wiby.me/'>Wiby</a><br><span>A search engine for the classic web</span></div>"
+    "</div>"
+    "<h2>Good to know</h2><p class=tip>Apex Thundershock lays pages out with CSS flex and grid, runs their JavaScript, and "
+    "draws gradients, shadows and rounded corners. Secure sites (https) work when they offer TLS 1.2. "
+    "<b>Ctrl+T</b> opens a tab, <b>Ctrl+W</b> closes it and <b>Ctrl+Tab</b> moves between them; <b>F5</b> reloads, "
+    "<b>Alt+Left</b> goes back and <b>Ctrl+L</b> types an address.</p></div>"
     "</body></html>";
 
 static PCHAR BuildPage(PCSTR Title, PCSTR Heading, PCSTR Body, PCSTR Detail, PULONG Len)
@@ -206,7 +223,7 @@ static VOID PageWorker(PVOID Context)
             if (ul > 4 && (!_stricmp(url + ul - 4, ".txt") || !_stricmp(url + ul - 4, ".ini") || !_stricmp(url + ul - 4, ".log"))) strcpy(type, "text/plain");
             else if (ul > 4 && (!_stricmp(url + ul - 4, ".png") || !_stricmp(url + ul - 4, ".jpg") || !_stricmp(url + ul - 4, ".gif") || !_stricmp(url + ul - 5, ".jpeg"))) strcpy(type, "image/");
         } else {
-            body = (PUCHAR)BuildPage("Can't find the file", "Apex Browser can't find this file", "Check the name and try again.", url, &len);
+            body = (PUCHAR)BuildPage("Can't find the file", APP_NAME " can't find this file", "Check the name and try again.", url, &len);
             ownBody = 2;
         }
     } else if (R) {
@@ -221,9 +238,9 @@ static VOID PageWorker(PVOID Context)
                 body = (PUCHAR)BuildPage("Security problem", "There's a problem with this site's security certificate", why,
                                          "The page wasn't opened, because someone could be pretending to be the site.", &len);
             else
-                body = (PUCHAR)BuildPage("Can't reach this page", "Apex Browser can't reach this page", why,
+                body = (PUCHAR)BuildPage("Can't reach this page", APP_NAME " can't reach this page", why,
                                          "Check the address, and that this computer is connected to a network (Control Panel, Network). "
-                                         "Some sites need encryption Apex Browser doesn't have yet (TLS 1.3 only).", &len);
+                                         "Some sites need encryption " APP_NAME " doesn't have yet (TLS 1.3 only).", &len);
             ownBody = 2;
         } else {
             body = R->Body;
@@ -264,8 +281,8 @@ static VOID PageWorker(PVOID Context)
     } else if (_strnicmp(type, "text/html", 9) && _strnicmp(type, "application/xhtml", 17) && _strnicmp(type, "text/xml", 8) &&
                _strnicmp(type, "application/xml", 15) && len && body[0] != '<' && !(len > 3 && body[0] == 0xEF)) {
         CHAR msg[300];
-        _snprintf(msg, sizeof(msg), "This is a file of type <b>%s</b> (%u KB), which Apex Browser can't show.", type, (ULONG)(len + 1023) / 1024);
-        made = BuildPage("Can't show this file", "Apex Browser can't show this kind of file", msg, url, &hlen);
+        _snprintf(msg, sizeof(msg), "This is a file of type <b>%s</b> (%u KB), which " APP_NAME " can't show.", type, (ULONG)(len + 1023) / 1024);
+        made = BuildPage("Can't show this file", APP_NAME " can't show this kind of file", msg, url, &hlen);
         if (made) html = (PUCHAR)made;
     }
     ULONGLONG t0 = KeQueryTickCount();
@@ -345,8 +362,8 @@ static WNODE *FindAnchor(WNODE *n, PCSTR Name);
 
 static VOID SetTitle(VOID)
 {
-    if (Doc && Doc->Title[0] && strcmp(Doc->Title, "Apex Browser")) _snprintf(TitleBuf, sizeof(TitleBuf), "%s - Apex Browser", Doc->Title);
-    else strcpy(TitleBuf, "Apex Browser");
+    if (Doc && Doc->Title[0] && strcmp(Doc->Title, APP_NAME)) _snprintf(TitleBuf, sizeof(TitleBuf), "%s - " APP_NAME, Doc->Title);
+    else strcpy(TitleBuf, APP_NAME);
     BrowserWindow.Title = TitleBuf;
     ShInvalidateTaskbar();
 }
@@ -369,13 +386,14 @@ static VOID RetireLoad(VOID)
 }
 
 /* free loads whose threads have finished */
+static BOOLEAN DocShown(WDOC *D);
 static VOID Reap(VOID)
 {
     for (PAGELOAD **pp = &Retired; *pp;) {
         PAGELOAD *p = *pp;
         if (p->Phase == 3) {
             *pp = p->Next;
-            if (p->Doc && p->Doc != Doc) WebFreeDocument(p->Doc);
+            if (p->Doc && !DocShown(p->Doc)) WebFreeDocument(p->Doc);
             if (p->Post) ExFreePool(p->Post);
             ExFreePool(p);
         } else pp = &p->Next;
@@ -403,7 +421,7 @@ static VOID StartLoad(PCSTR Url, PCSTR Post, ULONG PostLen)
     if (!NT_SUCCESS(PsCreateSystemThread(NULL, PageWorker, P, 9, "WebPage"))) {
         Load = NULL;
         ExFreePool(P);
-        strcpy(Status, "Apex Browser couldn't start loading the page.");
+        strcpy(Status, APP_NAME " couldn't start loading the page.");
         return;
     }
     _snprintf(Status, sizeof(Status), "Opening %s...", Url);
@@ -448,7 +466,7 @@ static VOID SaveScroll(VOID)
 static VOID Navigate(PCSTR Url, PCSTR Post, ULONG PostLen)
 {
     if (!History) History = ExAllocatePoolZero(NonPagedPool, sizeof(*History) * HISTORY, 'tsHW');
-    if (!strncmp(Url, "javascript:", 11)) { strcpy(Status, "Apex Browser doesn't run JavaScript."); ShInvalidateWindow(&BrowserWindow); return; }
+    if (!strncmp(Url, "javascript:", 11)) { strcpy(Status, APP_NAME " runs a page's scripts, not ones typed as an address."); ShInvalidateWindow(&BrowserWindow); return; }
     if (!strncmp(Url, "mailto:", 7)) { _snprintf(Status, sizeof(Status), "E-mail: %s", Url + 7); ShInvalidateWindow(&BrowserWindow); return; }
     SaveScroll();
     if (History) {
@@ -737,52 +755,193 @@ static VOID SetRadio(WNODE *n)
     n->Checked = TRUE;
 }
 
-/* ------------------------------------------------------------ painting */
+/* ------------------------------------------------------------ tabs (Milestone 30)
+   The tab on screen uses the globals above; the others keep theirs in a TABSTATE. */
+typedef struct {
+    PAGELOAD *Load;
+    WDOC *Doc;
+    WLAYOUT Lay;
+    LONG ScrollY, LayoutWidth, RestoreScroll;
+    BOOLEAN RelayoutPending, AddressFocus;
+    ULONGLONG RelayoutAt, RefreshAt;
+    CHAR RefreshUrl[HTTP_URL_MAX];
+    PVOID History;
+    int HistCount, HistPos;
+    SH_EDIT Address;
+    CHAR AddressUrl[HTTP_URL_MAX];
+    CHAR Status[300];
+    CHAR Fragment[128];
+    CHAR Title[96];                         /* what its tab says */
+} TABSTATE;
+static TABSTATE *Tabs[MAX_TABS];
+static int TabCount, Cur;
+
+static VOID SaveTab(TABSTATE *t)
+{
+    t->Load = Load; t->Doc = Doc; t->Lay = Lay;
+    t->ScrollY = ScrollY; t->LayoutWidth = LayoutWidth; t->RestoreScroll = RestoreScroll;
+    t->RelayoutPending = RelayoutPending; t->AddressFocus = AddressFocus;
+    t->RelayoutAt = RelayoutAt; t->RefreshAt = RefreshAt;
+    memcpy(t->RefreshUrl, RefreshUrl, sizeof(RefreshUrl));
+    t->History = History; t->HistCount = HistCount; t->HistPos = HistPos;
+    t->Address = Address;
+    memcpy(t->AddressUrl, AddressUrl, sizeof(AddressUrl));
+    memcpy(t->Status, Status, sizeof(Status));
+    memcpy(t->Fragment, Fragment, sizeof(Fragment));
+}
+
+static VOID RestoreTab(TABSTATE *t)
+{
+    Load = t->Load; Doc = t->Doc; Lay = t->Lay;
+    ScrollY = t->ScrollY; LayoutWidth = -1; RestoreScroll = t->RestoreScroll;    /* laid out again at the window's width */
+    RelayoutPending = t->RelayoutPending; AddressFocus = t->AddressFocus;
+    RelayoutAt = t->RelayoutAt; RefreshAt = t->RefreshAt;
+    memcpy(RefreshUrl, t->RefreshUrl, sizeof(RefreshUrl));
+    History = t->History; HistCount = t->HistCount; HistPos = t->HistPos;
+    Address = t->Address;
+    memcpy(AddressUrl, t->AddressUrl, sizeof(AddressUrl));
+    memcpy(Status, t->Status, sizeof(Status));
+    memcpy(Fragment, t->Fragment, sizeof(Fragment));
+    Focus = NULL;
+    HotLink = HotNode = NULL;
+    MenuSelect = NULL;
+    SetTitle();
+}
+
+/* a document some tab still shows (so a retired load mustn't free it) */
+static BOOLEAN DocShown(WDOC *D)
+{
+    if (D == Doc) return TRUE;
+    for (int i = 0; i < TabCount; i++) if (i != Cur && Tabs[i] && Tabs[i]->Doc == D) return TRUE;
+    return FALSE;
+}
+
+static PCSTR TabTitle(int i)
+{
+    if (i == Cur) {
+        if (Doc && Doc->Title[0]) return Doc->Title;
+        return Load && Load->Phase < 1 ? "Loading..." : "New tab";
+    }
+    return Tabs[i]->Title[0] ? Tabs[i]->Title : "New tab";
+}
+
+static VOID FreshGlobals(VOID)
+{
+    Load = NULL; Doc = NULL;
+    memset(&Lay, 0, sizeof(Lay));
+    ScrollY = 0; LayoutWidth = -1; RestoreScroll = -1;
+    RelayoutPending = FALSE; AddressFocus = FALSE;
+    RelayoutAt = RefreshAt = 0;
+    RefreshUrl[0] = 0;
+    History = NULL; HistCount = 0; HistPos = -1;
+    memset(&Address, 0, sizeof(Address));
+    AddressUrl[0] = 0;
+    strcpy(Status, "Done");
+    Fragment[0] = 0;
+    Focus = NULL; HotLink = HotNode = NULL;
+}
+
+static VOID NewTab(PCSTR Url)
+{
+    if (TabCount >= MAX_TABS) { strcpy(Status, "That's as many tabs as " APP_NAME " keeps open: close one first."); ShInvalidateWindow(&BrowserWindow); return; }
+    TABSTATE *t = ExAllocatePoolZero(NonPagedPool, sizeof(TABSTATE), 'baTW');
+    if (!t) return;
+    if (TabCount) { SaveTab(Tabs[Cur]); strncpy(Tabs[Cur]->Title, TabTitle(Cur), sizeof(Tabs[Cur]->Title) - 1); }
+    Tabs[TabCount] = t;
+    Cur = TabCount++;
+    FreshGlobals();
+    Navigate(Url, NULL, 0);
+    if (!strcmp(Url, HOME_URL)) { AddressFocus = TRUE; CaretOn = TRUE; }       /* a new tab: ready to type */
+    SetTitle();
+    ShInvalidateWindow(&BrowserWindow);
+}
+
+static VOID SwitchTab(int i)
+{
+    if (i < 0 || i >= TabCount || i == Cur) return;
+    SaveTab(Tabs[Cur]);
+    strncpy(Tabs[Cur]->Title, TabTitle(Cur), sizeof(Tabs[Cur]->Title) - 1);
+    Cur = i;
+    RestoreTab(Tabs[i]);
+    ShInvalidateWindow(&BrowserWindow);
+}
+
+static VOID FreeAll(VOID);
+static VOID CloseTab(int i)
+{
+    if (i < 0 || i >= TabCount) return;
+    if (TabCount == 1) { ShCloseWindow(&BrowserWindow); return; }
+    if (i != Cur) SwitchTab(i);
+    FreeAll();
+    if (History) ExFreePool(History);
+    History = NULL;
+    ExFreePool(Tabs[i]);
+    for (int k = i; k < TabCount - 1; k++) Tabs[k] = Tabs[k + 1];
+    TabCount--;
+    Cur = MIN(i, TabCount - 1);
+    RestoreTab(Tabs[Cur]);
+    ShInvalidateWindow(&BrowserWindow);
+}
+
+/* ------------------------------------------------------------ painting
+   Thundershock's chrome (Milestone 30): a storm-dark strip of tabs, the active one joined to a light
+   toolbar of round buttons and a pill-shaped address bar, a line of lightning yellow while a page
+   loads, and a bubble over the page's corner instead of a status bar */
+#define C_STORM  RGB(26, 30, 48)
+#define C_TOOL   RGB(246, 247, 251)
+#define C_BOLT   RGB(255, 196, 0)
+
+static LONG TabW(RECT c) { return MAX(70L, MIN(220L, (c.right - c.left - 60) / MAX(TabCount, 1))); }
+static RECT TabRect(RECT c, int i) { LONG w = TabW(c); return MakeRect(c.left + 8 + i * w, c.top + 6, w - 2, TAB_H - 6); }
+static RECT TabCloseRect(RECT c, int i) { RECT t = TabRect(c, i); return MakeRect(t.right - 24, t.top + 6, 18, 18); }
+
 static RECT ButtonRect(RECT c, int id)
 {
+    LONG y = c.top + TAB_H + 6;
     switch (id) {
-    case BR_BACK: return MakeRect(c.left + 6, c.top + 6, 32, 30);
-    case BR_FORWARD: return MakeRect(c.left + 40, c.top + 6, 32, 30);
-    case BR_REFRESH: return MakeRect(c.left + 74, c.top + 6, 32, 30);
-    case BR_HOME: return MakeRect(c.left + 108, c.top + 6, 32, 30);
-    case BR_GO: return MakeRect(c.right - 44, c.top + 7, 38, 28);
-    case BR_ADDRESS: return MakeRect(c.left + 148, c.top + 7, c.right - c.left - 148 - 50, 28);
+    case BR_BACK: return MakeRect(c.left + 8, y, 32, 32);
+    case BR_FORWARD: return MakeRect(c.left + 42, y, 32, 32);
+    case BR_REFRESH: return MakeRect(c.left + 76, y, 32, 32);
+    case BR_HOME: return MakeRect(c.left + 110, y, 32, 32);
+    case BR_MENU: return MakeRect(c.right - 40, y, 32, 32);
+    case BR_GO: return MakeRect(0, 0, 0, 0);                    /* Enter goes (the pill has no Go button) */
+    case BR_ADDRESS: return MakeRect(c.left + 186, y + 3, c.right - c.left - 186 - 58, 26);
+    case BR_NEWTAB: { RECT t = TabRect(c, TabCount); return MakeRect(t.left + 4, c.top + 8, 26, 24); }
     }
     return MakeRect(0, 0, 0, 0);
 }
 
 static VOID Glyph(PSURFACE s, RECT r, int id, BOOLEAN Enabled)
 {
-    ULONG col = Enabled ? RGB(40, 70, 120) : RGB(170, 175, 185);
+    ULONG col = Enabled ? RGB(52, 58, 82) : RGB(178, 182, 196), bg = C_TOOL;
     LONG cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     switch (id) {
     case BR_BACK: case BR_FORWARD: {
-        BOOLEAN back = id == BR_BACK;
-        GdiFillRect(s, MakeRect(cx - 7, cy - 1, 14, 3), col);
-        for (LONG i = 0; i < 7; i++) {
-            LONG x = back ? cx - 7 + i : cx + 6 - i;
-            GdiFillRect(s, MakeRect(x, cy - i, 2, 1), col);
-            GdiFillRect(s, MakeRect(x, cy + 1 + i, 2, 1), col);
+        LONG d = id == BR_BACK ? -1 : 1;
+        for (LONG t = -1; t <= 0; t++) {
+            GdiLine(s, cx - 7, cy + t, cx + 7, cy + t, col);
+            GdiLine(s, cx + 7 * d, cy + t, cx + 2 * d, cy - 5 + t, col);
+            GdiLine(s, cx + 7 * d, cy + t, cx + 2 * d, cy + 5 + t, col);
         }
         break;
     }
     case BR_REFRESH:
-        if (Load && Load->Phase < 3) {               /* a stop cross */
-            for (LONG i = -6; i <= 6; i++) {
-                GdiFillRect(s, MakeRect(cx + i - 1, cy + i - 1, 3, 2), RGB(190, 50, 40));
-                GdiFillRect(s, MakeRect(cx + i - 1, cy - i - 1, 3, 2), RGB(190, 50, 40));
-            }
+        if (Load && Load->Phase < 3) {                           /* stop: a cross */
+            for (LONG t = 0; t < 2; t++) { GdiLine(s, cx - 6 + t, cy - 6, cx + 6 + t, cy + 6, col); GdiLine(s, cx + 6 + t, cy - 6, cx - 6 + t, cy + 6, col); }
         } else {
             GdiRoundFrame(s, MakeRect(cx - 7, cy - 7, 15, 15), 7, col);
             GdiRoundFrame(s, MakeRect(cx - 6, cy - 6, 13, 13), 6, col);
-            GdiFillRect(s, MakeRect(cx + 2, cy - 9, 7, 7), RGB(244, 246, 250));
+            GdiFillRect(s, MakeRect(cx + 1, cy - 9, 8, 8), bg);
             for (LONG i = 0; i < 4; i++) GdiFillRect(s, MakeRect(cx + 1 + i, cy - 8 + i, 7 - 2 * i, 1), col);
         }
         break;
     case BR_HOME:
-        for (LONG i = 0; i < 8; i++) GdiFillRect(s, MakeRect(cx - i, cy - 7 + i, 2 * i + 1, 1), col);
-        GdiFillRect(s, MakeRect(cx - 5, cy + 1, 11, 7), col);
-        GdiFillRect(s, MakeRect(cx - 1, cy + 4, 3, 4), RGB(244, 246, 250));
+        for (LONG i = 0; i < 8; i++) { GdiFillRect(s, MakeRect(cx - i, cy - 7 + i, 1, 1), col); GdiFillRect(s, MakeRect(cx + i, cy - 7 + i, 1, 1), col); }
+        GdiRoundFrame(s, MakeRect(cx - 5, cy, 11, 8), 0, col);
+        GdiFillRect(s, MakeRect(cx - 1, cy + 3, 3, 5), col);
+        break;
+    case BR_MENU:
+        for (int k = -1; k <= 1; k++) GdiRoundRect(s, MakeRect(cx - 2, cy + k * 6 - 2, 4, 4), 2, col, col);
         break;
     }
 }
@@ -791,31 +950,103 @@ static VOID PaintScrollbar(PSURFACE s, RECT c)
 {
     RECT pr = PageRect(c);
     RECT sb = { pr.right, pr.top, c.right, pr.bottom };
-    GdiFillRect(s, sb, RGB(240, 240, 240));
-    GdiFillRect(s, MakeRect(sb.left, sb.top, 1, sb.bottom - sb.top), RGB(222, 222, 222));
+    GdiFillRect(s, sb, RGB(244, 245, 248));
     LONG vh = pr.bottom - pr.top;
     if (Lay.Height <= vh) return;
     LONG th = MAX(30, vh * vh / Lay.Height);
     LONG ty = sb.top + (vh - th) * ScrollY / MAX(Lay.Height - vh, 1);
-    GdiRoundRect(s, MakeRect(sb.left + 3, ty + 2, SCROLL_W - 6, th - 4), 4, RGB(192, 192, 192), RGB(182, 182, 182));
+    GdiRoundRect(s, MakeRect(sb.left + 4, ty + 2, SCROLL_W - 8, th - 4), 3, RGB(186, 190, 202), RGB(176, 180, 194));
 }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     RECT clip = s->Clip;
+    /* the strip of tabs */
+    GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, TAB_H), C_STORM);
+    for (int i = 0; i < TabCount; i++) {
+        RECT t = TabRect(c, i);
+        BOOLEAN act = i == Cur, hot = w->Hot == BR_TAB + i || w->Hot == BR_TABCLOSE + i;
+        if (act) {
+            GdiRoundRect(s, MakeRect(t.left, t.top, t.right - t.left, t.bottom - t.top + 8), 8, C_TOOL, C_TOOL);
+        } else {
+            if (hot) GdiRoundRect(s, MakeRect(t.left, t.top + 2, t.right - t.left, t.bottom - t.top - 6), 7, RGB(52, 58, 86), RGB(52, 58, 86));
+            if (i + 1 != Cur && i + 1 < TabCount) GdiFillRect(s, MakeRect(t.right, t.top + 8, 1, 14), RGB(70, 76, 104));
+        }
+        PAPXIMAGE fav = (i == Cur ? (Load && Load->Phase < 1) : (Tabs[i]->Load && Tabs[i]->Load->Phase < 1)) ? NULL : ShIcons.Browser16;
+        if (fav) GdiDrawImageScaled(s, fav, MakeRect(t.left + 10, t.top + 6, 16, 16), 255);
+        else {                                                     /* loading: a spinning arc of lightning yellow */
+            ULONG ph = (ULONG)(ShTicks() / 80) % 8;
+            for (int k = 0; k < 8; k++) {
+                LONG dx[8] = { 0, 5, 7, 5, 0, -5, -7, -5 }, dy[8] = { -7, -5, 0, 5, 7, 5, 0, -5 };
+                ULONG a = (ULONG)((k - (int)ph + 8) % 8) * 30;
+                GdiFillRect(s, MakeRect(t.left + 17 + dx[k] - 1, t.top + 13 + dy[k] - 1, 3, 3), (C_BOLT & 0xFFFFFF) | ((255 - a) << 24));
+            }
+        }
+        FontDrawFit(s, Apxw.FontUi, t.left + 32, t.top + 18, TabTitle(i), act ? RGB(28, 32, 48) : RGB(206, 210, 228), t.right - t.left - 62);
+        if (act || hot) {
+            RECT x = TabCloseRect(c, i);
+            if (w->Hot == BR_TABCLOSE + i) GdiRoundRect(s, x, 9, act ? RGB(222, 224, 234) : RGB(74, 80, 110), act ? RGB(222, 224, 234) : RGB(74, 80, 110));
+            ULONG xc = act ? RGB(70, 76, 96) : RGB(206, 210, 228);
+            LONG mx = (x.left + x.right) / 2, my = (x.top + x.bottom) / 2;
+            GdiLine(s, mx - 4, my - 4, mx + 4, my + 4, xc);
+            GdiLine(s, mx + 4, my - 4, mx - 4, my + 4, xc);
+        }
+    }
+    if (TabCount < MAX_TABS) {                                     /* + */
+        RECT n = ButtonRect(c, BR_NEWTAB);
+        if (w->Hot == BR_NEWTAB) GdiRoundRect(s, n, 6, RGB(52, 58, 86), RGB(52, 58, 86));
+        LONG mx = (n.left + n.right) / 2, my = (n.top + n.bottom) / 2;
+        GdiFillRect(s, MakeRect(mx - 6, my - 1, 13, 2), RGB(206, 210, 228));
+        GdiFillRect(s, MakeRect(mx - 1, my - 6, 2, 13), RGB(206, 210, 228));
+    }
+
     /* the toolbar */
-    GdiGradientRect(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), RGB(250, 251, 253), RGB(232, 236, 243));
-    GdiFillRect(s, MakeRect(c.left, c.top + BAR_H - 1, c.right - c.left, 1), RGB(200, 205, 214));
-    static const int ids[] = { BR_BACK, BR_FORWARD, BR_REFRESH, BR_HOME };
+    RECT tb = MakeRect(c.left, c.top + TAB_H, c.right - c.left, TOOL_H);
+    GdiFillRect(s, tb, C_TOOL);
+    GdiFillRect(s, MakeRect(c.left, tb.bottom - 1, c.right - c.left, 1), RGB(218, 221, 230));
+    static const int ids[] = { BR_BACK, BR_FORWARD, BR_REFRESH, BR_HOME, BR_MENU };
     for (ULONG i = 0; i < ARRAYSIZE(ids); i++) {
         RECT r = ButtonRect(c, ids[i]);
         BOOLEAN en = ids[i] == BR_BACK ? HistPos > 0 : ids[i] == BR_FORWARD ? HistPos + 1 < HistCount : TRUE;
-        if (en && (w->Hot == ids[i])) GdiRoundRect(s, r, 4, w->Pressed == ids[i] ? RGB(200, 220, 245) : RGB(225, 236, 250), w->Pressed == ids[i] ? RGB(190, 212, 240) : RGB(212, 228, 248));
+        if (en && w->Hot == ids[i]) GdiRoundRect(s, r, 16, w->Pressed == ids[i] ? RGB(214, 218, 230) : RGB(228, 230, 238), w->Pressed == ids[i] ? RGB(214, 218, 230) : RGB(228, 230, 238));
         Glyph(s, r, ids[i], en);
     }
-    ShEditPaint(s, ButtonRect(c, BR_ADDRESS), &Address, AddressFocus && ShIsActive(w), CaretOn);
-    RECT g = ButtonRect(c, BR_GO);
-    ShDrawFlatButton(s, g, "Go", w->Hot == BR_GO, w->Pressed == BR_GO, TRUE);
+    /* the address: a pill, with a lock for secure pages */
+    RECT ar = ButtonRect(c, BR_ADDRESS);
+    RECT pill = MakeRect(ar.left - 34, ar.top - 3, ar.right - ar.left + 40, ar.bottom - ar.top + 6);
+    BOOLEAN focus = AddressFocus && ShIsActive(w);
+    GdiRoundRect(s, pill, 16, RGB(255, 255, 255), RGB(255, 255, 255));
+    GdiRoundFrame(s, pill, 16, focus ? C_BOLT : RGB(214, 218, 228));
+    if (focus) GdiRoundFrame(s, InflateRectR(pill, -1), 15, C_BOLT);
+    BOOLEAN secure = !_strnicmp(AddressUrl, "https:", 6) && Doc;
+    LONG lx = pill.left + 12, ly = pill.top + 9;
+    if (secure) {
+        GdiRoundFrame(s, MakeRect(lx + 2, ly, 8, 9), 3, RGB(60, 120, 70));
+        GdiRoundRect(s, MakeRect(lx, ly + 5, 12, 9), 2, RGB(70, 150, 80), RGB(50, 120, 60));
+    } else if (!strncmp(AddressUrl, "apex:", 5) || !AddressUrl[0]) {
+        GdiDrawImageScaled(s, ShIcons.Browser16, MakeRect(lx - 1, ly - 1, 16, 16), 255);
+    } else {
+        GdiRoundFrame(s, MakeRect(lx, ly, 13, 13), 6, RGB(120, 126, 140));
+        GdiFillRect(s, MakeRect(lx + 6, ly + 3, 1, 5), RGB(120, 126, 140));
+        GdiFillRect(s, MakeRect(lx + 6, ly + 9, 1, 1), RGB(120, 126, 140));
+    }
+    {
+        RECT ac = InflateRectR(ar, -1), cc;            /* inside the edit box's own frame: the pill is the frame */
+        if (IntersectRect(&cc, &clip, &ac)) {
+            GdiSetClip(s, &cc);
+            GdiFillRect(s, ar, RGB(255, 255, 255));
+            if (!Address.Len && !focus) FontDraw(s, Apxw.FontUi, ar.left + 4, ar.top + 18, "Search or type an address", RGB(150, 156, 170));
+            else ShEditPaint(s, ar, &Address, focus, CaretOn);
+            GdiSetClip(s, &clip);
+        }
+    }
+    /* loading: a line of lightning along the bottom of the toolbar */
+    if (Load && Load->Phase < 3 && !Load->Cancel) {
+        LONG span = c.right - c.left;
+        LONG frac = Load->Phase == 0 ? 25 + (LONG)MIN(Load->Resp ? Load->Resp->Progress / 4096 : 0, 40u) :
+                    Load->ImagesTotal ? 70 + (LONG)(Load->ImagesDone * 30 / Load->ImagesTotal) : 85;
+        GdiFillRect(s, MakeRect(c.left, tb.bottom - 2, span * frac / 100, 2), C_BOLT);
+    }
 
     /* the page */
     RECT pr = PageRect(c), pc;
@@ -826,46 +1057,52 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             GdiFillRect(s, pr, RGB(255, 255, 255));
             FontDraw(s, Apxw.FontUi, pr.left + 20, pr.top + 30, "Opening the page...", RGB(110, 110, 110));
         }
+        /* the bubble: where a link goes, or how loading is going */
+        CHAR t[400];
+        t[0] = 0;
+        if (HotLink) {
+            CHAR u[HTTP_URL_MAX];
+            PCSTR href = WebAttr(HotLink, "href");
+            HttpResolveUrl(Doc ? Doc->Url : "", href ? href : "", u, sizeof(u));
+            strncpy(t, u, sizeof(t) - 1);
+            t[sizeof(t) - 1] = 0;
+        } else if (Load && Load->Phase == 0) {
+            ULONG b = Load->Resp ? Load->Resp->Progress : 0;
+            if (b) _snprintf(t, sizeof(t), "Opening page... %u KB", (b + 1023) / 1024);
+            else strncpy(t, Status, sizeof(t) - 1);
+        } else if (Load && Load->Phase < 3 && Load->ImagesTotal) {
+            _snprintf(t, sizeof(t), "Downloading pictures (%u of %u)...", MIN(Load->ImagesDone + 1, Load->ImagesTotal), Load->ImagesTotal);
+        } else if (strcmp(Status, "Done")) strncpy(t, Status, sizeof(t) - 1);
+        if (t[0]) {
+            LONG bw = MIN(FontMeasure(Apxw.FontSmall, t) + 18, (pr.right - pr.left) * 2 / 3);
+            RECT b = MakeRect(pr.left - 1, pr.bottom - 22, bw, 23);
+            GdiRoundRect(s, b, 4, RGB(246, 247, 251), RGB(246, 247, 251));
+            GdiRoundFrame(s, b, 4, RGB(206, 210, 222));
+            FontDrawFit(s, Apxw.FontSmall, b.left + 9, b.top + 16, t, RGB(56, 62, 80), bw - 16);
+        }
         GdiSetClip(s, &clip);
     }
     PaintScrollbar(s, c);
-
-    /* the status bar */
-    RECT sb = MakeRect(c.left, c.bottom - STATUS_H, c.right - c.left, STATUS_H);
-    GdiFillRect(s, sb, RGB(240, 242, 246));
-    GdiFillRect(s, MakeRect(sb.left, sb.top, sb.right - sb.left, 1), RGB(205, 209, 216));
-    CHAR t[400];
-    if (HotLink) {
-        CHAR u[HTTP_URL_MAX];
-        PCSTR href = WebAttr(HotLink, "href");
-        HttpResolveUrl(Doc ? Doc->Url : "", href ? href : "", u, sizeof(u));
-        strncpy(t, u, sizeof(t) - 1);
-        t[sizeof(t) - 1] = 0;
-    } else if (Load && Load->Phase == 0) {
-        ULONG b = Load->Resp ? Load->Resp->Progress : 0;
-        if (b) _snprintf(t, sizeof(t), "Opening page... %u KB", (b + 1023) / 1024);
-        else strcpy(t, Status);
-    } else if (Load && Load->Phase < 3 && Load->ImagesTotal) {
-        _snprintf(t, sizeof(t), "Downloading pictures (%u of %u)...", Load->ImagesDone + 1 > Load->ImagesTotal ? Load->ImagesTotal : Load->ImagesDone + 1, Load->ImagesTotal);
-    } else strcpy(t, Status);
-    FontDrawFit(s, Apxw.FontSmall, sb.left + 8, sb.top + 16, t, RGB(60, 64, 72), sb.right - sb.left - 140);
-    BOOLEAN secure = !_strnicmp(AddressUrl, "https:", 6) && Doc;
-    PCSTR zone = secure ? "Secure (TLS)" : !_strnicmp(AddressUrl, "http:", 5) ? "Internet" : "Apex Browser";
-    LONG zw = FontMeasure(Apxw.FontSmall, zone);
-    if (secure) {
-        LONG lx = sb.right - zw - 26, ly = sb.top + 6;
-        GdiRoundFrame(s, MakeRect(lx + 2, ly, 7, 8), 3, RGB(170, 130, 30));
-        GdiFillRect(s, MakeRect(lx, ly + 5, 11, 8), RGB(210, 165, 40));
-    }
-    FontDraw(s, Apxw.FontSmall, sb.right - zw - 10, sb.top + 16, zone, RGB(80, 86, 96));
 }
 
 /* ------------------------------------------------------------ input */
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    static const int ids[] = { BR_BACK, BR_FORWARD, BR_REFRESH, BR_HOME, BR_ADDRESS, BR_GO };
+    if (y < c.top + TAB_H) {
+        for (int i = 0; i < TabCount; i++) {
+            RECT t = TabRect(c, i), xr = TabCloseRect(c, i);
+            if (PtInRect(&xr, x, y)) return BR_TABCLOSE + i;
+            if (PtInRect(&t, x, y)) return BR_TAB + i;
+        }
+        RECT n = ButtonRect(c, BR_NEWTAB);
+        if (TabCount < MAX_TABS && PtInRect(&n, x, y)) return BR_NEWTAB;
+        return 0;
+    }
+    static const int ids[] = { BR_BACK, BR_FORWARD, BR_REFRESH, BR_HOME, BR_MENU, BR_ADDRESS };
     for (ULONG i = 0; i < ARRAYSIZE(ids); i++) { RECT r = ButtonRect(c, ids[i]); if (PtInRect(&r, x, y)) return ids[i]; }
+    RECT ar = ButtonRect(c, BR_ADDRESS), pill = MakeRect(ar.left - 34, ar.top - 3, ar.right - ar.left + 40, ar.bottom - ar.top + 6);
+    if (PtInRect(&pill, x, y)) return BR_ADDRESS;
     RECT pr = PageRect(c);
     if (PtInRect(&pr, x, y)) return BR_PAGE;
     RECT sb = { pr.right, pr.top, c.right, pr.bottom };
@@ -1034,7 +1271,18 @@ link:   {
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     RECT c = ShClientRect(w);
+    if (id >= BR_TABCLOSE && id < BR_TABCLOSE + MAX_TABS) { CloseTab(id - BR_TABCLOSE); return; }
+    if (id >= BR_TAB && id < BR_TAB + MAX_TABS) { SwitchTab(id - BR_TAB); return; }
     switch (id) {
+    case BR_NEWTAB: NewTab(HOME_URL); return;
+    case BR_MENU: {
+        static SH_MENU_ITEM m[] = {
+            { "New tab\tCtrl+T", CMD_NEWTAB }, { "Close tab\tCtrl+W", CMD_CLOSETAB }, { NULL, 0 },
+            { "Start page", CMD_HOME }, { NULL, 0 }, { "About " APP_NAME, CMD_ABOUT } };
+        RECT r = ButtonRect(c, BR_MENU);
+        ShShowPopupMenu(w, m, ARRAYSIZE(m), r.right - 200, r.bottom + 2);
+        return;
+    }
     case BR_BACK: GoHistory(-1); break;
     case BR_FORWARD: GoHistory(1); break;
     case BR_REFRESH: Refresh(); break;
@@ -1118,6 +1366,9 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
     RECT pr = PageRect(ShClientRect(w));
     LONG vh = pr.bottom - pr.top;
     /* keys that work everywhere */
+    if (k->Ctrl && k->Code == 0x14) { NewTab(HOME_URL); return; }                                /* Ctrl+T */
+    if (k->Ctrl && k->Code == 0x11) { CloseTab(Cur); return; }                                   /* Ctrl+W */
+    if (k->Ctrl && k->Code == 0x0F) { SwitchTab((Cur + (k->Shift ? TabCount - 1 : 1)) % TabCount); return; }   /* Ctrl+Tab */
     if (k->Code == 0x3F) { Refresh(); ShInvalidateWindow(w); return; }                          /* F5 */
     if (k->Alt && k->Code == 0x4B) { GoHistory(-1); return; }                                    /* Alt+Left */
     if (k->Alt && k->Code == 0x4D) { GoHistory(1); return; }                                     /* Alt+Right */
@@ -1158,6 +1409,18 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 
 static VOID MenuCommand(PSHWINDOW w, int Cmd)
 {
+    switch (Cmd) {
+    case CMD_NEWTAB: NewTab(HOME_URL); return;
+    case CMD_CLOSETAB: CloseTab(Cur); return;
+    case CMD_HOME: Navigate(HOME_URL, NULL, 0); ShInvalidateWindow(w); return;
+    case CMD_ABOUT: {
+        static PCSTR const ok[] = { "OK" };
+        ShMessageBox(w, "About " APP_NAME, APP_NAME "\nThe web browser of ApexOS (Apex Browser until Milestone 30)\n\n"
+                     "Tabs, CSS flex and grid, calc(), gradients and shadows, JavaScript, and secure sites over TLS 1.2.",
+                     MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
+        return;
+    }
+    }
     if (Cmd >= 100 && Cmd < 140 && MenuSelect) {
         WNODE *o = MenuOptions[Cmd - 100];
         if (o) {
@@ -1198,7 +1461,7 @@ static VOID Tick(PSHWINDOW w)
     }
     if (Load && Load->Phase < 3) {
         static ULONGLONG last;
-        if (ShTicks() - last > 300) { last = ShTicks(); ShInvalidate(MakeRect(w->Rect.left, w->Rect.bottom - STATUS_H - FRAME, w->Rect.right - w->Rect.left, STATUS_H + FRAME)); }
+        if (ShTicks() - last > 100) { last = ShTicks(); ShInvalidateWindow(w); }      /* the tab's spinner, the line of lightning */
     }
     /* the page's timers */
     if (Doc && Doc->Js && Load && Load->Adopted) {
@@ -1249,14 +1512,31 @@ static CHAR PendingUrl[HTTP_URL_MAX];
 static VOID Opened(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
-    if (PendingUrl[0]) { CHAR u[HTTP_URL_MAX]; strcpy(u, PendingUrl); PendingUrl[0] = 0; Navigate(u, NULL, 0); }
-    else if (!Doc && !Load) Navigate(HOME_URL, NULL, 0);
+    if (PendingUrl[0]) { CHAR u[HTTP_URL_MAX]; strcpy(u, PendingUrl); PendingUrl[0] = 0; if (TabCount) Navigate(u, NULL, 0); else NewTab(u); }
+    else if (!TabCount) NewTab(HOME_URL);
 }
 
 static BOOLEAN QueryClose(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
+    /* every tab's page goes */
+    while (TabCount > 1) {
+        int last = TabCount - 1;
+        if (Cur != last) SwitchTab(last);
+        FreeAll();
+        if (History) ExFreePool(History);
+        History = NULL;
+        ExFreePool(Tabs[last]);
+        TabCount--;
+        Cur = TabCount - 1;
+        RestoreTab(Tabs[Cur]);
+    }
     FreeAll();
+    if (History) ExFreePool(History);
+    History = NULL;
+    if (TabCount) ExFreePool(Tabs[0]);
+    TabCount = 0;
+    Cur = 0;
     HistCount = 0;
     HistPos = -1;
     Focus = NULL;
@@ -1294,7 +1574,7 @@ VOID BrowserOpenFile(PCWSTR Path)
 VOID BrowserInitialize(VOID)
 {
     SHWINDOW *w = &BrowserWindow;
-    strcpy(TitleBuf, "Apex Browser");
+    strcpy(TitleBuf, APP_NAME);
     w->Title = TitleBuf;
     w->Icon = ShIcons.Browser16;
     w->Rect = MakeRect(70, 20, 880 + 2 * FRAME, 640 + TITLE_H + FRAME);

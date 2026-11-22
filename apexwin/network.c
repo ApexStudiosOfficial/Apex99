@@ -184,7 +184,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     if (Result[0]) FontDrawFit(s, Apxw.FontUi, x, c.bottom - 62, Result, ResultColor, c.right - x - 20);
     ShDrawButton(s, BtnRect(c, NW_RENEW), Busy ? "Working..." : "Renew address", w->Hot == NW_RENEW, w->Pressed == NW_RENEW);
     ShDrawButton(s, BtnRect(c, NW_TEST), "Test connection", w->Hot == NW_TEST, w->Pressed == NW_TEST);
-    ShDrawButton(s, BtnRect(c, NW_BROWSER), "Open Apex Browser", w->Hot == NW_BROWSER, w->Pressed == NW_BROWSER);
+    ShDrawButton(s, BtnRect(c, NW_BROWSER), "Open Apex Thundershock", w->Hot == NW_BROWSER, w->Pressed == NW_BROWSER);
 }
 
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)

@@ -135,7 +135,7 @@ static const FEATURE Features[] = {
     { "Core", "ApexOS", "The system, fonts, icons, the desktop and the ApexOS Default sounds",
       { L"SYSTEM32", L"FONTS", L"CURSORS" }, TRUE },
     { "Paint", "Apex Paint", "Draw pictures and save them as BMP files", { NULL }, FALSE },
-    { "Browser", "Apex Browser", "Browse the web", { NULL }, FALSE },
+    { "Browser", "Apex Thundershock", "Browse the web", { NULL }, FALSE },
     { "Media", "Photos and Media Player", "With the Sample Pictures, Music and Videos", { L"MEDIA\\PICTURES", L"MEDIA\\MUSIC", L"MEDIA\\VIDEOS" }, FALSE },
     { "Games", "Games", "Solitaire, Minesweeper and 3D Pinball", { L"PINBALL" }, FALSE },
     { "Backgrounds", "Desktop backgrounds", "All the pictures; without them, only the background you pick", { L"WEB" }, FALSE },
@@ -1407,7 +1407,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             _snprintf(b, sizeof(b), "ApexOS %s", ShEditionNames[KeyEdition]);
             FontDraw(s, Apxw.FontUiBold, k.right + 34, k.top + 22, b, RGB(30, 120, 50));
             Wrapped(s, Apxw.FontUi, r.left, k.bottom + 30, mw,
-                    KeyEdition == ED_HOME ? "Home: everything for home and play, with Apex Browser and Apex Security." :
+                    KeyEdition == ED_HOME ? "Home: everything for home and play, with Apex Thundershock and Apex Security." :
                     KeyEdition == ED_PROFESSIONAL ? "Professional: everything in Home, plus Administrative Tools (Disk Management, Event Viewer, Network Utilities)." :
                     KeyEdition == ED_WORKSTATION ? "Workstation: everything in Professional, plus the SysAdmin Console and Apex Server Connect, to work with Apex Servers." :
                     KeyEdition == ED_MEDIACENTER ? "Media Center: everything in Professional, plus Apex Media Center for your pictures, music and videos on the big screen." :

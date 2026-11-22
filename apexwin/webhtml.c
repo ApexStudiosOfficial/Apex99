@@ -1,5 +1,5 @@
 /*
- * webhtml.c - Apex Browser's HTML parser: turns a page into a tree of WNODEs.
+ * webhtml.c - Apex Thundershock's HTML parser: turns a page into a tree of WNODEs.
  *
  * It follows the spirit of the HTML5 rules rather than every letter: tags
  * that close themselves (<p> before a <div>, <li> before the next <li>, table

@@ -730,7 +730,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         _snprintf(b, sizeof(b), "Apex Server Connect and the SysAdmin Console: server %s, with an account on this server.", ip);
         FontDrawFit(s, Apxw.FontUi, p.left + 20, y, b, Grey, p.right - p.left - 40);
         y += 20;
-        _snprintf(b, sizeof(b), "Apex Browser: http://%s/", ip);
+        _snprintf(b, sizeof(b), "Apex Thundershock: http://%s/", ip);
         FontDrawFit(s, Apxw.FontUi, p.left + 20, y, b, Grey, p.right - p.left - 40);
     } else if (Page == PG_SHARES) {
         Header(s, p, "File Shares", "Folders the computers on your network can open with Apex Server Connect");
