@@ -115,11 +115,21 @@ static VOID LoadThumbs(VOID)
     for (ULONG i = 0; i < SH_THEME_COUNT; i++) {
         PVOID data;
         ULONG size;
-        if (NT_SUCCESS(IoReadWholeFile(ShThemes[i].Thumbnail, &data, &size))) {
+        if (!ShThemes[i].Name || Thumbs[i]) continue;
+        if (ShThemes[i].Custom) { Thumbs[i] = ShCustomThemeThumbnail(i, 160, 100); continue; }   /* Theme Creator's (Milestone 25) */
+        if (ShThemes[i].Thumbnail && NT_SUCCESS(IoReadWholeFile(ShThemes[i].Thumbnail, &data, &size))) {
             Thumbs[i] = ImgFromBuffer(data, size);
             if (!Thumbs[i]) ExFreePool(data);
         }
     }
+}
+
+/* a theme was installed or removed (Theme Creator, Apex Plus): its pictures are read again */
+VOID ShThemesChanged(VOID)
+{
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemes[i].Custom || ShThemes[i].Plus || !ShThemes[i].Name) Thumbs[i] = NULL;
+    ThumbsLoaded = FALSE;
+    ShInvalidateWindow(&PersonalizeWindow);
 }
 
 /* ------------------------------------------------------------ painting */

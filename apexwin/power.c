@@ -184,3 +184,18 @@ ULONG PwTick(VOID)
     } else if (Ps.OnAc == 1 || Ps.Charging) Warned = 0;
     return r;
 }
+
+/* the brightness keys changed the screen's brightness: say how bright it is now (Milestone 35) */
+VOID PwBrightnessChanged(VOID)
+{
+    static ULONG seen = (ULONG)-1;
+    ULONG e = AcpiMgrBrightnessEvents();
+    if (e == seen) return;
+    BOOLEAN first = seen == (ULONG)-1;
+    seen = e;
+    int b = AcpiMgrBrightness();
+    if (first || b < 0) return;
+    CHAR t[32];
+    _snprintf(t, sizeof(t), "Brightness %d%%", b);
+    ShShowOsd(t);
+}

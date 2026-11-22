@@ -860,6 +860,22 @@ VOID ShApplyTheme(ULONG Index, BOOLEAN Animate)
     DbgPrint("Shell: theme \"%s\"\n", ShThemes[Index].Name);
 }
 
+/* a theme with everything it carries (Theme Creator's, Milestone 25): glass, transparency, Start menu */
+VOID ShApplyThemeEx(ULONG Index)
+{
+    if (Index >= SH_THEME_COUNT || !ShThemes[Index].Name) Index = 0;
+    const APX_THEME *t = &ShThemes[Index];
+    if (t->Custom) {
+        ShSettings.Intensity = t->Intensity;
+        ShSettings.Transparency = t->Transparency;
+        ShTaskbar.MenuStyle = t->MenuStyle;
+    }
+    ShApplyTheme(Index, TRUE);
+    ShComputeColors();
+    ShApplyTaskbar();
+    ShSaveSettings();
+}
+
 VOID ShApplyAppearance(BOOLEAN Background)
 {
     if (Background) InstallWallpaper(CurrentWallpaper(), FALSE);
@@ -1016,13 +1032,42 @@ static VOID UpdateNetState(VOID)
     NetStateGen = NetGeneration;
     NetQueryConfig(&NetState);
 }
-static RECT NetTrayRect(VOID)
+/* the battery (Milestone 35), left of the speaker */
+static RECT BatTrayRect(VOID)
 {
     RECT sp = SpeakerRect();
     LONG right = ShTaskbar.Speaker ? sp.left : sp.left + 2;
-    if (!NetState.Present || !(ShTaskbar.Speaker || ShTaskbar.Clock)) return MakeRect(right, TbY(), 0, 0);
+    if (!PwTrayVisible() || !(ShTaskbar.Speaker || ShTaskbar.Clock) || ShSetupMode) return MakeRect(right, TbY(), 0, 0);
     return MakeRect(right - 30, TbY() + (TbH() - 28) / 2, 28, 28);
 }
+static RECT NetTrayRect(VOID)
+{
+    RECT bt = BatTrayRect();
+    LONG right = bt.right > bt.left ? bt.left : bt.right;
+    if (!(NetState.Present || NfTrayVisible()) || !(ShTaskbar.Speaker || ShTaskbar.Clock)) return MakeRect(right, TbY(), 0, 0);
+    return MakeRect(right - 30, TbY() + (TbH() - 28) / 2, 28, 28);
+}
+static BOOLEAN NetFlyOpen, BatFlyOpen;
+static RECT NetFlyRect(VOID) { return NfRect(NetTrayRect(), ShTaskbar.Top, W, ShTaskbar.Top ? TbY() + TbH() : TbY()); }
+static RECT BatFlyRect(VOID) { return PwFlyRect(BatTrayRect(), ShTaskbar.Top, W, ShTaskbar.Top ? TbY() + TbH() : TbY()); }
+static VOID InvalidateNetFly(VOID) { ShInvalidate(InflateRectR(NetFlyRect(), 10)); }
+static VOID ToggleNetFly(BOOLEAN Open)
+{
+    if (NetFlyOpen == Open) return;
+    InvalidateNetFly();
+    NetFlyOpen = Open;
+    if (Open) NfOpened();
+    InvalidateNetFly();
+    ShInvalidate(NetTrayRect());
+}
+static VOID ToggleBatFly(BOOLEAN Open)
+{
+    if (BatFlyOpen == Open) return;
+    ShInvalidate(InflateRectR(BatFlyRect(), 10));
+    BatFlyOpen = Open;
+    ShInvalidate(InflateRectR(BatFlyRect(), 10));
+}
+VOID ShShowNetworkChooser(VOID) { ToggleNetFly(TRUE); }
 /* Windows programs' notification icons, left of the network */
 int W32TrayCount(VOID);
 VOID W32TrayDraw(PSURFACE s, int n, RECT r);
@@ -1469,6 +1514,8 @@ static HIT HitTest(LONG x, LONG y)
         h.Element = FullWin->HitTest ? FullWin->HitTest(FullWin, x, y, (RECT){ 0, 0, W, H }) : 0;
         return h;
     }
+    if (NetFlyOpen) { RECT f = NetFlyRect(); if (PtInRect(&f, x, y)) { h.Part = HP_NETFLY; h.Element = NfHit(f, x, y); return h; } }
+    if (BatFlyOpen) { RECT f = BatFlyRect(); if (PtInRect(&f, x, y)) { h.Part = HP_BATFLY; h.Element = PwFlyHit(f, x, y); return h; } }
     if (VolOpen) {
         RECT v = VolRect();
         if (PtInRect(&v, x, y)) {
@@ -1500,6 +1547,8 @@ static HIT HitTest(LONG x, LONG y)
     if (!ShSetupMode && PtInRect(&spk, x, y)) { h.Part = HP_SPEAKER; return h; }
     RECT ntr = NetTrayRect();
     if (!ShSetupMode && PtInRect(&ntr, x, y)) { h.Part = HP_NETTRAY; return h; }
+    RECT btr = BatTrayRect();
+    if (!ShSetupMode && PtInRect(&btr, x, y)) { h.Part = HP_BATTRAY; return h; }
     for (int i = 0, n = ShSetupMode ? 0 : AppTrayCount(); i < n; i++) {
         RECT ar = AppTrayRect(i);
         if (PtInRect(&ar, x, y)) { h.Part = HP_APPTRAY; h.Element = i; return h; }
@@ -1575,6 +1624,9 @@ static VOID InvalidateHit(HIT h)
     case HP_SUBPOPUP: ShInvalidate(SubRect); break;
     case HP_SPEAKER: ShInvalidate(SpeakerRect()); break;
     case HP_NETTRAY: ShInvalidate(NetTrayRect()); break;
+    case HP_BATTRAY: ShInvalidate(BatTrayRect()); break;
+    case HP_NETFLY: InvalidateNetFly(); break;
+    case HP_CLOCK: ShInvalidate(ClockRect()); break;
     case HP_APPTRAY: ShInvalidate(AppTrayRect(h.Element)); break;
     case HP_VOLUME: ShInvalidate(VolRect()); break;
     case HP_WIN_CLIENT:                          /* hover inside a window only changes its client area */
@@ -2016,7 +2068,15 @@ static VOID DrawTaskbar(PSURFACE s)
             GdiRoundRect(s, nt, 3, ARGB(70, 255, 255, 255), ARGB(25, 200, 230, 255));
             GdiRoundFrame(s, nt, 3, ARGB(110, 255, 255, 255));
         }
-        ShDrawNetworkTray(s, nt.left + 6, nt.top + 6, trayInk);
+        NfDrawTrayIcon(s, nt.left + 6, nt.top + 6, trayInk);
+    }
+    RECT bt = BatTrayRect();                             /* the battery (Milestone 35) */
+    if (bt.right > bt.left) {
+        if (Hot.Part == HP_BATTRAY || BatFlyOpen) {
+            GdiRoundRect(s, bt, 3, ARGB(70, 255, 255, 255), ARGB(25, 200, 230, 255));
+            GdiRoundFrame(s, bt, 3, ARGB(110, 255, 255, 255));
+        }
+        PwDrawTrayIcon(s, bt.left + 4, bt.top + 8, trayInk);
     }
 
     RECT ck = ClockRect();
@@ -2484,11 +2544,16 @@ static VOID RenderRegion(RECT r)
         DrawPreview(s);
         DrawStartMenu(s);
         DrawVolume(s);
+        RECT f, x;
+        if (NetFlyOpen && IntersectRect(&x, &s->Clip, (f = InflateRectR(NetFlyRect(), 8), &f))) NfPaint(s, NetFlyRect());
+        if (BatFlyOpen && IntersectRect(&x, &s->Clip, (f = InflateRectR(BatFlyRect(), 8), &f))) PwFlyPaint(s, BatFlyRect());
+        ShAcPaint(s);
         DrawBalloon(s);
     }
     DrawPopup(s);
     DrawFileDrag(s);
     ShSwitcherPaint(s);
+    ShOsdPaint(s);
     GdiSetClip(s, NULL);
 }
 
@@ -3677,7 +3742,15 @@ static VOID ActivateHit(HIT h, BOOLEAN Dbl, LONG x, LONG y)
     case HP_POPUP: PopupInvoke(h.Element); break;
     case HP_SUBPOPUP: SubInvoke(h.Element); break;
     case HP_SPEAKER: if (ShStyle == STYLE_FLUENT) ShAcShow(3); else ToggleVolume(!VolOpen); break;
-    case HP_NETTRAY: ShOpenWindow(&NetworkWindow); ShBringToFront(&NetworkWindow); break;
+    case HP_NETTRAY: ToggleNetFly(!NetFlyOpen); break;
+    case HP_BATTRAY: ToggleBatFly(!BatFlyOpen); break;
+    case HP_NETFLY: NfClick(NetFlyRect(), h.Element); InvalidateNetFly(); break;
+    case HP_BATFLY: PwFlyClick(BatFlyRect(), h.Element, x); ShInvalidate(BatFlyRect()); break;
+    case HP_CLOCK: ShAcShow(2); break;
+    case HP_ACTION: ShAcClick(h.Element, x); break;
+    case HP_GADGET: ShGadgetClick(h.Element); break;
+    case HP_PREVIEW: PreviewClick(h.Element); break;
+    case HP_SNAPLAYOUT: SnapLayoutClick(h.Element); break;
     case HP_APPTRAY: AppTrayMouse(h.Element, Dbl ? 0x203 /* WM_LBUTTONDBLCLK */ : 0x202 /* WM_LBUTTONUP */); break;
     case HP_BALLOON: CloseBalloon(); break;
     case HP_VOLUME:
@@ -3798,6 +3871,14 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     if (UacBack) { UacKey(&ev); return; }
     if (LogonActive) { LogonKey(&ev); return; }
     if (!WinDown) ShNarratorKey(&ev);                    /* Narrator echoes typing (never on the login screen) */
+    if (NetFlyOpen && !WinDown) {                         /* the network chooser has the keyboard */
+        if (code == 0x01 && !e0) { ToggleNetFly(FALSE); return; }
+        if (NfKey(&ev)) { InvalidateNetFly(); return; }
+    }
+    if (WinDown && CtrlDown && !ShSetupMode && ShVdKey(code, e0, ShiftDown)) { WinCombo = TRUE; return; }   /* virtual desktops (Milestone 36) */
+    if (WinDown && CtrlDown && code == 0x1C) { WinCombo = TRUE; ShSetNarrator(!ShNarratorOn); return; }     /* Win+Ctrl+Enter: Narrator (Milestone 37) */
+    if (WinDown && ShAccessKey(code, e0, CtrlDown, ShiftDown)) { WinCombo = TRUE; return; }                   /* Magnifier and the rest */
+    if (WinDown && code == 0x0F && !e0 && !ShSetupMode) { WinCombo = TRUE; ToggleMenu(FALSE); ShShowTaskView(); return; }   /* Win+Tab */
     if (WinDown && !e0) {                                /* Win+L lock, Win+D desktop, Win+E Computer, Win+R Run */
         WinCombo = TRUE;
         if (code == 0x26) ShPowerCommand(SM_CMD_LOCK);
@@ -4333,6 +4414,9 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
         if (PopupOpen && h.Part != HP_POPUP && h.Part != HP_SUBPOPUP) ClosePopup();
         if (MenuOpen && h.Part != HP_ORB && h.Part != HP_MENU && h.Part != HP_MENU_ITEM) ToggleMenu(FALSE);
         if (VolOpen && h.Part != HP_VOLUME && h.Part != HP_SPEAKER) ToggleVolume(FALSE);
+        if (NetFlyOpen && h.Part != HP_NETFLY && h.Part != HP_NETTRAY) ToggleNetFly(FALSE);
+        if (BatFlyOpen && h.Part != HP_BATFLY && h.Part != HP_BATTRAY) ToggleBatFly(FALSE);
+        if (ShAcOpen() && h.Part != HP_ACTION && h.Part != HP_CLOCK && h.Part != HP_SPEAKER) ShAcClose();
         if (h.Win && h.Part != HP_TASKBTN) { BringToFront(h.Win); DesktopFocused = FALSE; }
         if (h.Part == HP_DESKTOP || h.Part == HP_DESKICON) {
             if (!DesktopFocused) InvalidateDesktop();
@@ -4602,6 +4686,33 @@ VOID ShStartScreenSaver(ULONG Kind)
     ApxwPresent(Apxw.Back, MakeRect(0, 0, W, H));
     DbgPrint("Desktop: screen saver \"%s\" started\n", ShSaverNames[Kind]);
 }
+
+/* ------------------------------------------------------------ sleep (Milestone 35)
+   The sleep button, Sleep in the Start menu or a shut lid: the screen goes black and stays so until
+   a key, the mouse, the power button or the lid opening. ApexOS keeps running underneath (it has no
+   S3 yet); the screen and the desktop's drawing are what sleep. */
+static BOOLEAN Asleep;
+static ULONGLONG AsleepSince;
+static VOID StopScreenSaver(VOID);
+static VOID EnterSleep(VOID)
+{
+    if (Asleep || LogonActive) return;
+    Asleep = TRUE;
+    AsleepSince = KeQueryTickCount();
+    GdiSetClip(Apxw.Back, NULL);
+    GdiFillRect(Apxw.Back, MakeRect(0, 0, W, H), RGB(0, 0, 0));
+    ApxwPresent(Apxw.Back, MakeRect(0, 0, W, H));
+    DbgPrint("Power: sleeping (screen off until a key, the mouse or the power button)\n");
+}
+static VOID WakeFromSleep(VOID)
+{
+    if (!Asleep) return;
+    Asleep = FALSE;
+    DbgPrint("Power: awake after %u s\n", (ULONG)((KeQueryTickCount() - AsleepSince) / 1000));
+    StopScreenSaver();
+    ShInvalidate(MakeRect(0, 0, W, H));
+}
+VOID ShSleep(VOID) { ToggleMenu(FALSE); EnterSleep(); }
 
 static VOID StopScreenSaver(VOID)
 {
@@ -5101,10 +5212,16 @@ VOID DesktopThread(PVOID Context)
     TaskbarPropsInitialize();
     DateTimeInitialize();
     ClipHistoryInitialize();
+    VdeskInitialize();
+    SearchInitialize();
+    QuickLookInitialize();
+    AccessInitialize();
     MousePropsInitialize();
     SpeechInitialize();
     GameCtlInitialize();
     PrintersInitialize();
+    FirewallInitialize();
+    AutoPlayInitialize();
     SystemRestoreInitialize();
     ThemeCreatorInitialize();
     ApxVerInitialize();
@@ -5247,7 +5364,8 @@ VOID DesktopThread(PVOID Context)
     PIRP kirp = NULL, mirp = NULL;
     KeInitializeEvent(&kev, NotificationEvent, FALSE);
     KeInitializeEvent(&mev, NotificationEvent, FALSE);
-    volatile ULONGLONG lastSecond = 0;
+    volatile ULONGLONG lastSecond = 0, lastPower = 0;
+    ULONG SeenWlanGen = 0;
     ShDesktopKThread = KeGetCurrentThread();
     KiShellFaultHandler = ShellFault;
     for (;;) {
@@ -5314,8 +5432,28 @@ VOID DesktopThread(PVOID Context)
             ShStartScreenSaver(ShSaverKind);
             continue;
         }
+        /* the power and sleep buttons and the lid (Milestone 35) */
+        ULONG button = HalAcpiPollButtons();
+        if (button && Asleep) WakeFromSleep();
+        else if (button == 1 && !ShSetupMode) {
+            DbgPrint("Power: the power button was pressed: shutting down\n");
+            if (CloseAllForExit()) DoShutdown();
+        } else if (button == 2 && !ShSetupMode) EnterSleep();
+        if (input && Asleep) WakeFromSleep();
+        if (tick - lastPower >= 1000) {
+            lastPower = tick;
+            ULONG pw = PwTick();
+            if (pw & PW_CHANGED) { ShInvalidate(BatTrayRect()); if (BatFlyOpen) ShInvalidate(BatFlyRect()); }
+            if (pw & PW_LID_OPENED) WakeFromSleep();
+            else if ((pw & PW_LID_SHUT) && !ShSetupMode) EnterSleep();
+            PwBrightnessChanged();
+        }
+        if (Asleep) continue;
         ShGameDesktopTick();
+        ShVdTick(ShSetupMode || LogonActive || DragMode != DRAG_NONE || MenuOpen || PopupOpen || FullWin != NULL);
         if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); ShGadgetsTick(); }
+        if (NetFlyOpen && NfChanged()) InvalidateNetFly();
+        else if (!NetFlyOpen && WlanGeneration != SeenWlanGen) { SeenWlanGen = WlanGeneration; ShInvalidate(NetTrayRect()); }
         if (PopupShownAt) {                             /* the menu fading in: once more after it ends, at full strength */
             ShInvalidate(PopupBounds());
             if (!PopupFading()) PopupShownAt = 0; else ShWantFrames();
@@ -5342,6 +5480,29 @@ VOID DesktopThread(PVOID Context)
             if (!ShSetupMode) DtTick();                       /* daylight saving time and internet time (Milestone 36) */
         }
         if (!AnimStep()) Flush();          /* the rest waits while a window animates */
+    }
+}
+
+/* the windows on the screen changed with a virtual desktop switch (vdesk.c, Milestone 36) */
+VOID ShDesktopChanged(VOID)
+{
+    PvClose();
+    PSHWINDOW top = TopWindow();
+    if (top && !ShOnCurrentDesk(top)) DesktopFocused = TRUE;
+    ShInvalidate(MakeRect(0, 0, W, H));
+}
+
+/* a hot corner's action (HC_*) */
+VOID ShRunHotCorner(ULONG Action)
+{
+    switch (Action) {
+    case HC_TASKVIEW: ToggleMenu(FALSE); ShShowTaskView(); break;
+    case HC_DESKTOP: ShowDesktop(); break;
+    case HC_START: ToggleMenu(!MenuOpen); break;
+    case HC_ACTION: ShAcShow(0); break;
+    case HC_SAVER: if (ShSaverKind != SS_NONE) ShStartScreenSaver(ShSaverKind); break;
+    case HC_LOCK: ShPowerCommand(SM_CMD_LOCK); break;
+    default: break;
     }
 }
 

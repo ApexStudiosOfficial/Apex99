@@ -1043,7 +1043,7 @@ BOOLEAN  ShVdSetting(PCSTR Key, PCSTR Value);
 ULONG    ShVdWriteSettings(PCHAR Out, ULONG Size);
 VOID     ShShowOsd(PCSTR Text);                  /* the on-screen note in the middle ("Desktop 2", "Magnifier 200%"); NULL hides it */
 VOID     ShOsdPaint(PSURFACE s);
-VOID     ShVdTick(VOID);
+VOID     ShVdTick(BOOLEAN Busy);                 /* the note, and the hot corners */
 VOID     ShDesktopChanged(VOID);                 /* shell.c: windows came or went with a desktop switch */
 VOID     ShRunHotCorner(ULONG Action);           /* shell.c: HC_* */
 /* spotlight.c, quicklook.c (Milestone 36) */
@@ -1084,5 +1084,23 @@ int      ShOpenWindows(PSHWINDOW *Out, int Max);
 BOOLEAN  StyOwnCaptionButtons(VOID);
 ULONG    StyClassicFace(VOID);
 ULONG    StyClassicHot(VOID);
+
+/* netfly.c (Milestone 25): the network chooser */
+VOID     NfOpened(VOID);
+BOOLEAN  NfChanged(VOID);
+RECT     NfRect(RECT Tray, BOOLEAN Top, LONG ScreenW, LONG TaskbarEdge);
+int      NfHit(RECT r, LONG x, LONG y);
+VOID     NfClick(RECT r, int Element);
+BOOLEAN  NfKey(PKEY_EVENT k);
+VOID     NfPaint(PSURFACE s, RECT r);
+BOOLEAN  NfTrayVisible(VOID);
+VOID     NfDrawTrayIcon(PSURFACE s, LONG x, LONG y, ULONG Color);
+/* the windows' initializers (Milestones 36 - 38) */
+VOID     VdeskInitialize(VOID);
+VOID     SearchInitialize(VOID);
+VOID     QuickLookInitialize(VOID);
+VOID     AccessInitialize(VOID);
+VOID     FirewallInitialize(VOID);
+VOID     AutoPlayInitialize(VOID);
 
 #endif

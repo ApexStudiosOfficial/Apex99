@@ -222,6 +222,23 @@ static VOID TestFiles(VOID)
 }
 
 /* ------------------------------------------------------------ all of them */
+/* Wi-Fi's crypto against IEEE 802.11i's test vectors (H.4: the PSK; RFC 3394: AES key wrap) */
+static VOID TestWifiCrypto(VOID)
+{
+    static const UCHAR psk[32] = { 0xf4,0x2c,0x6f,0xc5,0x2d,0xf0,0xeb,0xef,0x9e,0xbb,0x4b,0x90,0xb3,0x8a,0x5f,0x90,
+                                   0x2e,0x83,0xfe,0x1b,0x13,0x5a,0x70,0xe2,0x3a,0xed,0x76,0x2e,0x97,0x10,0xa1,0x2e };
+    UCHAR pmk[32];
+    WlanPassphraseToPmk("password", "IEEE", pmk);
+    Result("wlan.psk", !memcmp(pmk, psk, 32), "PBKDF2(\"password\", \"IEEE\")");
+    static const UCHAR kek[16] = { 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 };
+    static const UCHAR key[16] = { 0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF };
+    static const UCHAR wrapped[24] = { 0x1F,0xA6,0x8B,0x0A,0x81,0x12,0xB4,0x47,0xAE,0xF3,0x4B,0xD8,0xFB,0x5A,0x7B,0x82,
+                                       0x9D,0x3E,0x86,0x23,0x71,0xD2,0xCF,0xE5 };
+    UCHAR w[24], u[16];
+    BOOLEAN ok = WlanAesWrap(kek, key, 16, w) && !memcmp(w, wrapped, 24) && WlanAesUnwrap(kek, w, 24, u) && !memcmp(u, key, 16);
+    Result("wlan.keywrap", ok, "RFC 3394 4.1");
+}
+
 ULONG KeRunSelfTests(VOID (*Out)(PCSTR Line))
 {
     Report = Out;
@@ -234,6 +251,7 @@ ULONG KeRunSelfTests(VOID (*Out)(PCSTR Line))
     TestParallel();
     TestFiles();
     TestStarvation();
+    TestWifiCrypto();
     Line("SELFTEST: done, %u passed, %u failed, %u skipped\n", Passed, Failed, Skipped);
     Report = NULL;
     return Failed;

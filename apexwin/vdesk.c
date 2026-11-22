@@ -520,3 +520,39 @@ VOID VdeskInitialize(VOID)
     w->MenuCommand = McMenu;
     w->Key = McKey;
 }
+
+/* ------------------------------------------------------------ the on-screen note (Milestone 36)
+   "Desktop 2", "Magnifier 200%", "Brightness 60%": in the middle of the screen for a moment */
+static CHAR OsdText[32];
+static ULONGLONG OsdUntil;
+
+static RECT OsdRect(VOID)
+{
+    LONG w = MAX(180, FontMeasure(Apxw.FontDisplay, OsdText) + 60);
+    return MakeRect((Apxw.Width - w) / 2, (Apxw.Height - 64) / 2, w, 64);
+}
+
+VOID ShShowOsd(PCSTR Text)
+{
+    if (OsdUntil) ShInvalidate(OsdRect());
+    if (!Text) { OsdUntil = 0; return; }
+    strncpy(OsdText, Text, sizeof(OsdText) - 1);
+    OsdUntil = KeQueryTickCount() + 900;
+    ShInvalidate(OsdRect());
+}
+
+VOID ShOsdPaint(PSURFACE s)
+{
+    if (!OsdUntil) return;
+    RECT r = OsdRect();
+    GdiRoundRect(s, r, 8, ARGB(215, 28, 30, 36), ARGB(215, 28, 30, 36));
+    LONG tw = FontMeasure(Apxw.FontDisplay, OsdText);
+    FontDraw(s, Apxw.FontDisplay, r.left + (r.right - r.left - tw) / 2, r.top + 42, OsdText, RGB(255, 255, 255));
+}
+
+/* each pass of the desktop loop: the note goes, the hot corners are watched */
+VOID ShVdTick(BOOLEAN Busy)
+{
+    if (OsdUntil && KeQueryTickCount() >= OsdUntil) { ShInvalidate(OsdRect()); OsdUntil = 0; }
+    ShHotCornerTick(Busy);
+}

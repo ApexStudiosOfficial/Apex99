@@ -1366,3 +1366,26 @@ VOID IpcInitialize(VOID)
     w->QueryClose = DlQueryClose;
     ShRegisterWindow(w);
 }
+
+/* a .vpc file opened (Computer, the Run box): that virtual PC starts (Milestone 34) */
+VOID IpcOpenFile(PCWSTR Path)
+{
+    if (!ShEditionHas(FEAT_VIRTUAL_PC)) {
+        ShErrorBox(NULL, "Apex Internal PC", "Apex Internal PC comes with ApexOS Professional, Workstation, Server and Ultimate.");
+        return;
+    }
+    WCHAR folder[260];
+    wcsncpy(folder, Path, 259);
+    folder[259] = 0;
+    PWCHAR slash = wcsrchr(folder, L'\\');
+    if (!slash) return;
+    *slash = 0;
+    ShOpenWindow(&IpcWindow);
+    LoadAll();
+    for (ULONG i = 0; i < VpcCount; i++)
+        if (!_wcsicmp(Vpcs[i].Folder, folder)) { Sel = (LONG)i; StartVpc((LONG)i); return; }
+    if (VpcCount < MAX_VPCS && LoadVpc(folder, &Vpcs[VpcCount])) {     /* one kept somewhere else */
+        Sel = (LONG)VpcCount++;
+        StartVpc(Sel);
+    }
+}
