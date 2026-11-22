@@ -154,6 +154,21 @@ static VOID GamePaint(PSHWINDOW w, PSURFACE s, RECT c)
     DrawFps(g, s, c);
 }
 
+/* the shell, about to draw the whole screen while a game is full screen: show its newest frame
+   straight on the screen instead (ApxwPresentScaled), when nothing else needs drawing over it */
+BOOLEAN ShGamePresentFull(PSHWINDOW w)
+{
+    GAMEWIN *g = NULL;
+    for (int i = 0; i < MAX_GAMEWIN; i++) if (Games[i].Used && &Games[i].Win == w) g = &Games[i];
+    if (!g || !g->FullScreen || g->ShowFps || !g->AnyFrame) return FALSE;
+    TakeNewest(g);
+    LONG d = g->Display;
+    if (!g->Buf[d] || g->BufW[d] <= 0 || g->BufH[d] <= 0) return FALSE;
+    if (!ApxwPresentScaled(g->Buf[d], g->BufW[d], g->BufH[d])) return FALSE;
+    g->Shown++;
+    return TRUE;
+}
+
 static int GameHit(PSHWINDOW w, LONG x, LONG y, RECT c) { UNREFERENCED_PARAMETER(w); UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(c); return 1; }
 
 static VOID GameKey(PSHWINDOW w, PKEY_EVENT k)

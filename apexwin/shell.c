@@ -908,6 +908,7 @@ static RECT MinRect(PSHWINDOW w) { return StyCaptionRect(w, 0); }
 static RECT WinBounds(PSHWINDOW w) { RECT r = w->Rect; r.left -= 22; r.top -= 18; r.right += 22; r.bottom += 28; return r; }   /* with the shadow */
 
 static PSHWINDOW FullWin;                    /* a window showing full screen (a slide show) */
+static BOOLEAN BackStale;                     /* a full-screen game drew straight to the screen (Flush) */
 
 RECT ShClientRect(PSHWINDOW w)
 {
@@ -1238,9 +1239,18 @@ static VOID HwCursorSync(VOID)
     VidMoveCursor(ShMouseX, ShMouseY, CursorVisible);
 }
 
+/* a full-screen game drew straight to the screen: the back buffer is behind; the drawn pointer needs it */
+static VOID FreshenBack(VOID)
+{
+    if (!BackStale) return;
+    BackStale = FALSE;
+    RenderRegion(MakeRect(0, 0, W, H));
+}
+
 static VOID DrawCursorToScreen(RECT Clip)
 {
     if (HwCursor) { HwCursorSync(); return; }
+    FreshenBack();
     PAPXIMAGE c = CurrentCursor();
     RECT cr = CursorRect(), r, full = { 0, 0, W, H };
     if (!IntersectRect(&r, &cr, &Clip) || !IntersectRect(&r, &r, &full)) return;
@@ -1263,6 +1273,7 @@ VOID ShSetPointerHidden(BOOLEAN Hidden)
     if (CursorVisible == !Hidden) return;
     CursorVisible = !Hidden;
     if (HwCursor) { HwCursorSync(); return; }
+    FreshenBack();
     if (Hidden) ApxwPresent(Apxw.Back, CursorRect());
     else DrawCursorToScreen(CursorRect());
 }
@@ -1279,6 +1290,7 @@ static VOID SetCursorKind(CURSOR_KIND k)
     RECT old = CursorRect();
     CursorKind = k;
     if (HwCursor) { HwCursorSync(); return; }
+    FreshenBack();
     ApxwPresent(Apxw.Back, old);
     if (CursorVisible) DrawCursorToScreen(CursorRect());
 }
@@ -1301,6 +1313,7 @@ static VOID MoveCursor(LONG x, LONG y)
     ShMouseX = x;
     ShMouseY = y;
     if (HwCursor) { HwCursorSync(); return; }
+    FreshenBack();
     ApxwPresent(Apxw.Back, old);
     DrawCursorToScreen(CursorRect());
 }
@@ -2018,11 +2031,21 @@ static VOID RenderRegion(RECT r)
     GdiSetClip(s, NULL);
 }
 
+BOOLEAN ShGamePresentFull(PSHWINDOW w);
+
 static VOID Flush(VOID)
 {
     if (RectEmpty(&Dirty)) return;
     RECT r = Dirty;
     Dirty.left = Dirty.top = Dirty.right = Dirty.bottom = 0;
+    /* a full-screen game: its frame goes straight to the screen (one pass, not two). The back
+       buffer is left behind, so only when nothing reads it: no drawn pointer, no menu or prompt. */
+    if (FullWin && IsVisible(FullWin) && !LogonActive && !UacBack && !PopupOpen && (HwCursor || !CursorVisible) &&
+        r.left <= 0 && r.top <= 0 && r.right >= W && r.bottom >= H && ShGamePresentFull(FullWin)) {
+        BackStale = TRUE;
+        return;
+    }
+    if (BackStale) { BackStale = FALSE; r = (RECT){ 0, 0, W, H }; }             /* bring the back buffer up to date */
     RenderRegion(r);
     PresentRect(r);
 }

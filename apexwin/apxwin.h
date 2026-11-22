@@ -107,6 +107,7 @@ typedef struct _APXW_GLOBALS {
 extern APXW_GLOBALS Apxw;
 
 VOID ApxwPresent(PSURFACE Src, RECT R);     /* copy to the framebuffer (no cursor) */
+BOOLEAN ApxwPresentScaled(const ULONG *Src, LONG SrcW, LONG SrcH);   /* a picture straight to the whole screen, scaled (full-screen games) */
 VOID ApxwPlaySound(PVOID Wave, ULONG Size, ULONG Volume);
 NTSTATUS ApxwQueryModes(VIDEO_MODE_LIST *Out);
 NTSTATUS ApxwSetMode(ULONG Width, ULONG Height);   /* switches the display and recreates the back buffers */

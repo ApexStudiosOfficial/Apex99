@@ -315,6 +315,12 @@ first, as Office 2010 does; each key belongs to one edition and one architecture
 (`ProductKeys.txt`, keys O1-O16), and Setup offers that edition's programs. ApexOS Ultimate has
 Apex Office Complete built in and needs no Office key.
 
+**Games in full screen.** A full-screen game's frame now goes straight to the screen in one pass
+(it used to be drawn twice), and full screen draws at most about an 854 x 480 picture, scaled up,
+instead of 960 x 540 (Ctrl+Shift+R still switches to the screen's full resolution). ClassiCube's
+music no longer skips: its music comes a second at a time, and the part that didn't fit in the
+sound stream was being dropped; the stream holds three seconds now and the music waits for room.
+
 **Fixes.** The boot screens no longer show a black band at the top on VirtualBox's VBoxSVGA and
 VMSVGA adapters (entering SVGA mode, VirtualBox sets aside the first 512 KB of video memory; the
 boot screen now draws the whole picture again). A program on a CD is checked against the disc in

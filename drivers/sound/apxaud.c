@@ -47,7 +47,7 @@ NTSTATUS AudRegisterMiniport(AUD_MINIPORT *Miniport)
    Programs (games, emulators) push 16-bit stereo PCM at their own rate; the mixer
    resamples it to the hardware's. */
 #define AUD_APP_STREAMS 16
-#define AUD_APP_FRAMES  65536                       /* ring size, in stereo frames */
+#define AUD_APP_FRAMES  131072                      /* ring size, in stereo frames: ~3 s at 44.1 kHz (a game's music comes a second at a time) */
 typedef struct _AUD_APP_STREAM {
     BOOLEAN Used;
     ULONG Rate;

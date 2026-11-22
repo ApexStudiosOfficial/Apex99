@@ -75,25 +75,29 @@ static cc_result Audio_Poll(struct AudioContext* ctx, int* inUse) {
 	return 0;
 }
 
-static cc_result Audio_QueueChunk(struct AudioContext* ctx, struct AudioChunk* chunk) {
+/* Wait: the music thread hands over a second of music at a time; it waits for room rather than
+   lose the end of the chunk (that was the music skipping). Sound effects never wait. */
+static cc_result QueueChunk(struct AudioContext* ctx, struct AudioChunk* chunk, int wait) {
 	unsigned long frames;
 	int inUse;
 	if (ctx->stream < 0) return ERR_INVALID_ARGUMENT;
 	Audio_Poll(ctx, &inUse);
 	if (ctx->queued >= AUDIO_MAX_BUFFERS) return ERR_INVALID_ARGUMENT;
 	frames = chunk->size / (2 * ctx->channels);
-	frames = AudStreamWrite(ctx->stream, (const short*)chunk->data, frames, ctx->channels, 1);
+	frames = AudStreamWrite(ctx->stream, (const short*)chunk->data, frames, ctx->channels, wait ? 0 : 1);
 	ctx->written += frames;
 	ctx->ends[ctx->queued++] = ctx->written;
 	return 0;
 }
+
+static cc_result Audio_QueueChunk(struct AudioContext* ctx, struct AudioChunk* chunk) { return QueueChunk(ctx, chunk, 0); }
 
 static cc_result Audio_Play(struct AudioContext* ctx) { return 0; }
 
 cc_result StreamContext_SetFormat(struct AudioContext* ctx, int channels, int sampleRate, int playbackRate) {
 	return Audio_SetFormat(ctx, channels, sampleRate, playbackRate);
 }
-cc_result StreamContext_Enqueue(struct AudioContext* ctx, struct AudioChunk* chunk) { return Audio_QueueChunk(ctx, chunk); }
+cc_result StreamContext_Enqueue(struct AudioContext* ctx, struct AudioChunk* chunk) { return QueueChunk(ctx, chunk, 1); }
 cc_result StreamContext_Play(struct AudioContext* ctx)  { return 0; }
 cc_result StreamContext_Pause(struct AudioContext* ctx) { return ERR_NOT_SUPPORTED; }
 cc_result StreamContext_Update(struct AudioContext* ctx, int* inUse) { return Audio_Poll(ctx, inUse); }
@@ -107,7 +111,7 @@ cc_bool SoundContext_FastPlay(struct AudioContext* ctx, struct AudioData* data) 
 cc_result SoundContext_PlayData(struct AudioContext* ctx, struct AudioData* data) {
 	cc_result res;
 	if ((res = Audio_SetFormat(ctx, data->channels, data->sampleRate, data->rate))) return res;
-	return Audio_QueueChunk(ctx, &data->chunk);
+	return QueueChunk(ctx, &data->chunk, 0);
 }
 
 cc_result SoundContext_PollBusy(struct AudioContext* ctx, cc_bool* isBusy) {

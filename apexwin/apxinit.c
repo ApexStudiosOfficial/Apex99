@@ -53,6 +53,50 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
     VidUpdate(R.left, R.top, R.right - R.left, R.bottom - R.top);
 }
 
+/* A full-screen game's frame, scaled straight into the frame buffer: one pass over the screen
+   instead of two (into the back buffer, then out of it), which is most of what full screen costs
+   besides the game's own drawing. Only for 32-bit screens in the usual byte order; FALSE = the
+   caller does it the ordinary way. */
+BOOLEAN ApxwPresentScaled(const ULONG *Src, LONG SW, LONG SH)
+{
+    LONG W = Apxw.Width, H = Apxw.Height;
+    if (!Src || SW <= 0 || SH <= 0 || Apxw.Video.BitsPerPixel != 32) return FALSE;
+    if (InbvFrameBuffer() != Apxw.Video.FrameBuffer) return FALSE;     /* a driver is taking over: the ordinary way */
+    if (Apxw.Video.RedPosition == 0 && Apxw.Video.BluePosition == 16) return FALSE;
+    PUCHAR fb = Apxw.Video.FrameBuffer;
+    ULONG pitch = Apxw.Video.Pitch;
+    if (SW == W && SH == H) {
+        for (LONG y = 0; y < H; y++) memcpy(fb + y * pitch, Src + y * SW, (SIZE_T)W * 4);
+    } else if (SW * 2 == W && SH * 2 == H) {
+        /* every pixel twice, every row twice: build a row in fast memory, write it out twice */
+        static ULONG row[4096];
+        if (W > 4096) return FALSE;
+        for (LONG y = 0; y < SH; y++) {
+            const ULONG *s = Src + y * SW;
+            for (LONG x = 0; x < SW; x++) { ULONG c = s[x] | 0xFF000000u; row[x * 2] = c; row[x * 2 + 1] = c; }
+            memcpy(fb + (y * 2) * pitch, row, (SIZE_T)W * 4);
+            memcpy(fb + (y * 2 + 1) * pitch, row, (SIZE_T)W * 4);
+        }
+    } else {
+        static LONG xs[4096];
+        static ULONG row[4096];
+        if (W > 4096) return FALSE;
+        for (LONG x = 0; x < W; x++) xs[x] = x * SW / W;
+        LONG lastSy = -1;
+        for (LONG y = 0; y < H; y++) {
+            LONG sy = y * SH / H;
+            if (sy != lastSy) {                     /* a new source row: scale it once */
+                const ULONG *s = Src + sy * SW;
+                for (LONG x = 0; x < W; x++) row[x] = s[xs[x]] | 0xFF000000u;
+                lastSy = sy;
+            }
+            memcpy(fb + y * pitch, row, (SIZE_T)W * 4);
+        }
+    }
+    VidUpdate(0, 0, W, H);
+    return TRUE;
+}
+
 VOID ApxwPlaySound(PVOID Wave, ULONG Size, ULONG Volume)
 {
     if (!Apxw.WaveDevice || !Wave) return;
