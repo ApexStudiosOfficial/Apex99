@@ -293,9 +293,9 @@ Raw File.
 - **Thin taskbar**: "Use small taskbar buttons" in Taskbar Properties makes the taskbar thinner
   with small icons. Classic looks as it always did; with Aero the Start orb keeps its size and
   stands out above the bar, the way Windows Vista's did.
-- **Pinning**: right-click a program in the Start menu, or a button on the taskbar, and choose
+- **Pinning**: File Explorer (a folder icon; it opens your own folder, and every Explorer window joins its button), the browser and Media Player are pinned to begin with. Right-click a program in the Start menu, or a button on the taskbar, and choose
   "Pin to taskbar". A pinned program keeps its icon on the taskbar when it isn't running; click it
-  to start it. Computer, the browser and Media Player are pinned to begin with.
+  to start it.
 - **Buttons**: one icon per program by default, each window of a program joining its button (a
   click on a button with several windows lists them). Taskbar Properties has Windows 7's three
   choices: "Always combine, hide labels", "Combine when taskbar is full" and "Never combine".

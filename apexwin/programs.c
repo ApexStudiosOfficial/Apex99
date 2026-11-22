@@ -12,6 +12,8 @@ static VOID OpenDiskMgmt(VOID) { AdminToolsShow(0); }
 static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
 
 static const SH_PROGRAM BuiltIn[] = {
+    /* first of the Explorer windows' programs, so they all sit on its taskbar button, like Windows 7's */
+    { "File Explorer", "fileexplorer.exe", "Your files and folders", &ShIcons.Folder, &ExplorerWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Computer", "explorer.exe", "Browse drives, folders and files", &ShIcons.Pc, &ExplorerWindow, NULL, PC_MAIN, FALSE },
     { "Notepad", "notepad.exe", "Write and edit text files", &ShIcons.Notepad, &NotepadWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Apex Paint", "mspaint.exe", "Draw and edit pictures", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
@@ -114,7 +116,7 @@ static BOOLEAN NameMatches(const SH_PROGRAM *p, PCSTR n)
 const SH_PROGRAM *ShFindProgram(PCSTR Name)
 {
     static const struct { PCSTR Alias, Exe; } aliases[] = {
-        { "minesweeper", "winmine.exe" }, { "mine", "winmine.exe" }, { "computer", "explorer.exe" },
+        { "minesweeper", "winmine.exe" }, { "mine", "winmine.exe" }, { "computer", "explorer.exe" }, { "file explorer", "fileexplorer.exe" }, { "files", "fileexplorer.exe" },
         { "syscheck", "msinfo32.exe" }, { "winver", "msinfo32.exe" }, { "sounds", "mmsys.cpl" }, { "display", "desk.cpl" },
         { "themes", "personalize" }, { "control panel", "control.exe" }, { "setup", "setup.exe" },
         { "netplwiz", "nusrmgr.cpl" }, { "recycle bin", "garbage" }, { "paint", "mspaint.exe" }, { "solitaire", "sol.exe" }, { "music", "wmplayer.exe" }, { "pinball", "pinball.exe" }, { "pictures", "photos.exe" }, { "photo viewer", "photos.exe" }, { "mplayer", "wmplayer.exe" }, { "klondike", "sol.exe" }, { "pbrush", "mspaint.exe" }, { "trash", "garbage" }, { "users", "nusrmgr.cpl" }, { "user accounts", "nusrmgr.cpl" },
@@ -132,7 +134,10 @@ VOID ShLaunchProgram(const SH_PROGRAM *p)
     if (!p) return;
     ULONG i = (ULONG)(p - ShPrograms);
     if (i < ShProgramCount && ShProgramUses[i] < 1000000) ShProgramUses[i]++;
-    if (p->Window == &ExplorerWindow) ExplorerOpenNew();      /* each "Computer" is a window of its own, like Windows */
+    WCHAR home[260];
+    if (p->Window == &ExplorerWindow && !_stricmp(p->Exe, "fileexplorer.exe") && ShGetUserFolder(NULL, home, ARRAYSIZE(home), FALSE))
+        ExplorerOpenFolder(home);                              /* File Explorer: your own folder */
+    else if (p->Window == &ExplorerWindow) ExplorerOpenNew();  /* each "Computer" is a window of its own, like Windows */
     else if (p->Window) ShOpenWindow(p->Window);
     else if (p->Open) p->Open();
     else if (p->Path) ShRunProgramFile(p->Path, NULL, FALSE);
