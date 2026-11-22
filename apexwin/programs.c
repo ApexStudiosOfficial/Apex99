@@ -54,6 +54,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "User Accounts", "nusrmgr.cpl", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
     { "Mouse", "main.cpl", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, PC_CONTROL, FALSE },
     { "Login Screen", "logonui", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
+    { "Date and Time", "timedate.cpl", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, PC_CONTROL, FALSE },
     { "Taskbar and Start Menu", "taskbar", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, PC_CONTROL, FALSE },
 };
 SH_PROGRAM ShPrograms[SH_MAX_PROGRAMS];

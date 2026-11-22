@@ -106,6 +106,7 @@ BOOLEAN HalIsPitCounting(VOID)
 }
 
 static UCHAR HalpCmosRead(UCHAR Reg);
+static VOID HalpCmosWrite(UCHAR Reg, UCHAR Value);
 
 /* the TSC's rate, without the 8254: CPUID leaf 0x15 when it names the crystal, else the time
    between two ticks of the RTC's seconds (up to two seconds, only on PCs that need it) */
@@ -189,6 +190,12 @@ static UCHAR HalpCmosRead(UCHAR Reg)
     return READ_PORT_UCHAR(0x71);
 }
 
+static VOID HalpCmosWrite(UCHAR Reg, UCHAR Value)
+{
+    WRITE_PORT_UCHAR(0x70, Reg);
+    WRITE_PORT_UCHAR(0x71, Value);
+}
+
 static UCHAR Bcd(UCHAR v) { return (v & 0x0F) + (v >> 4) * 10; }
 
 BOOLEAN HalQueryRealTimeClock(PTIME_FIELDS Time)
@@ -228,6 +235,34 @@ BOOLEAN HalQueryRealTimeClock(PTIME_FIELDS Time)
     int Y = Time->Year, M = mo, D = d;
     if (M < 3) { M += 12; Y--; }
     Time->Weekday = (SHORT)((D + 13 * (M + 1) / 5 + Y + Y / 4 - Y / 100 + Y / 400 + 6) % 7);
+    return TRUE;
+}
+
+/* set the clock (Milestone 35+: internet time and daylight saving). Keeps the clock's own BCD/12-hour format. */
+static UCHAR ToBcd(UCHAR v) { return (UCHAR)(((v / 10) << 4) | (v % 10)); }
+
+BOOLEAN HalSetRealTimeClock(PTIME_FIELDS Time)
+{
+    if (Time->Year < 1980 || Time->Year > 2199 || Time->Month < 1 || Time->Month > 12 || Time->Day < 1 || Time->Day > 31 ||
+        Time->Hour > 23 || Time->Minute > 59 || Time->Second > 59)
+        return FALSE;
+    ULONG f = KiDisableInterrupts();
+    UCHAR regb = HalpCmosRead(0x0B);
+    BOOLEAN bin = (regb & 0x04) != 0, h24 = (regb & 0x02) != 0;
+    UCHAR h = (UCHAR)Time->Hour, pm = 0;
+    if (!h24) { pm = h >= 12 ? 0x80 : 0; h = h % 12; if (!h) h = 12; }
+    #define V(x) (bin ? (UCHAR)(x) : ToBcd((UCHAR)(x)))
+    HalpCmosWrite(0x0B, regb | 0x80);                 /* SET: the clock stops while it's written */
+    HalpCmosWrite(0x00, V(Time->Second));
+    HalpCmosWrite(0x02, V(Time->Minute));
+    HalpCmosWrite(0x04, V(h) | pm);
+    HalpCmosWrite(0x07, V(Time->Day));
+    HalpCmosWrite(0x08, V(Time->Month));
+    HalpCmosWrite(0x09, V(Time->Year % 100));
+    HalpCmosWrite(0x32, V(Time->Year / 100));
+    HalpCmosWrite(0x0B, regb & ~0x80);
+    #undef V
+    KiRestoreInterrupts(f);
     return TRUE;
 }
 

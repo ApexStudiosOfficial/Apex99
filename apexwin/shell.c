@@ -29,7 +29,7 @@ enum {
     DESK_PERSONALIZE = 1, DESK_REFRESH, DESK_VIEW_SMALL, DESK_VIEW_MEDIUM, DESK_VIEW_LARGE, DESK_SHOWICONS,
     DESK_SORT_NAME, DESK_SORT_SIZE, DESK_SORT_TYPE, DESK_SORT_DATE, DESK_PASTE, DESK_NEWFOLDER, DESK_NEWTEXT,
     DESK_OPEN, DESK_OPENNOTEPAD, DESK_CUT, DESK_COPY, DESK_DELETE, DESK_RENAME, DESK_PROPERTIES,
-    DESK_SOUNDS, DESK_MUTE, DESK_VOLUME, DESK_SHOWDESK, DESK_TBPROPS, DESK_CLOSEWIN, DESK_MINWIN, DESK_RESTOREWIN, DESK_RESOLUTION, DESK_TASKMGR, DESK_EMPTYGARBAGE, DESK_DELETENOW,
+    DESK_SOUNDS, DESK_DATETIME, DESK_MUTE, DESK_VOLUME, DESK_SHOWDESK, DESK_TBPROPS, DESK_CLOSEWIN, DESK_MINWIN, DESK_RESTOREWIN, DESK_RESOLUTION, DESK_TASKMGR, DESK_EMPTYGARBAGE, DESK_DELETENOW,
     DESK_AUTOARRANGE, DESK_SELECTALL, DESK_OPENLOCATION, DESK_DESKICON, DESK_DESKICON_LAST = DESK_DESKICON + 3,
 };
 enum { DK_COMPUTER, DK_USER, DK_EXPLORER, DK_SETUP, DK_GARBAGE, DK_ITEM };       /* desktop icon kinds (User, Explorer: Milestone 32) */
@@ -379,7 +379,7 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.FDesktop, &ShIcons.FDesktop16, &ShIcons.FDownloads, &ShIcons.FDownloads16, &ShIcons.FDocuments, &ShIcons.FDocuments16,
                            &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16, &ShIcons.FVideos, &ShIcons.FVideos16,
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
-                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16 };
+                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -391,7 +391,7 @@ static VOID ShLoadIcons(VOID)
                                     L"GARBAGE", L"GARB16", L"GARBFULL", L"GARBF16", L"PAINT", L"PAINT16", L"CARDS", L"CARDS16", L"MEDIA", L"MEDIA16", L"PINBALL", L"PINB16", L"PHOTOS", L"PHOT16", L"FLOPPY", L"FLOP16", L"USBDRV", L"USB16",
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
-                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16" };
+                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
@@ -920,6 +920,9 @@ static RECT OrbRect(VOID)
     return MakeRect(ShStyle == STYLE_LUNA || ShStyle == STYLE_CLASSIC ? 0 : 4, TbY(), sw, TbH());
 }
 static RECT ShowDeskRect(VOID) { return MakeRect(W - (ShTaskbar.ShowDesktop ? 14 : 0), TbY(), ShTaskbar.ShowDesktop ? 14 : 0, TbH()); }
+static RECT ClockRect(VOID);
+VOID InvalidateTaskbarClock(VOID) { ShInvalidate(ClockRect()); }
+
 static RECT ClockRect(VOID)
 {
     LONG right = ShowDeskRect().left - (ShTaskbar.ShowDesktop ? 4 : 8);
@@ -3005,6 +3008,7 @@ static VOID DesktopCommand(int Cmd)
     case SM_CMD_SHUTDOWN: case SM_CMD_RESTART: case SM_CMD_LOGOFF: case SM_CMD_LOCK: case SM_CMD_SWITCH: ShPowerCommand(Cmd); break;
     case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: case SM_CMD_ACCOUNT: SmCommand(Cmd); break;
     case DESK_TBPROPS: ShOpenWindow(&TaskbarPropsWindow); break;
+    case DESK_DATETIME: ShOpenWindow(&DateTimeWindow); break;
     case DESK_CLOSEWIN: if (TbMenuWin && TbMenuWin->Open) ShRequestClose(TbMenuWin); break;
     case DESK_MINWIN: if (TbMenuWin && TbMenuWin->Open) MinimizeWindow(TbMenuWin); break;
     case DESK_RESTOREWIN: if (TbMenuWin && TbMenuWin->Open) ShOpenWindow(TbMenuWin); break;
@@ -4164,6 +4168,10 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
                 static const SH_MENU_ITEM m[] = { { "Show the desktop", DESK_SHOWDESK }, { NULL, 0 }, { "Start Task Manager", DESK_TASKMGR },
                                                   { NULL, 0 }, { "Properties", DESK_TBPROPS } };
                 ShShowPopupMenu(NULL, m, ARRAYSIZE(m), ShMouseX, ShMouseY);
+            } else if (h.Part == HP_CLOCK) {
+                static const SH_MENU_ITEM m[] = { { "Adjust date/time", DESK_DATETIME, .Bold = TRUE }, { NULL, 0 },
+                                                  { "Start Task Manager", DESK_TASKMGR }, { NULL, 0 }, { "Properties", DESK_TBPROPS } };
+                ShShowPopupMenu(NULL, m, ARRAYSIZE(m), ShMouseX, ShMouseY);
             } else if (h.Part == HP_APPTRAY) {
                 AppTrayMouse(h.Element, 0x205 /* WM_RBUTTONUP */);
                 AppTrayMouse(h.Element, 0x7B /* WM_CONTEXTMENU */);
@@ -4617,6 +4625,123 @@ VOID ShAccountsChanged(VOID)
 }
 
 /* ------------------------------------------------------------ the thread */
+/* ------------------------------------------------------------ a built-in program that faults (Milestone 35)
+ * The desktop's programs run in the kernel, so a bad pointer in one of them used to stop the computer.
+ * Now a fault in the Desktop thread jumps back to the top of its loop; the windows whose code was on
+ * the stack (a frame in their Paint, Click, Key, Tick... function) are closed, like "stopped working"
+ * on Windows, and a report goes to C:\ApexOS\Logs. A fault with interrupts off or the IRQL raised, or
+ * the third in a minute, still stops the computer: then something underneath is broken. */
+/* kernel/ke/interrupt.c: a fault in kernel code the shell may recover from; TRUE = Tf now resumes elsewhere */
+extern BOOLEAN (*KiShellFaultHandler)(PKTRAP_FRAME Tf, ULONG Code, ULONG_PTR Address);
+static PVOID ShRecoverBuf[5];
+static volatile BOOLEAN ShRecoverArmed;
+static PKTHREAD ShDesktopKThread;
+static struct { ULONG Code; ULONG_PTR Address, Pc; ULONGLONG Frames[16]; ULONG FrameCount; } ShFault;
+static ULONGLONG ShFaultTimes[3];
+
+static VOID ShRecoverStub(VOID) { __builtin_longjmp(ShRecoverBuf, 1); }
+
+static BOOLEAN ShellFault(PKTRAP_FRAME Tf, ULONG Code, ULONG_PTR Address)
+{
+    if (!ShRecoverArmed || KeGetCurrentThread() != ShDesktopKThread || KeGetCurrentIrql() != PASSIVE_LEVEL ||
+        !(Tf->EFlags & 0x200) || KeBugCheckInProgress)
+        return FALSE;
+    ULONGLONG now = KeQueryTickCount();
+    if (ShFaultTimes[0] && now - ShFaultTimes[0] < 60000) return FALSE;        /* the third in a minute */
+    ShFaultTimes[0] = ShFaultTimes[1]; ShFaultTimes[1] = ShFaultTimes[2]; ShFaultTimes[2] = now;
+    ShRecoverArmed = FALSE;
+    ShFault.Code = Code;
+    ShFault.Address = Address;
+#ifdef __x86_64__
+    ShFault.Pc = Tf->Rip;
+    ShFault.FrameCount = KeCaptureStack(Tf->Rsp, Tf->Rip, ShFault.Frames, 16);
+    Tf->Rsp = ((Tf->Rsp - 256) & ~(ULONG_PTR)15) - 8;     /* as if ShRecoverStub had been called */
+    Tf->Rip = (ULONG_PTR)ShRecoverStub;
+#else
+    ShFault.Pc = Tf->Eip;
+    ShFault.FrameCount = KeCaptureStack((ULONG_PTR)&Tf->HardwareEsp, Tf->Eip, ShFault.Frames, 16);
+    Tf->Eip = (ULONG_PTR)ShRecoverStub;
+#endif
+    Tf->EFlags &= ~0x400u;
+    return TRUE;
+}
+
+static BOOLEAN WindowOnStack(PSHWINDOW w)
+{
+    const PVOID fns[] = { (PVOID)w->Paint, (PVOID)w->HitTest, (PVOID)w->Click, (PVOID)w->Drag, (PVOID)w->Key, (PVOID)w->Wheel,
+                          (PVOID)w->Tick, (PVOID)w->Opened, (PVOID)w->ContextMenu, (PVOID)w->MenuCommand, (PVOID)w->QueryClose };
+    for (ULONG k = 0; k < ShFault.FrameCount; k++) {
+        ULONG_PTR f = k == 0 ? (ULONG_PTR)ShFault.Frames[0] + 1 : (ULONG_PTR)ShFault.Frames[k];   /* frame 0 is the faulting instruction */
+        ULONG_PTR start = KeFunctionStart(f);
+        if (!start) continue;
+        for (ULONG i = 0; i < ARRAYSIZE(fns); i++) if (fns[i] && (ULONG_PTR)fns[i] == start) return TRUE;
+    }
+    return FALSE;
+}
+
+static VOID AfterShellFault(VOID)
+{
+    CHAR names[160] = "", sym[96], line[200];
+    ULONG closed = 0;
+    for (int i = 0; i < WinCount; i++) {
+        PSHWINDOW w = Windows[i];
+        if (!w->Open || !WindowOnStack(w)) continue;
+        if (closed < 3) {
+            ULONG n = (ULONG)strlen(names);
+            _snprintf(names + n, sizeof(names) - n, "%s%s", n ? ", " : "", w->Title ? w->Title : "a window");
+        }
+        closed++;
+        w->ModalChild = NULL;
+        ShCloseWindow(w);
+    }
+    KeLookupSymbol(ShFault.Pc, sym, sizeof(sym));
+    DbgPrint("Shell: fault %08x at %s (address %p) in the Desktop thread: %s\n", ShFault.Code, sym, (PVOID)ShFault.Address,
+             closed ? names : "no program's window on the stack; the desktop carried on");
+    DragMode = DRAG_NONE;
+    ClosePopup();
+    ShInvalidate(MakeRect(0, 0, W, H));
+    InvalidateTaskbar();
+
+    /* the report */
+    static CHAR rep[2048];
+    TIME_FIELDS tf;
+    HalQueryRealTimeClock(&tf);
+    ULONG n = (ULONG)_snprintf(rep, sizeof(rep),
+        "ApexOS program error report\r\n===========================\r\n\r\n"
+        "When:     %04u-%02u-%02u %02u:%02u:%02u\r\n"
+        "Program:  %s\r\n"
+        "Error:    0x%08X at %s, address %p\r\n\r\nThe stack, innermost first:\r\n",
+        tf.Year, tf.Month, tf.Day, tf.Hour, tf.Minute, tf.Second, closed ? names : "the desktop (nothing was closed)",
+        ShFault.Code, sym, (PVOID)ShFault.Address);
+    for (ULONG k = 0; k < ShFault.FrameCount && n + 100 < sizeof(rep); k++) {
+        if (k) KeLookupReturnAddress((ULONG_PTR)ShFault.Frames[k], sym, sizeof(sym)); else KeLookupSymbol((ULONG_PTR)ShFault.Frames[k], sym, sizeof(sym));
+        n += (ULONG)_snprintf(rep + n, sizeof(rep) - n, "  %2u  %p  %s\r\n", k, (PVOID)(ULONG_PTR)ShFault.Frames[k], sym);
+    }
+    CHAR path[64];
+    WCHAR wpath[64];
+    _snprintf(path, sizeof(path), "C:\\ApexOS\\Logs\\APPERR-%04u%02u%02u-%02u%02u%02u.LOG", tf.Year, tf.Month, tf.Day, tf.Hour, tf.Minute, tf.Second);
+    RtlAnsiToUnicode(wpath, ARRAYSIZE(wpath), path);
+    HANDLE h;
+    BOOLEAN saved = FALSE;
+    if (!FromDisc) {
+        if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\ApexOS\\Logs", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
+        saved = NT_SUCCESS(IoWriteWholeFile(wpath, rep, n));
+    }
+    _snprintf(line, sizeof(line), "%s stopped working and was closed (0x%08X at %s).%s%s", closed ? names : "The desktop",
+              ShFault.Code, sym, saved ? " Report: " : "", saved ? path : "");
+    KdLogEvent(KD_EVENT_ERROR, "Application Error", line);
+
+    static CHAR text[400];
+    if (closed)
+        _snprintf(text, sizeof(text), "%s stopped working, so ApexOS closed it. The rest of the computer is fine; "
+                  "anything it hadn't saved is lost.%s%s", names, saved ? "\n\nThe report is in " : "", saved ? path : "");
+    else
+        _snprintf(text, sizeof(text), "The desktop hit a problem and recovered. If it keeps happening, restart the computer.%s%s",
+                  saved ? "\n\nThe report is in " : "", saved ? path : "");
+    static const PCSTR ok[] = { "OK" };
+    ShMessageBox(NULL, closed ? "Program stopped working" : "ApexOS", text, MB_ICON_ERROR, ok, 1, 0, 0, NULL, NULL);
+}
+
 VOID DesktopThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
@@ -4666,6 +4791,7 @@ VOID DesktopThread(PVOID Context)
     AudStreamInitialize();
     DisplayInitialize();
     TaskbarPropsInitialize();
+    DateTimeInitialize();
     MousePropsInitialize();
     SystemRestoreInitialize();
     ThemeCreatorInitialize();
@@ -4715,6 +4841,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&AppWizWindow);
     ShRegisterWindow(&DisplayWindow);
     ShRegisterWindow(&TaskbarPropsWindow);
+    ShRegisterWindow(&DateTimeWindow);
     ShRegisterWindow(&MousePropsWindow);
     ShRegisterWindow(&SystemRestoreWindow);
     ShRegisterWindow(&ThemeCreatorWindow);
@@ -4803,8 +4930,12 @@ VOID DesktopThread(PVOID Context)
     PIRP kirp = NULL, mirp = NULL;
     KeInitializeEvent(&kev, NotificationEvent, FALSE);
     KeInitializeEvent(&mev, NotificationEvent, FALSE);
-    ULONGLONG lastSecond = 0;
+    volatile ULONGLONG lastSecond = 0;
+    ShDesktopKThread = KeGetCurrentThread();
+    KiShellFaultHandler = ShellFault;
     for (;;) {
+        if (__builtin_setjmp(ShRecoverBuf)) AfterShellFault();      /* a program faulted: back here (Milestone 35) */
+        ShRecoverArmed = TRUE;
         if (KbdDev && !kirp) {
             KeClearEvent(&kev);
             kirp = IoBuildSynchronousFsdRequest(IRP_MJ_READ, KbdDev, kbuf, sizeof(kbuf), NULL, &kev, &kio);
@@ -4891,6 +5022,7 @@ VOID DesktopThread(PVOID Context)
             if (Now.Minute != oldMinute) ShInvalidate(ClockRect());
             if (NetGeneration != NetStateGen) { UpdateNetState(); InvalidateTaskbar(); }
             FollowHostWindow();
+            if (!ShSetupMode) DtTick();                       /* daylight saving time and internet time (Milestone 36) */
         }
         if (!AnimStep()) Flush();          /* the rest waits while a window animates */
     }

@@ -48,6 +48,7 @@ static const CPL_APPLET Applets[] = {
     { "Mouse", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, -1 },
     { "Programs and Features", "Uninstall programs you've installed", &ShIcons.Setup, &AppWizWindow, NULL, -1 },
     { "Network", "Your connection, IP address and adapter", &ShIcons.Network, &NetworkWindow, NULL, -1 },
+    { "Date and Time", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, -1 },
     { "System", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, -1 },
     { "Administrative Tools", "Disk Management, Event Viewer, network tests, maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, FEAT_ADMIN_TOOLS },
     { "Apex Security", "Antivirus: scans, real-time protection and quarantine", &ShIcons.Security, &SecurityWindow, NULL, -1 },
@@ -81,6 +82,7 @@ static const CPL_CATEGORY Categories[] = {
     { "Hardware and Sound", &ShIcons.Speaker, { "Sound", "Display", "Mouse" } },
     { "Programs", &ShIcons.Setup, { "Programs and Features" } },
     { "User Accounts", &ShIcons.Users, { "User Accounts", "Login Screen" } },
+    { "Clock and Region", &ShIcons.Clock, { "Date and Time" } },
     { "Appearance and Personalization", &ShIcons.CPanel,
       { "Personalization", "Desktop Background", "Window Color", "Screen Saver", "Taskbar and Start Menu" } },
 };

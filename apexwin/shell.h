@@ -782,6 +782,15 @@ enum { SMS_DEFAULT, SMS_STANDARD, SMS_CLASSIC };   /* the theme's (Classic: Wind
 extern SH_TASKBAR_SETTINGS ShTaskbar;
 VOID ShApplyTaskbar(VOID);
 extern SHWINDOW TaskbarPropsWindow;
+/* datetime.c (Milestone 36): time zones, daylight saving time and internet time */
+extern SHWINDOW DateTimeWindow;
+VOID DateTimeInitialize(VOID);
+VOID DtTick(VOID);
+int  DtZoneCount(VOID);
+PCSTR DtZoneName(int Zone);
+int  DtCurrentZone(VOID);
+VOID DtSetZone(int Zone);
+VOID InvalidateTaskbarClock(VOID);
 VOID TaskbarPropsInitialize(VOID);
 /* your own colours and background (appearance.c) */
 enum { WS_THEME, WS_BUILTIN, WS_FILE, WS_COLOR };                 /* where the wallpaper comes from */
@@ -849,6 +858,7 @@ typedef struct _SH_ICONS {
               Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16, Mouse, Mouse16;
     PAPXIMAGE Zip, Zip16;                        /* Milestone 33: compressed folders, ApexZIP */
     PAPXIMAGE Vpc, Vpc16;                        /* Milestone 34: Apex Internal PC */
+    PAPXIMAGE Clock, Clock16;                    /* Milestone 36: Date and Time */
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */

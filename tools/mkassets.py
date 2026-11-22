@@ -331,6 +331,38 @@ def icon_vpc(N=256):
     return Image.alpha_composite(im, w)
 
 
+def icon_clock(N=256):
+    """Date and Time (Milestone 36): a round clock face with a small calendar page behind it"""
+    s = N / 48
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    # the calendar page, top left
+    d.rounded_rectangle([3*s, 4*s, 27*s, 28*s], radius=2*s, fill=(250, 252, 255, 255), outline=(120, 130, 150, 255), width=max(1, int(0.6*s)))
+    d.rounded_rectangle([3*s, 4*s, 27*s, 10*s], radius=2*s, fill=(214, 60, 52, 255))
+    d.rectangle([3*s, 8*s, 27*s, 10*s], fill=(214, 60, 52, 255))
+    for r in range(3):
+        for c in range(4):
+            d.rectangle([6*s + c*5*s, 13*s + r*4.5*s, 8.6*s + c*5*s, 15.4*s + r*4.5*s], fill=(150, 160, 178, 255))
+    # the clock, bottom right
+    face = Image.new('L', (N, N), 0)
+    ImageDraw.Draw(face).ellipse([15*s, 15*s, 45*s, 45*s], fill=255)
+    im = Image.alpha_composite(im, _shadow(face, N, (0, int(1.5*s)), int(2*s), 90))
+    im = Image.alpha_composite(im, _grad_fill(N, (15*s, 15*s, 45*s, 45*s), (70, 150, 235, 255), (24, 90, 180, 255), face))
+    d = ImageDraw.Draw(im)
+    d.ellipse([18*s, 18*s, 42*s, 42*s], fill=(252, 253, 255, 255))
+    cx, cy = 30*s, 30*s
+    import math
+    for k in range(12):
+        a = k * math.pi / 6
+        r0, r1 = (8.6 if k % 3 else 7.6) * s, 10.4 * s
+        d.line([(cx + r0*math.sin(a), cy - r0*math.cos(a)), (cx + r1*math.sin(a), cy - r1*math.cos(a))],
+               fill=(60, 70, 90, 255), width=max(1, int(0.8*s)))
+    d.line([(cx, cy), (cx + 4.8*s, cy - 3.2*s)], fill=(30, 36, 48, 255), width=max(1, int(1.6*s)))
+    d.line([(cx, cy), (cx - 1.2*s, cy - 8.4*s)], fill=(30, 36, 48, 255), width=max(1, int(1.1*s)))
+    d.ellipse([cx - 1.2*s, cy - 1.2*s, cx + 1.2*s, cy + 1.2*s], fill=(214, 60, 52, 255))
+    return im
+
+
 def icon_special_folder(kind, N=256):
     """a user folder: the folder with an emblem on its front (Desktop, Downloads, Documents...)"""
     im = icon_folder(N)
@@ -1192,7 +1224,7 @@ def make_icons(root):
                      (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
                      (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
                      (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16'),
-                     (icon_vpc, 'VPC', 'VPC16')):
+                     (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))
