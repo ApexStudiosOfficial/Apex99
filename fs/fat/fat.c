@@ -29,6 +29,8 @@ typedef struct _FAT_VCB {
     ULONG Serial;
     WCHAR Label[12];
     BOOLEAN FsInfoDirty;
+    BOOLEAN WasDirty;               /* found not shut down properly at mount (Milestone 38) */
+    BOOLEAN Marked;                 /* the dirty mark is on the disk */
     FAST_MUTEX Lock;
     UCHAR Sec[512];                 /* scratch sector */
     PUCHAR Cluster;                 /* scratch cluster */
@@ -58,6 +60,8 @@ typedef struct _FAT_DIRENT {
 } FAT_DIRENT;
 
 static PDRIVER_OBJECT FatDriver;
+static NTSTATUS FatSetClean(struct _FAT_VCB *v, BOOLEAN Clean);
+static BOOLEAN FatReadClean(struct _FAT_VCB *v);
 
 /* ------------------------------------------------------------ time */
 static VOID FatNow(PUSHORT Time, PUSHORT Date)
@@ -1108,6 +1112,12 @@ static NTSTATUS FatMount(PIO_STACK_LOCATION sp)
         v->FsInfoSector = 0;
     }
 
+    /* not shut down properly last time? Then marked as in use until a proper shutdown (Milestone 38) */
+    if (bits != 12) {
+        v->WasDirty = !FatReadClean(v);
+        if (!(real->Characteristics & FILE_READ_ONLY_DEVICE)) FatSetClean(v, FALSE);
+        if (v->WasDirty) DbgPrint("Fat: %s wasn't shut down properly\n", real->Description);
+    }
     strcpy(vol->Description, bits == 32 ? "FAT32 volume" : bits == 16 ? "FAT16 volume" : "FAT12 volume");
     vol->StackSize = 1;
     vpb->DeviceObject = vol;
@@ -1117,6 +1127,245 @@ static NTSTATUS FatMount(PIO_STACK_LOCATION sp)
     DbgPrint("Fat: mounted %s as FAT%u, %u clusters of %u bytes, label \"%S\"\n", real->Description, bits, clusters,
              v->ClusterSize, v->Label);
     return STATUS_SUCCESS;
+}
+
+/* ------------------------------------------------------------ the clean-shutdown flag (Milestone 38)
+   Like Windows: FAT16 keeps it in bit 15 of FAT entry 1, FAT32 in bit 27 (set = clean). It's
+   cleared while the volume is in use and set again at a proper shutdown, so a volume found without
+   it at the next start wasn't shut down properly. FAT12 has no such flag. */
+static NTSTATUS FatSetClean(PFAT_VCB v, BOOLEAN Clean)
+{
+    if (v->FatBits == 12) return STATUS_SUCCESS;
+    ULONG bit = v->FatBits == 32 ? 0x08000000u : 0x8000u;
+    for (ULONG f = 0; f < v->NumFats; f++) {
+        ULONG lba = v->FatStart + f * v->FatSectors;
+        NTSTATUS st = FatRead(v, lba, v->Sec, 1);
+        if (!NT_SUCCESS(st)) return st;
+        if (v->FatBits == 32) { PULONG e = (PULONG)v->Sec + 1; *e = Clean ? *e | bit : *e & ~bit; }
+        else { PUSHORT e = (PUSHORT)v->Sec + 1; *e = (USHORT)(Clean ? *e | bit : *e & ~bit); }
+        st = FatWrite(v, lba, v->Sec, 1);
+        if (!NT_SUCCESS(st)) return st;
+    }
+    v->Marked = !Clean;
+    return STATUS_SUCCESS;
+}
+
+static BOOLEAN FatReadClean(PFAT_VCB v)
+{
+    if (v->FatBits == 12 || !NT_SUCCESS(FatRead(v, v->FatStart, v->Sec, 1))) return TRUE;
+    return v->FatBits == 32 ? (((PULONG)v->Sec)[1] & 0x08000000u) != 0 : (((PUSHORT)v->Sec)[1] & 0x8000u) != 0;
+}
+
+/* ------------------------------------------------------------ CHKDSK (Milestone 38)
+   Walks every folder from the root, following each file's chain of clusters:
+     - an entry pointing at a cluster that isn't there (out of range, or free in the FAT): emptied;
+     - a chain that runs into clusters another file already has (cross-linked): cut there;
+     - a file whose size doesn't fit its chain: the size made to fit;
+     - clusters in use that no file reaches (lost chains): freed;
+     - the two copies of the FAT disagreeing: the first copied over the second.
+   With Fix FALSE it only counts. */
+typedef struct _FAT_CHECK {
+    PFAT_VCB V;
+    IO_CHECK_RESULT *R;
+    PULONG Fat;                     /* the whole FAT, as 32-bit values */
+    PUCHAR Seen;                    /* a bit per cluster: reached by some file or folder */
+    ULONG Used, Visited;
+    BOOLEAN Changed;
+} FAT_CHECK;
+
+static VOID CkSet(FAT_CHECK *c, ULONG Cl) { c->Seen[Cl >> 3] |= (UCHAR)(1u << (Cl & 7)); }
+static BOOLEAN CkSeen(FAT_CHECK *c, ULONG Cl) { return (c->Seen[Cl >> 3] >> (Cl & 7)) & 1; }
+static BOOLEAN CkValid(FAT_CHECK *c, ULONG Cl) { return Cl >= 2 && Cl < c->V->TotalClusters + 2; }
+
+static VOID CkProgress(FAT_CHECK *c)
+{
+    if (c->R->Permille && c->Used) *c->R->Permille = MIN(950u, (ULONG)((ULONGLONG)c->Visited * 950 / c->Used));
+}
+
+static NTSTATUS CkFix(FAT_CHECK *c, ULONG Cl, ULONG Value)
+{
+    c->Fat[Cl] = Value;
+    if (!c->R->Fix) return STATUS_SUCCESS;
+    c->Changed = TRUE;
+    return FatSetNext(c->V, Cl, Value);
+}
+
+/* one chain: how many clusters it has; cut where it goes wrong */
+static ULONG CkChain(FAT_CHECK *c, ULONG First, PBOOLEAN Cross)
+{
+    ULONG n = 0, prev = 0;
+    *Cross = FALSE;
+    for (ULONG cl = First; CkValid(c, cl);) {
+        if (CkSeen(c, cl)) {                                 /* someone else's: cross-linked */
+            *Cross = TRUE;
+            if (prev) CkFix(c, prev, FAT_MASK);
+            break;
+        }
+        CkSet(c, cl);
+        n++;
+        c->Visited++;
+        ULONG next = c->Fat[cl];
+        if (next >= 0x0FFFFFF8u || next == 0x0FFFFFF7u) break;
+        if (!CkValid(c, next) || c->Fat[next] == 0) {        /* runs into nothing: it ends here */
+            CkFix(c, cl, FAT_MASK);
+            break;
+        }
+        prev = cl;
+        cl = next;
+        if (n > c->V->TotalClusters) break;                  /* a loop */
+    }
+    return n;
+}
+
+static NTSTATUS CkWriteRaw(FAT_CHECK *c, ULONG Dir, ULONG Index, const UCHAR *E)
+{
+    if (!c->R->Fix) return STATUS_SUCCESS;
+    c->Changed = TRUE;
+    return FatWriteEntry(c->V, Dir, Index, E);
+}
+
+static NTSTATUS CkFolder(FAT_CHECK *c, ULONG Dir, ULONG Depth)
+{
+    if (Depth > 64) return STATUS_SUCCESS;
+    c->R->Folders++;
+    ULONG idx = 0;
+    FAT_DIRENT *e = ExAllocatePoolWithTag(NonPagedPool, sizeof(FAT_DIRENT), 'kCaF');
+    if (!e) return STATUS_INSUFFICIENT_RESOURCES;
+    NTSTATUS st;
+    while (NT_SUCCESS(st = FatNextDirEntry(c->V, Dir, &idx, e))) {
+        PUCHAR r = e->Raw;
+        BOOLEAN dir = (r[11] & ATTR_DIRECTORY) != 0;
+        ULONG first = *(PUSHORT)(r + 26) | (c->V->FatBits == 32 ? (ULONG)*(PUSHORT)(r + 20) << 16 : 0);
+        ULONG size = *(PULONG)(r + 28);
+        if (!dir) c->R->Files++;
+        if (first && (!CkValid(c, first) || c->Fat[first] == 0)) {           /* points at nothing */
+            c->R->BadEntries++;
+            *(PUSHORT)(r + 26) = 0; *(PUSHORT)(r + 20) = 0;
+            if (!dir) *(PULONG)(r + 28) = 0;
+            CkWriteRaw(c, Dir, e->Index, r);
+            continue;
+        }
+        if (!first) {
+            if (!dir && size) { c->R->BadSizes++; *(PULONG)(r + 28) = 0; CkWriteRaw(c, Dir, e->Index, r); }
+            continue;
+        }
+        BOOLEAN cross;
+        ULONG n = CkChain(c, first, &cross);
+        if (cross) c->R->CrossLinked++;
+        if (!dir) {
+            ULONGLONG have = (ULONGLONG)n * c->V->ClusterSize;
+            if (size > have || (size && have - size >= c->V->ClusterSize) || (!size && n)) {
+                c->R->BadSizes++;
+                *(PULONG)(r + 28) = (ULONG)MIN(have, (ULONGLONG)0xFFFFFFFFu);
+                if (!size) *(PULONG)(r + 28) = (ULONG)have;
+                CkWriteRaw(c, Dir, e->Index, r);
+            }
+        } else if (!cross) {
+            CkFolder(c, first, Depth + 1);
+        }
+        CkProgress(c);
+    }
+    ExFreePool(e);
+    return st == STATUS_NO_MORE_FILES ? STATUS_SUCCESS : st;
+}
+
+static NTSTATUS FatCheck(PFAT_VCB v, IO_CHECK_RESULT *R)
+{
+    FAT_CHECK c;
+    memset(&c, 0, sizeof(c));
+    c.V = v;
+    c.R = R;
+    ULONG entries = v->TotalClusters + 2;
+    c.Fat = ExAllocatePoolWithTag(NonPagedPool, entries * 4, 'kCaF');
+    c.Seen = ExAllocatePoolZero(NonPagedPool, entries / 8 + 1, 'kCaF');
+    PUCHAR fat = ExAllocatePoolWithTag(NonPagedPool, v->FatSectors * 512, 'kCaF');
+    NTSTATUS st = STATUS_INSUFFICIENT_RESOURCES;
+    if (!c.Fat || !c.Seen || !fat) goto out;
+
+    /* the two copies */
+    st = FatRead(v, v->FatStart, fat, v->FatSectors);
+    if (!NT_SUCCESS(st)) goto out;
+    if (v->NumFats > 1) {
+        PUCHAR two = ExAllocatePoolWithTag(NonPagedPool, 512 * 64, 'kCaF');
+        if (two) {
+            for (ULONG s = 0; s < v->FatSectors; s += 64) {
+                ULONG k = MIN(64u, v->FatSectors - s);
+                if (!NT_SUCCESS(FatRead(v, v->FatStart + v->FatSectors + s, two, k))) break;
+                ULONG from = s ? 0 : 8;                            /* entries 0 and 1 hold flags */
+                if (memcmp(fat + s * 512 + from, two + from, k * 512 - from)) {
+                    R->FatsDiffer = TRUE;
+                    if (R->Fix) { FatWrite(v, v->FatStart + v->FatSectors + s, fat + s * 512, k); c.Changed = TRUE; }
+                }
+            }
+            ExFreePool(two);
+        }
+    }
+    for (ULONG i = 0; i < entries; i++) {
+        ULONG e = v->FatBits == 32 ? ((PULONG)fat)[i] & FAT_MASK : v->FatBits == 16 ? ((PUSHORT)fat)[i] :
+                  (i & 1) ? (*(PUSHORT)(fat + i + i / 2) >> 4) : (*(PUSHORT)(fat + i + i / 2) & 0xFFF);
+        if (v->FatBits == 16 && e >= 0xFFF7) e |= 0x0FFF0000;
+        if (v->FatBits == 12 && e >= 0xFF7) e |= 0x0FFFF000;
+        c.Fat[i] = e;
+        if (i >= 2 && e) c.Used++;
+    }
+    ExFreePool(fat);
+    fat = NULL;
+
+    /* every folder and file from the root */
+    if (v->FatBits == 32) { BOOLEAN cross; CkChain(&c, v->RootCluster, &cross); }
+    st = CkFolder(&c, v->RootCluster, 0);
+    R->Folders--;                                              /* the root isn't counted, like CHKDSK */
+
+    /* lost chains: in use, reached by nothing. A chain's first cluster is one nothing points at. */
+    PUCHAR pointed = ExAllocatePoolZero(NonPagedPool, entries / 8 + 1, 'kCaF');
+    if (pointed)
+        for (ULONG j = 2; j < entries; j++)
+            if (c.Fat[j] && !CkSeen(&c, j) && CkValid(&c, c.Fat[j])) pointed[c.Fat[j] >> 3] |= (UCHAR)(1u << (c.Fat[j] & 7));
+    for (ULONG i = 2; i < entries; i++) {
+        if (!c.Fat[i] || CkSeen(&c, i) || c.Fat[i] == 0x0FFFFFF7u) continue;
+        if (!pointed || !((pointed[i >> 3] >> (i & 7)) & 1)) R->LostChains++;
+        R->LostKb += v->ClusterSize / 1024;
+        if (R->Fix) { FatSetNext(v, i, 0); c.Changed = TRUE; }
+        c.Fat[i] = 0;
+    }
+    if (pointed) ExFreePool(pointed);
+    ULONG freeCount = 0;
+    for (ULONG i = 2; i < entries; i++) if (!c.Fat[i]) freeCount++;
+    R->TotalKb = (ULONG)((ULONGLONG)v->TotalClusters * v->ClusterSize / 1024);
+    R->FreeKb = (ULONG)((ULONGLONG)freeCount * v->ClusterSize / 1024);
+    R->ClusterBytes = v->ClusterSize;
+    R->Fixed = c.Changed;
+    if (c.Changed) { v->FreeClusters = freeCount; v->FsInfoDirty = TRUE; FatWriteFsInfo(v); }
+    if (R->Permille) *R->Permille = 1000;
+    DbgPrint("Fat: check of %s: %u files, %u folders, %u bad entries, %u cross-links, %u sizes, %u lost chains%s\n",
+             v->Real->Description, R->Files, R->Folders, R->BadEntries, R->CrossLinked, R->BadSizes, R->LostChains,
+             c.Changed ? " (fixed)" : "");
+out:
+    if (fat) ExFreePool(fat);
+    if (c.Fat) ExFreePool(c.Fat);
+    if (c.Seen) ExFreePool(c.Seen);
+    return st;
+}
+
+static NTSTATUS FatFsControl(PFAT_VCB v, PIRP Irp, PIO_STACK_LOCATION sp, PULONG_PTR Info)
+{
+    ULONG code = sp->Parameters.FileSystemControl.FsControlCode;
+    switch (code) {
+    case FSCTL_APEX_CHECK_VOLUME:
+        if (sp->Parameters.FileSystemControl.InputBufferLength < sizeof(IO_CHECK_RESULT)) return STATUS_INVALID_PARAMETER;
+        *Info = sizeof(IO_CHECK_RESULT);
+        return FatCheck(v, (IO_CHECK_RESULT *)sp->Parameters.FileSystemControl.InputBuffer);
+    case FSCTL_APEX_IS_DIRTY:
+        if (sp->Parameters.FileSystemControl.OutputBufferLength < sizeof(BOOLEAN) || !Irp->SystemBuffer) return STATUS_INVALID_PARAMETER;
+        *(PBOOLEAN)Irp->SystemBuffer = v->WasDirty;
+        *Info = sizeof(BOOLEAN);
+        return STATUS_SUCCESS;
+    case FSCTL_APEX_MARK_CLEAN:
+        FatWriteFsInfo(v);
+        return v->Marked ? FatSetClean(v, TRUE) : STATUS_SUCCESS;
+    default:
+        return STATUS_INVALID_DEVICE_REQUEST;
+    }
 }
 
 /* ------------------------------------------------------------ dispatch */
@@ -1153,6 +1402,7 @@ static NTSTATUS FatDispatch(PDEVICE_OBJECT Dev, PIRP Irp)
     case IRP_MJ_SET_INFORMATION: st = FatSetInfo(v, Irp, sp); break;
     case IRP_MJ_QUERY_VOLUME_INFORMATION: st = FatQueryVolume(v, Irp, sp, &info); break;
     case IRP_MJ_FLUSH_BUFFERS: st = FatWriteFsInfo(v); break;
+    case IRP_MJ_FILE_SYSTEM_CONTROL: st = FatFsControl(v, Irp, sp, &info); break;
     default: st = STATUS_INVALID_DEVICE_REQUEST; break;
     }
     ExReleaseFastMutex(&v->Lock);

@@ -513,3 +513,73 @@ VOID IopInitializeFileSystemSupport(VOID)
     ExInitializeFastMutex(&IopMountLock);
     IopMountLockReady = TRUE;
 }
+
+/* ------------------------------------------------------------ volume control (Milestone 38)
+   File-system requests that aren't about one file: CHKDSK, and the volume's "dirty" flag (set
+   while it's mounted and changing, cleared by a proper shutdown), to find a C: that wasn't shut
+   down properly. They go to the file system that has the file's volume mounted. */
+NTSTATUS ZwFsControlFile(HANDLE h, ULONG Code, PVOID In, ULONG InLength, PVOID Out, ULONG OutLength)
+{
+    PFILE_OBJECT fo;
+    NTSTATUS st = ObReferenceObjectByHandle(h, IoFileObjectType, (PVOID *)&fo);
+    if (!NT_SUCCESS(st)) return st;
+    if (fo->RawDevice) { ObDereferenceObject(fo); return STATUS_INVALID_DEVICE_REQUEST; }
+    PDEVICE_OBJECT target = IopTarget(fo);
+    KEVENT ev;
+    IO_STATUS_BLOCK iosb = { 0, 0 };
+    PIRP irp = IopBuildFileIrp(target, IRP_MJ_FILE_SYSTEM_CONTROL, IRP_MN_USER_FS_REQUEST, fo, &ev, &iosb);
+    if (!irp) { ObDereferenceObject(fo); return STATUS_INSUFFICIENT_RESOURCES; }
+    PIO_STACK_LOCATION sp = IoGetNextIrpStackLocation(irp);
+    sp->Parameters.FileSystemControl.FsControlCode = Code;
+    sp->Parameters.FileSystemControl.InputBufferLength = InLength;
+    sp->Parameters.FileSystemControl.OutputBufferLength = OutLength;
+    sp->Parameters.FileSystemControl.InputBuffer = In;
+    irp->SystemBuffer = Out ? Out : In;
+    irp->UserBuffer = Out;
+    ULONG_PTR info = 0;
+    st = IopSendIrp(target, irp, &ev, &iosb, &info);
+    ObDereferenceObject(fo);
+    return st;
+}
+
+static NTSTATUS IopVolumeControl(WCHAR Letter, ULONG Code, PVOID In, ULONG InLength, PVOID Out, ULONG OutLength)
+{
+    WCHAR root[4] = { Letter, L':', L'\\', 0 };
+    HANDLE h;
+    NTSTATUS st = ZwCreateFile(&h, root, FILE_OPEN, FILE_DIRECTORY_FILE, 0, NULL);
+    if (!NT_SUCCESS(st)) return st;
+    st = ZwFsControlFile(h, Code, In, InLength, Out, OutLength);
+    ZwClose(h);
+    return st;
+}
+
+NTSTATUS IoCheckVolume(WCHAR Letter, IO_CHECK_RESULT *Result)
+{
+    BOOLEAN fix = Result->Fix;
+    volatile ULONG *pm = Result->Permille;
+    memset(Result, 0, sizeof(*Result));
+    Result->Fix = fix;
+    Result->Permille = pm;
+    return IopVolumeControl(Letter, FSCTL_APEX_CHECK_VOLUME, Result, sizeof(*Result), Result, sizeof(*Result));
+}
+
+BOOLEAN IoVolumeWasDirty(WCHAR Letter)
+{
+    if (KeHasBootOption("/NODIRTYBIT")) return FALSE;
+    BOOLEAN dirty = FALSE;
+    if (!NT_SUCCESS(IopVolumeControl(Letter, FSCTL_APEX_IS_DIRTY, NULL, 0, &dirty, sizeof(dirty)))) return FALSE;
+    return dirty;
+}
+
+/* shutting down or restarting: every volume marked clean, the NVMe drives told (they lose
+   what's in their caches if the power goes without it) */
+VOID IoShutdownSystem(VOID)
+{
+    ULONG n = 0;
+    for (WCHAR l = 'A'; l <= 'Z'; l++) {
+        if (!IoQueryDriveKind(l)) continue;
+        if (NT_SUCCESS(IopVolumeControl(l, FSCTL_APEX_MARK_CLEAN, NULL, 0, NULL, 0))) n++;
+    }
+    DbgPrint("Io: shutdown: %u volume(s) marked clean\n", n);
+    NvmeShutdown();
+}

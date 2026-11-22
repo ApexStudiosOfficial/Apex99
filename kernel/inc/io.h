@@ -26,6 +26,7 @@
 
 #define IRP_MN_QUERY_DIRECTORY          0x01
 #define IRP_MN_MOUNT_VOLUME             0x01
+#define IRP_MN_USER_FS_REQUEST          0x00     /* ZwFsControlFile (Milestone 38) */
 
 /* device types */
 #define FILE_DEVICE_BEEP        0x01
@@ -146,6 +147,7 @@ typedef struct _IO_STACK_LOCATION {
         struct { ULONG Length; ULONG FileInformationClass; } SetFile;
         struct { ULONG Length; ULONG FsInformationClass; } QueryVolume;
         struct { PVPB Vpb; PDEVICE_OBJECT DeviceObject; } MountVolume;
+        struct { ULONG OutputBufferLength; ULONG InputBufferLength; ULONG FsControlCode; PVOID InputBuffer; } FileSystemControl;
         struct { PVOID Argument1, Argument2, Argument3, Argument4; } Others;
     } Parameters;
     PDEVICE_OBJECT DeviceObject;
@@ -691,7 +693,8 @@ typedef struct _IO_CHECK_RESULT {
 NTSTATUS ZwFsControlFile(HANDLE File, ULONG Code, PVOID In, ULONG InLength, PVOID Out, ULONG OutLength);
 NTSTATUS IoCheckVolume(WCHAR Letter, IO_CHECK_RESULT *Result);    /* STATUS_INVALID_DEVICE_REQUEST: not FAT */
 BOOLEAN  IoVolumeWasDirty(WCHAR Letter);
-VOID     IoShutdownSystem(VOID);                                   /* every volume marked clean, NVMe drives told */
+VOID     IoShutdownSystem(VOID);
+VOID     NvmeShutdown(VOID);                                       /* drivers/storage/nvme.c (Milestone 37) */                                   /* every volume marked clean, NVMe drives told */
 #define  IO_CHKDSK_FLAG  L"C:\\ApexOS\\CHKDSK.FLG"                     /* CHKDSK /F on C: at the next start */
 
 #endif

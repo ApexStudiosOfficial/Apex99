@@ -2754,6 +2754,7 @@ static VOID DoRestart(VOID)
 {
     if (!CloseAllForExit()) return;
     FullScreenMessage(TRUE, ExitSound(1400));
+    IoShutdownSystem();                         /* the volumes marked clean (Milestone 38) */
     HalReturnToFirmware(HalRebootRoutine);
 }
 
@@ -2761,6 +2762,7 @@ static VOID DoShutdown(VOID)
 {
     if (!CloseAllForExit()) return;
     FullScreenMessage(FALSE, ExitSound(1600));
+    IoShutdownSystem();
     _disable();
     HalpAcpiPowerOff();
     _enable();

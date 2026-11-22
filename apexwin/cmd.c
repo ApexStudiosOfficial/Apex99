@@ -1471,6 +1471,56 @@ static VOID SelfTestJob(PVOID Ctx)
 }
 static VOID CmdSelfTest(ARGS *A) { StartJob(SelfTestJob, A, "SelfTest"); }
 
+/* CHKDSK [drive:] [/F] (Milestone 38): a FAT volume checked, and with /F repaired. C: is in use
+   by ApexOS itself, so /F on it is done at the next start, before the desktop (apxinit.c). */
+static WCHAR ChkDrive;
+static BOOLEAN ChkFix;
+static volatile ULONG ChkPermille;
+static VOID ChkdskJob(PVOID Ctx)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    IO_CHECK_RESULT r;
+    memset(&r, 0, sizeof(r));
+    r.Fix = ChkFix;
+    r.Permille = &ChkPermille;
+    JobOut("The type of the file system is FAT.\n");
+    if (!ChkFix) JobOut("\nWARNING!  /F parameter not specified.\nRunning CHKDSK in read-only mode.\n");
+    JobOut("\nCHKDSK is verifying files and folders...\n");
+    NTSTATUS st = IoCheckVolume(ChkDrive, &r);
+    if (st == STATUS_INVALID_DEVICE_REQUEST) { JobOut("CHKDSK is not available for %c: (it isn't a FAT volume).\n", ChkDrive); EndJob(); }
+    if (!NT_SUCCESS(st)) { JobOut("CHKDSK couldn't check %c: (%08X).\n", ChkDrive, st); EndJob(); }
+    JobOut("%u files and %u folders processed.\n\n", r.Files, r.Folders);
+    ULONG problems = r.BadEntries + r.CrossLinked + r.BadSizes + r.LostChains + (r.FatsDiffer ? 1 : 0);
+    if (r.BadEntries) JobOut("  %u directory entr%s pointed at clusters that aren't there.\n", r.BadEntries, r.BadEntries == 1 ? "y" : "ies");
+    if (r.CrossLinked) JobOut("  %u file%s shared clusters with another (cross-linked).\n", r.CrossLinked, r.CrossLinked == 1 ? "" : "s");
+    if (r.BadSizes) JobOut("  %u file size%s didn't match the data.\n", r.BadSizes, r.BadSizes == 1 ? "" : "s");
+    if (r.LostChains) JobOut("  %u KB in %u lost chain%s.\n", r.LostKb, r.LostChains, r.LostChains == 1 ? "" : "s");
+    if (r.FatsDiffer) JobOut("  The two copies of the FAT differ.\n");
+    if (!problems) JobOut("ApexOS has scanned the file system and found no problems.\nNo further action is required.\n");
+    else if (ChkFix) JobOut("\nApexOS has made corrections to the file system.\n");
+    else JobOut("\nApexOS found problems with the file system.\nRun CHKDSK with the /F (fix) option to correct these.\n");
+    JobOut("\n%12u KB total disk space.\n%12u KB available on disk.\n%12u bytes in each allocation unit.\n", r.TotalKb, r.FreeKb, r.ClusterBytes);
+    EndJob();
+}
+static VOID CmdChkdsk(ARGS *A)
+{
+    ChkDrive = CurDrive;
+    ChkFix = FALSE;
+    for (int i = 1; i < A->Count; i++) {
+        if (!_stricmp(A->V[i], "/f")) ChkFix = TRUE;
+        else if (A->V[i][0] && A->V[i][1] == ':' && !A->V[i][2]) ChkDrive = Up(A->V[i][0]);
+        else { Out("Invalid parameter - %s\n", A->V[i]); return; }
+    }
+    if (ChkFix && ChkDrive == 'C' && !KeHasBootOption("/BOOTMEDIA=CD")) {
+        Out("The type of the file system is FAT.\nChkdsk cannot run because the volume is in use by another process.\n");
+        static const char flag[] = "CHKDSK /F\r\n";
+        Out(NT_SUCCESS(IoWriteWholeFile(IO_CHKDSK_FLAG, (PVOID)flag, sizeof(flag) - 1))
+            ? "This volume will be checked the next time the system restarts.\n" : "The check couldn't be scheduled.\n");
+        return;
+    }
+    StartJob(ChkdskJob, A, "Chkdsk");
+}
+
 static VOID CmdPing(ARGS *A)
 {
     if (A->Count < 2) { Out("Usage: ping [-t] [-n count] host\n"); return; }
@@ -1551,6 +1601,7 @@ static VOID CmdCurl(ARGS *A)
 }
 
 static const CMD Commands[] = {
+    { "chkdsk", CmdChkdsk, "Checks a disk and displays a status report.", "CHKDSK [drive:] [/F]\n  /F fixes errors on the disk (on C:, at the next start)." },
     { "cd", CmdCd, "Displays the name of or changes the current directory.",
       "CD [/D] [drive:][path]\n  CD ..   goes up one folder.  CD \\ goes to the root.  /D also changes the current drive." },
     { "chdir", CmdCd, NULL, NULL },
@@ -1602,6 +1653,8 @@ static const CMD Commands[] = {
     { "type", CmdType, "Displays the contents of a text file.", "TYPE file..." },
     { "beep", CmdBeep, NULL, NULL },
     { "theme", CmdTheme, "Lists the themes, or changes the theme.", "THEME [name | number]" },
+    { "selftest", CmdSelfTest, "Runs ApexOS's self-tests.", "SELFTEST" },
+    { "scale", CmdScale, "Shows or changes the display scaling.", "SCALE [100 | 125 | 150 | ... | 300]" },
     { "screens", CmdScreens, "Shows or changes the boot and login screens.", "SCREENS [BOOT | LOGIN number]" },
     { "ver", CmdVer, "Displays the ApexOS version.", "VER" },
     { "vol", CmdVol, "Displays a disk volume label and serial number.", "VOL [drive:]" },
