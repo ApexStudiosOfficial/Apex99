@@ -520,8 +520,8 @@ static LONG EmitReplaced(LCTX *C, WNODE *n, LONG x, LONG y, LONG Avail, LONG *W,
         }
     } else if (n->Tag == TAG_BUTTON) {
         text = TextContent(C, n, 80);
-        if (!*text) text = "Submit";
-        w = FontMeasure(f, text) + 20;
+        /* an icon button (its picture is a background or an <svg>): empty, sized by its own CSS - never "Submit" (Milestone 33) */
+        w = *text ? FontMeasure(f, text) + 20 : 28;
         h = 24;
         kind = DI_BUTTON;
     } else if (n->Tag == TAG_SELECT) {
@@ -548,7 +548,7 @@ static LONG EmitReplaced(LCTX *C, WNODE *n, LONG x, LONG y, LONG Avail, LONG *W,
         /* padding and borders count (Milestone 31) */
         LONG ph = Res(St->Padding[1], Avail) + Res(St->Padding[3], Avail) + St->Border[1] + St->Border[3];
         LONG pv = Res(St->Padding[0], Avail) + Res(St->Padding[2], Avail) + St->Border[0] + St->Border[2];
-        if (kind == DI_BUTTON && text && ph > 0) w = FontMeasure(f, text) + MAX(ph, 8) + (style ? 22 : 0);
+        if (kind == DI_BUTTON && text && ph > 0) w = (*text ? FontMeasure(f, text) : 16) + MAX(ph, 8) + (style ? 22 : 0);
         if (n->Tag != TAG_TEXTAREA && pv > 0) h = MAX(h, f->LineHeight + pv);
         if (St->Width.U != U_AUTO) w = Res(St->Width, Avail) + (St->BorderBox ? 0 : ph);
     } else if (St->Width.U != U_AUTO && kind != DI_IMAGE && kind != DI_CHECK) w = Res(St->Width, Avail);

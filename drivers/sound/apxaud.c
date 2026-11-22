@@ -108,10 +108,17 @@ ULONG AudStreamWrite(LONG Stream, const SHORT *Data, ULONG Frames, ULONG Channel
         DbgPrint("ApxAudio: stream %u ran dry %u times\n", k, AudApp[k].Underruns);
     }
     ULONG done = 0;
+    ULONG lastTail = a->Tail, stalled = 0;
     while (done < Frames) {
         ULONG room = AUD_APP_FRAMES - 1 - AudAppQueued(a);
         if (!room) {
             if (NoWait || !AudMiniport) break;
+            /* Milestone 33: never wait for a program that is ending (its music thread used to sit
+               here, so the program never finished and its window stayed), nor on a sound card that
+               has stopped taking sound (two seconds with no progress) */
+            if (a->Pid && !PxIsProcessRunning(a->Pid)) break;
+            if (a->Tail != lastTail) { lastTail = a->Tail; stalled = 0; }
+            else if ((stalled += 5) >= 2000) break;
             KeSleepMs(5);
             continue;
         }

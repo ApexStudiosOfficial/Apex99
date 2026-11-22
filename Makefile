@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 32
+MILESTONE    := 33
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -149,6 +149,10 @@ $(B)/obj/apexwin/w32/fp_%.o: apexwin/w32/fp_%.c $(KERNEL_HDR)
 QJSCFLAGS := $(filter-out -mgeneral-regs-only -Wall -Wextra,$(KCFLAGS)) $(X87) -w -nostdinc \
     -isystem $(shell $(CC) $(ARCHC) -print-file-name=include) -Iapexwin/qjs/libc -D__APEXOS__ -DCONFIG_VERSION=\"2026-06-04\" \
     -U__linux__ -U__linux -Ulinux -U__unix__ -U__unix -Uunix -U__gnu_linux__
+# fetch and XMLHttpRequest's script side (Milestone 33)
+apexwin/qjs/webnet.h: apexwin/qjs/webnet.js tools/mkwebnet.py
+	$(PY) tools/mkwebnet.py
+$(B)/obj/apexwin/qjs/webjs.o: apexwin/qjs/webnet.h
 $(B)/obj/apexwin/qjs/%.o: apexwin/qjs/%.c $(wildcard apexwin/qjs/*.h) $(wildcard apexwin/qjs/libc/*.h) apexwin/web.h $(KERNEL_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(QJSCFLAGS) -c $< -o $@
@@ -589,6 +593,7 @@ release:
 	APEX_VOLID=APEX_LIVE $(PY) tools/mkiso.py $(REL)/discs/live - $(REL)/ApexLive.iso
 	cp docs/ProductKeys.txt $(REL)/
 	rm -rf $(REL)/discs
+	$(PY) tools/mkzips.py $(REL) release-zip
 .PHONY: release
 
 # ------------------------------------------------------------------ the automated test run (Milestone 27)

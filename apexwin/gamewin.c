@@ -49,7 +49,8 @@ typedef struct _GAMEWIN {
 } GAMEWIN;
 
 static GAMEWIN Games[MAX_GAMEWIN];
-static KEVENT DesktopWake;
+    BOOLEAN CloseRequested;
+    ULONGLONG CloseAskedAt, LastPresent;     /* Milestone 33 */
 static BOOLEAN GwReady;
 
 /* requests for the desktop thread */
@@ -193,6 +194,17 @@ static BOOLEAN GameQueryClose(PSHWINDOW w)
     GAMEWIN *g = FromWindow(w);
     /* the program decides; asking twice (or the program being gone) closes it for good */
     if (!g->Used || (g->CloseRequested && !PxIsProcessRunning(g->Pid))) return TRUE;
+    if (g->CloseRequested && ShTicks() - g->CloseAskedAt > 1500) {
+        /* Milestone 33: asked to close again and still there - it isn't answering: end it, and the
+           window goes now even if one of its threads is stuck (like Windows' "End Now") */
+        DbgPrint("GameWin: \"%s\" didn't close: ending it\n", g->Title);
+        if (g->Pid) PxTerminateProcess(g->Pid, 1);
+        SetCapture(g, FALSE);
+        if (g->FullScreen) { ShSetFullScreen(w, FALSE); g->FullScreen = FALSE; }
+        g->Used = FALSE;
+        return TRUE;
+    }
+    if (!g->CloseRequested) g->CloseAskedAt = ShTicks();
     g->CloseRequested = TRUE;
     PushSimple(g, APEX_EV_CLOSE, 0, 0);
     return FALSE;
@@ -562,6 +574,7 @@ int ApexWinWaitEvent(int h, APEX_EVENT *Out, int TimeoutMs)
     for (;;) {
         if (ApexWinPollEvent(h, Out)) return 1;
         if (!TimeoutMs) return 0;
+        if (!g->Used || (g->Pid && !PxIsProcessRunning(g->Pid))) return 0;   /* ending: don't wait forever (Milestone 33) */
         LARGE_INTEGER t;
         t.QuadPart = KE_MS_TO_RELATIVE(TimeoutMs < 0 ? 1000 : TimeoutMs);
         NTSTATUS st = KeWaitForSingleObject(&g->QEvent, UserRequest, KernelMode, FALSE, &t);
@@ -592,6 +605,12 @@ void ApexWinPresent(int h, const uint32_t *Pixels, int Width, int Height, int Pi
     g->BufW[fi] = Width;
     g->BufH[fi] = Height;
     g->Made++;
+    /* Milestone 33: no more than about 60 pictures a second. A game that draws faster than the
+       screen shows them only makes the desktop copy and scale frames nobody sees, and the whole
+       system slows down (ClassiCube with its frame limit off). */
+    ULONGLONG now = KeQueryTickCount();
+    if (g->LastPresent && now - g->LastPresent < 16) KeSleepMs((ULONG)(16 - (now - g->LastPresent)));
+    g->LastPresent = KeQueryTickCount();
     ULONG f = KiDisableInterrupts();
     LONG t = g->Ready; g->Ready = g->Free; g->Free = t;
     g->HasReady = TRUE;

@@ -14,8 +14,10 @@
 #include "../web.h"
 #include "../http.h"
 #include "quickjs.h"
+#include "webnet.h"
 
 #define JS_TIMERS       64
+#define JS_NETS         24          /* requests a page can have going at once (Milestone 33) */
 #define JS_TIMEOUT_MS   4000
 
 typedef struct {
@@ -27,6 +29,23 @@ typedef struct {
 } JSTIMER;
 
 typedef struct { WNODE *N; JSValue V; } WRAP;
+
+/* a request from a script (fetch, XMLHttpRequest): made on a thread of its own; the page and the
+   thread each hold it, so a page closed mid-request doesn't pull it from under the thread */
+typedef struct _JSNET {
+    ULONG Id;
+    volatile LONG Refs;
+    volatile BOOLEAN Done, Cancel;
+    CHAR Url[HTTP_URL_MAX];
+    CHAR Method[16];
+    CHAR ContentType[160];
+    PCHAR Extra;
+    PUCHAR Body;
+    ULONG BodyLen;
+    BOOLEAN HasBody;
+    HTTP_RESPONSE R;
+    NTSTATUS St;
+} JSNET;
 
 typedef struct _WEBJS {
     JSRuntime *Rt;
@@ -49,6 +68,8 @@ typedef struct _WEBJS {
     JSValue ElementProto, TextProto;
     PCHAR (*Fetch)(PVOID Ctx, PCSTR Url, PULONG Len);       /* while the loader runs the scripts: for modules */
     PVOID FetchCtx;
+    JSNET *Nets[JS_NETS];
+    ULONG NextNet;
 } WEBJS;
 
 static WEBJS *JsOf(JSContext *ctx) { return JS_GetContextOpaque(ctx); }
@@ -978,6 +999,179 @@ static JSValue W_now(JSContext *ctx, JSValueConst this_val, int argc, JSValueCon
     return JS_NewFloat64(ctx, (double)(KeQueryTickCount() - J->Born));
 }
 
+/* ================================================================ the network, for scripts (Milestone 33) */
+static VOID Enter(WEBJS *J);
+static VOID Leave(WEBJS *J);
+static VOID Report(WEBJS *J, PCSTR What);
+static VOID NetRelease(JSNET *n)
+{
+    if (__sync_sub_and_fetch(&n->Refs, 1)) return;
+    HttpFree(&n->R);
+    if (n->Extra) ExFreePool(n->Extra);
+    if (n->Body) ExFreePool(n->Body);
+    ExFreePool(n);
+}
+
+static VOID NetThread(PVOID Ctx)
+{
+    JSNET *n = Ctx;
+    static const UCHAR empty[1];
+    n->St = HttpRequestEx(n->Url, n->Method, n->ContentType[0] ? n->ContentType : NULL, n->HasBody ? (n->Body ? (PVOID)n->Body : (PVOID)empty) : NULL,
+                          n->BodyLen, n->Extra, &n->R, &n->Cancel);
+    n->Done = TRUE;
+    NetRelease(n);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+/* method, url, header lines, body (string, ArrayBuffer or undefined), content type -> a request, not started */
+static JSNET *NetNew(JSContext *ctx, int argc, JSValueConst *argv)
+{
+    STRS s = { .Ctx = ctx };
+    PCSTR method = Str(&s, ARG(0), NULL), url = Str(&s, ARG(1), NULL), lines = Str(&s, ARG(2), NULL), type = Str(&s, ARG(4), NULL);
+    JSNET *n = ExAllocatePoolZero(NonPagedPool, sizeof(JSNET), 'tNsJ');
+    if (!n || !url || !HttpParseUrl(url, &(HTTP_URL){ 0 })) { if (n) ExFreePool(n); StrsFree(&s); return NULL; }
+    strncpy(n->Url, url, sizeof(n->Url) - 1);
+    strncpy(n->Method, method && *method ? method : "GET", sizeof(n->Method) - 1);
+    for (PCHAR c = n->Method; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
+    if (type) strncpy(n->ContentType, type, sizeof(n->ContentType) - 1);
+    if (lines && *lines) {
+        SIZE_T l = strlen(lines);
+        n->Extra = ExAllocatePoolWithTag(NonPagedPool, l + 1, 'tNsJ');
+        if (n->Extra) memcpy(n->Extra, lines, l + 1);
+    }
+    StrsFree(&s);
+    JSValueConst b = ARG(3);
+    if (!JS_IsUndefined(b) && !JS_IsNull(b)) {
+        n->HasBody = TRUE;
+        size_t len = 0;
+        const UCHAR *p = NULL;
+        const char *str = NULL;
+        if (JS_IsArrayBuffer(b)) p = JS_GetArrayBuffer(ctx, &len, b);
+        else { str = JS_ToCStringLen(ctx, &len, b); p = (const UCHAR *)str; }
+        if (p && len && len < (32u << 20)) {
+            n->Body = ExAllocatePoolWithTag(NonPagedPool, len, 'tNsJ');
+            if (n->Body) { memcpy(n->Body, p, len); n->BodyLen = (ULONG)len; }
+        }
+        if (str) JS_FreeCString(ctx, str);
+    }
+    return n;
+}
+
+/* the answer, for __netDone: status, final address, raw headers, the body (an ArrayBuffer), an error or null */
+static VOID NetArgs(JSContext *ctx, JSNET *n, JSValue *a)
+{
+    BOOLEAN ok = NT_SUCCESS(n->St) && n->R.Status;
+    a[0] = JS_NewUint32(ctx, ok ? n->R.Status : 0);
+    a[1] = JS_NewString(ctx, n->R.FinalUrl[0] ? n->R.FinalUrl : n->Url);
+    a[2] = JS_NewString(ctx, n->R.Headers ? n->R.Headers : "");
+    a[3] = ok ? JS_NewArrayBufferCopy(ctx, n->R.Body ? n->R.Body : (const uint8_t *)"", n->R.BodyLen) : JS_NULL;
+    a[4] = ok ? JS_NULL : JS_NewString(ctx, n->R.Error[0] ? n->R.Error : "network error");
+}
+
+static JSValue W_netStart(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    WEBJS *J = JsOf(ctx);
+    int slot = -1;
+    for (int i = 0; i < JS_NETS; i++) if (!J->Nets[i]) { slot = i; break; }
+    if (slot < 0) return JS_NewInt32(ctx, 0);
+    JSNET *n = NetNew(ctx, argc, argv);
+    if (!n) return JS_NewInt32(ctx, 0);
+    n->Id = ++J->NextNet;
+    n->Refs = 2;                                        /* the page and the thread */
+    if (!NT_SUCCESS(PsCreateSystemThread(NULL, NetThread, n, 8, "WebFetch"))) { n->Refs = 1; NetRelease(n); return JS_NewInt32(ctx, 0); }
+    J->Nets[slot] = n;
+    return JS_NewUint32(ctx, n->Id);
+}
+
+static JSValue W_netCancel(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    WEBJS *J = JsOf(ctx);
+    uint32_t id = 0;
+    if (argc) JS_ToUint32(ctx, &id, argv[0]);
+    for (int i = 0; i < JS_NETS; i++)
+        if (J->Nets[i] && J->Nets[i]->Id == id) { J->Nets[i]->Cancel = TRUE; NetRelease(J->Nets[i]); J->Nets[i] = NULL; }
+    return JS_UNDEFINED;
+}
+
+/* XMLHttpRequest with async false: the page waits (the time limit doesn't count the wait) */
+static JSValue W_netSync(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    WEBJS *J = JsOf(ctx);
+    JSNET *n = NetNew(ctx, argc, argv);
+    JSValue r = JS_NewArray(ctx);
+    if (!n) {
+        JS_SetPropertyUint32(ctx, r, 0, JS_NewInt32(ctx, 0));
+        JS_SetPropertyUint32(ctx, r, 4, JS_NewString(ctx, "bad address"));
+        return r;
+    }
+    static const UCHAR empty[1];
+    n->St = HttpRequestEx(n->Url, n->Method, n->ContentType[0] ? n->ContentType : NULL, n->HasBody ? (n->Body ? (PVOID)n->Body : (PVOID)empty) : NULL,
+                          n->BodyLen, n->Extra, &n->R, NULL);
+    J->Started = KeQueryTickCount();
+    JSValue a[5];
+    NetArgs(ctx, n, a);
+    for (int i = 0; i < 5; i++) JS_SetPropertyUint32(ctx, r, (uint32_t)i, a[i]);
+    n->Refs = 1;
+    NetRelease(n);
+    return r;
+}
+
+/* document.cookie, from and to the cookie jar the page's requests use */
+static JSValue W_cookie(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    WEBJS *J = JsOf(ctx);
+    HTTP_URL u;
+    if (!HttpParseUrl(J->D->Url, &u)) return JS_NewString(ctx, "");
+    if (argc && JS_IsString(argv[0])) {
+        STRS s = { .Ctx = ctx };
+        PCSTR v = Str(&s, argv[0], NULL);
+        if (v) HttpCookieSet(u.Host, v);
+        StrsFree(&s);
+        return JS_UNDEFINED;
+    }
+    CHAR c[1200];
+    HttpCookieGet(u.Host, c, sizeof(c));
+    return JS_NewString(ctx, c);
+}
+
+/* UTF-8 bytes (an ArrayBuffer) to a string, the fast way */
+static JSValue W_utf8(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    size_t len = 0;
+    uint8_t *p = argc && JS_IsArrayBuffer(argv[0]) ? JS_GetArrayBuffer(ctx, &len, argv[0]) : NULL;
+    if (!p || !len) return JS_NewString(ctx, "");
+    if (len >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) { p += 3; len -= 3; }      /* a BOM */
+    return JS_NewStringLen(ctx, (const char *)p, len);
+}
+
+/* finished requests: back to the page's script */
+static BOOLEAN NetTick(WEBJS *J)
+{
+    BOOLEAN ran = FALSE;
+    JSContext *ctx = J->Ctx;
+    for (int i = 0; i < JS_NETS; i++) {
+        JSNET *n = J->Nets[i];
+        if (!n || !n->Done) continue;
+        J->Nets[i] = NULL;
+        Enter(J);
+        JSValue g = JS_GetGlobalObject(ctx);
+        JSValue f = JS_GetPropertyStr(ctx, g, "__netDone");
+        JSValue a[6];
+        a[0] = JS_NewUint32(ctx, n->Id);
+        NetArgs(ctx, n, a + 1);
+        JSValue r = JS_Call(ctx, f, g, 6, a);
+        if (JS_IsException(r)) Report(J, "network callback error");
+        JS_FreeValue(ctx, r);
+        for (int k = 0; k < 6; k++) JS_FreeValue(ctx, a[k]);
+        JS_FreeValue(ctx, f);
+        JS_FreeValue(ctx, g);
+        Leave(J);
+        NetRelease(n);
+        ran = TRUE;
+    }
+    return ran;
+}
+
 /* ================================================================ the JS side of the DOM */
 static const char Bootstrap[] =
 "(function(g){'use strict';"
@@ -1057,7 +1251,7 @@ static const char Bootstrap[] =
 " get search(){return new URL(U()).search;},get hash(){return new URL(U()).hash;},set hash(h){}};"
 "Object.defineProperty(d,'location',{get(){return g.location;},set(u){__navigate(u);}});"
 "g.history={length:1,state:null,pushState(s){this.state=s;},replaceState(s){this.state=s;},back(){},forward(){},go(){}};"
-"g.navigator={userAgent:'Mozilla/5.0 (ApexOS; Apex Thundershock 3.0) QuickJS',appName:'Apex Thundershock',appVersion:'3.0',platform:'ApexOS',vendor:'ApexOS',"
+"g.navigator={userAgent:'Mozilla/5.0 (ApexOS; Apex Thundershock 3.1) QuickJS',appName:'Apex Thundershock',appVersion:'3.1',platform:'ApexOS',vendor:'ApexOS',"
 " language:'en-US',languages:['en-US'],cookieEnabled:false,onLine:true,hardwareConcurrency:1,maxTouchPoints:0,webdriver:false,"
 " clipboard:{writeText:()=>Promise.resolve(),readText:()=>Promise.resolve('')},sendBeacon:()=>true,serviceWorker:undefined};"
 "g.screen={width:1024,height:768,availWidth:1024,availHeight:728,colorDepth:32,pixelDepth:32};"
@@ -1100,7 +1294,6 @@ static const char Bootstrap[] =
 "g.customElements={define(){},get(){return undefined;},whenDefined:()=>Promise.resolve()};"
 "g.CSS={supports:()=>false,escape:s=>String(s).replace(/[^a-zA-Z0-9_-]/g,c=>'\\\\'+c)};"
 "g.Image=function(w,h){const i=d.createElement('img');if(w)i.width=w;if(h)i.height=h;return i;};"
-"g.AbortController=class{constructor(){this.signal={aborted:false,addEventListener(){},removeEventListener(){}};}abort(){this.signal.aborted=true;}};"
 "g.BroadcastChannel=class{postMessage(){}close(){}addEventListener(){}};g.Worker=class{constructor(){throw new Error('Workers are not available');}};"
 "g.crypto={getRandomValues(a){for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);return a;},"
 " randomUUID(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});}};"
@@ -1138,14 +1331,6 @@ static const char Bootstrap[] =
 " for(let i=0;i<s.length;i+=3){const a=s.charCodeAt(i),b=s.charCodeAt(i+1),e=s.charCodeAt(i+2);if(a>255||b>255||e>255)throw new Error('not Latin-1');"
 "  o+=c[a>>2]+c[(a&3)<<4|(isNaN(b)?0:b>>4)]+(isNaN(b)?'=':c[(b&15)<<2|(isNaN(e)?0:e>>6)])+(isNaN(e)?'=':c[e&63]);}return o;};"
 "g.structuredClone=v=>v===undefined?v:JSON.parse(JSON.stringify(v));"
-/* network: not from scripts (yet) */
-"g.XMLHttpRequest=class{constructor(){this.readyState=0;this.status=0;this.responseText='';this.response=null;}open(){this.readyState=1;}"
-" send(){this.readyState=4;const t=this;setTimeout(()=>{if(t.onreadystatechange)t.onreadystatechange();if(t.onerror)t.onerror(new Error('network'));if(t.onloadend)t.onloadend();},0);}"
-" setRequestHeader(){}getResponseHeader(){return null;}getAllResponseHeaders(){return '';}abort(){}addEventListener(t,f){this['on'+t]=f;}};"
-"g.fetch=()=>Promise.reject(new TypeError('fetch: Apex Thundershock does not fetch from scripts yet'));"
-"g.Headers=class{constructor(){this._h={};}get(k){return this._h[String(k).toLowerCase()]??null;}set(k,v){this._h[String(k).toLowerCase()]=String(v);}"
-" has(k){return String(k).toLowerCase() in this._h;}append(k,v){this.set(k,v);}};"
-"g.Request=class{constructor(u){this.url=String(u);}};g.Response=class{constructor(b){this._b=b;}text(){return Promise.resolve(String(this._b??''));}json(){return this.text().then(JSON.parse);}};"
 "})(globalThis);";
 
 /* ================================================================ setting it up */
@@ -1272,6 +1457,11 @@ static const JSCFunctionListEntry GlobalFuncs[] = {
     JS_CFUNC_MAGIC_DEF("setInterval", 2, W_setTimer, 1),
     JS_CFUNC_DEF("clearTimeout", 1, W_clearTimer),
     JS_CFUNC_DEF("clearInterval", 1, W_clearTimer),
+    JS_CFUNC_DEF("__netStart", 5, W_netStart),
+    JS_CFUNC_DEF("__netCancel", 1, W_netCancel),
+    JS_CFUNC_DEF("__netSync", 5, W_netSync),
+    JS_CFUNC_DEF("__utf8", 1, W_utf8),
+    JS_CFUNC_DEF("__cookie", 1, W_cookie),
 };
 
 static VOID SetupGlobals(WEBJS *J)
@@ -1292,6 +1482,9 @@ static VOID SetupGlobals(WEBJS *J)
     JS_FreeValue(ctx, g);
     JSValue r = JS_Eval(ctx, Bootstrap, sizeof(Bootstrap) - 1, "<apex>", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(r)) { JSValue e = JS_GetException(ctx); ReportValue(J, e, "script setup failed"); JS_FreeValue(ctx, e); }
+    JS_FreeValue(ctx, r);
+    r = JS_Eval(ctx, NetBootstrap, sizeof(NetBootstrap) - 1, "<apex-net>", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(r)) { JSValue e = JS_GetException(ctx); ReportValue(J, e, "network setup failed"); JS_FreeValue(ctx, e); }
     JS_FreeValue(ctx, r);
 }
 
@@ -1517,7 +1710,7 @@ BOOLEAN WebJsTick(WDOC *D)
     if (!J) return FALSE;
     JSContext *ctx = J->Ctx;
     ULONGLONG now = KeQueryTickCount();
-    BOOLEAN ran = FALSE;
+    BOOLEAN ran = NetTick(J);
     for (int i = 0; i < JS_TIMERS; i++) {
         JSTIMER *t = &J->Timers[i];
         if (!t->Id || now < t->Due) continue;
@@ -1589,6 +1782,7 @@ BOOLEAN WebJsHasTimers(WDOC *D)
     WEBJS *J = D ? D->Js : NULL;
     if (!J) return FALSE;
     for (int i = 0; i < JS_TIMERS; i++) if (J->Timers[i].Id) return TRUE;
+    for (int i = 0; i < JS_NETS; i++) if (J->Nets[i]) return TRUE;
     return FALSE;
 }
 
@@ -1598,6 +1792,7 @@ VOID WebJsFree(WDOC *D)
     if (!J) return;
     JSContext *ctx = J->Ctx;
     for (int i = 0; i < JS_TIMERS; i++) TimerFree(J, &J->Timers[i]);
+    for (int i = 0; i < JS_NETS; i++) if (J->Nets[i]) { J->Nets[i]->Cancel = TRUE; NetRelease(J->Nets[i]); J->Nets[i] = NULL; }
     for (ULONG i = 0; i < J->WrapCap; i++) if (J->Wraps[i].N) JS_FreeValue(ctx, J->Wraps[i].V);
     if (J->Wraps) ApexJsFree(J->Wraps);
     JS_FreeValue(ctx, J->ElementProto);

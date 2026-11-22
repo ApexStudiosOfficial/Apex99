@@ -102,11 +102,17 @@ VOID HttpResolveUrl(PCSTR Base, PCSTR Link, PCHAR Out, ULONG Size)
     PCHAR q = strchr(path, '?');
     ULONG pathEnd = q ? (ULONG)(q - path) : (ULONG)strlen(path);
     for (ULONG i = 0; i < pathEnd;) {
-        if (path[i] == '/' && path[i + 1] == '.' && (path[i + 2] == '/' || i + 2 == pathEnd)) { i += 2; continue; }
+        /* "/." and "/.." at the very end stand for the folder: "a/." is "a/", "a/b/.." is "a/" */
+        if (path[i] == '/' && path[i + 1] == '.' && (path[i + 2] == '/' || i + 2 == pathEnd)) {
+            i += 2;
+            if (i == pathEnd && n + 1 < sizeof(clean)) clean[n++] = '/';
+            continue;
+        }
         if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.' && (path[i + 3] == '/' || i + 3 == pathEnd)) {
             while (n && clean[n - 1] != '/') n--;
             if (n) n--;
             i += 3;
+            if (i == pathEnd && n + 1 < sizeof(clean)) clean[n++] = '/';
             continue;
         }
         if (n + 1 < sizeof(clean)) clean[n++] = path[i];
@@ -186,6 +192,20 @@ static VOID JarHeader(PCSTR Host, PCHAR Out, ULONG Size)
     if (Out[0]) { SIZE_T n = strlen(Out); _snprintf(Out + n, Size - n, "\r\n"); }
 }
 
+/* document.cookie (Milestone 33): the same jar the requests use */
+VOID HttpCookieSet(PCSTR Host, PCSTR Cookie) { JarInit(); JarSet(Host, Cookie); }
+VOID HttpCookieGet(PCSTR Host, PCHAR Out, ULONG Size)
+{
+    JarInit();
+    CHAR h[1200];
+    JarHeader(Host, h, sizeof(h));
+    PCSTR v = !strncmp(h, "Cookie: ", 8) ? h + 8 : h;
+    strncpy(Out, v, Size - 1);
+    Out[Size - 1] = 0;
+    SIZE_T n = strlen(Out);
+    while (n && (Out[n - 1] == '\r' || Out[n - 1] == '\n')) Out[--n] = 0;
+}
+
 /* ------------------------------------------------------------ one connection */
 typedef struct { PNET_SOCKET Tcp; PNET_TLS Tls; volatile BOOLEAN *Cancel; } CONN;
 
@@ -246,7 +266,7 @@ static BOOLEAN Append(HTTP_RESPONSE *R, const UCHAR *d, ULONG n)
     return TRUE;
 }
 
-static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const VOID *Post, ULONG PostLen,
+static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const VOID *Post, ULONG PostLen, PCSTR Extra,
                       HTTP_RESPONSE *R, volatile BOOLEAN *Cancel, PCHAR Location, ULONG LocSize)
 {
     Location[0] = 0;
@@ -269,20 +289,22 @@ static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const 
     }
 
     /* the request */
-    PCHAR req = ExAllocatePoolWithTag(NonPagedPool, 4096, 'ptth');
+    PCHAR req = ExAllocatePoolWithTag(NonPagedPool, 8192, 'ptth');
     if (!req) { ConnClose(&c); return STATUS_INSUFFICIENT_RESOURCES; }
     CHAR cookie[1200], hostHdr[140];
     JarHeader(U->Host, cookie, sizeof(cookie));
     if (U->Port == (U->Secure ? 443 : 80)) _snprintf(hostHdr, sizeof(hostHdr), "%s", U->Host);
     else _snprintf(hostHdr, sizeof(hostHdr), "%s:%u", U->Host, U->Port);
-    int n = _snprintf(req, 4096,
-        "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: " HTTP_USER_AGENT "\r\n"
-        "Accept: text/html,application/xhtml+xml,image/png,image/jpeg,image/gif,*/*;q=0.5\r\n"
+    /* a script's own headers (Milestone 33) come as "Name: value\r\n" lines; its Accept replaces ours */
+    BOOLEAN ownAccept = Extra && (!_strnicmp(Extra, "Accept:", 7) || strstr(Extra, "\nAccept:") || strstr(Extra, "\naccept:"));
+    int n = _snprintf(req, 8192,
+        "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: " HTTP_USER_AGENT "\r\n%s"
         "Accept-Language: en-US,en;q=0.8\r\nAccept-Encoding: gzip, deflate\r\nConnection: close\r\n%s",
-        Method, U->Path, hostHdr, cookie);
-    if (Post) n += _snprintf(req + n, 4096 - n, "Content-Type: %s\r\nContent-Length: %u\r\n",
+        Method, U->Path, hostHdr, ownAccept ? "" : "Accept: text/html,application/xhtml+xml,image/png,image/jpeg,image/gif,*/*;q=0.5\r\n", cookie);
+    if (Extra && strlen(Extra) < 3000) n += _snprintf(req + n, 8192 - n, "%s", Extra);
+    if (Post) n += _snprintf(req + n, 8192 - n, "Content-Type: %s\r\nContent-Length: %u\r\n",
                              ContentType ? ContentType : "application/x-www-form-urlencoded", PostLen);
-    n += _snprintf(req + n, 4096 - n, "\r\n");
+    n += _snprintf(req + n, 8192 - n, "\r\n");
     st = ConnSend(&c, req, (ULONG)n);
     if (NT_SUCCESS(st) && Post && PostLen) st = ConnSend(&c, Post, PostLen);
     ExFreePool(req);
@@ -438,6 +460,12 @@ static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const 
 NTSTATUS HttpRequest(PCSTR Url, PCSTR Method, PCSTR ContentType, const VOID *Post, ULONG PostLen,
                      HTTP_RESPONSE *R, volatile BOOLEAN *Cancel)
 {
+    return HttpRequestEx(Url, Method, ContentType, Post, PostLen, NULL, R, Cancel);
+}
+
+NTSTATUS HttpRequestEx(PCSTR Url, PCSTR Method, PCSTR ContentType, const VOID *Post, ULONG PostLen, PCSTR Extra,
+                       HTTP_RESPONSE *R, volatile BOOLEAN *Cancel)
+{
     JarInit();
     memset(R, 0, sizeof(*R));
     CHAR url[HTTP_URL_MAX], loc[HTTP_URL_MAX];
@@ -448,7 +476,7 @@ NTSTATUS HttpRequest(PCSTR Url, PCSTR Method, PCSTR ContentType, const VOID *Pos
         HTTP_URL u;
         if (!HttpParseUrl(url, &u)) { strcpy(R->Error, "That isn't a web address ApexOS can open."); return STATUS_INVALID_PARAMETER; }
         HttpFormatUrl(&u, R->FinalUrl, sizeof(R->FinalUrl));
-        NTSTATUS st = Fetch(&u, method, ContentType, Post, PostLen, R, Cancel, loc, sizeof(loc));
+        NTSTATUS st = Fetch(&u, method, ContentType, Post, PostLen, Extra, R, Cancel, loc, sizeof(loc));
         if (!NT_SUCCESS(st)) return st;
         if ((R->Status == 301 || R->Status == 302 || R->Status == 303 || R->Status == 307 || R->Status == 308) && loc[0]) {
             HttpResolveUrl(R->FinalUrl, loc, url, sizeof(url));

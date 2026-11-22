@@ -15,6 +15,7 @@ static const SH_PROGRAM BuiltIn[] = {
     /* first of the Explorer windows' programs, so they all sit on its taskbar button, like Windows 7's */
     { "File Explorer", "fileexplorer.exe", "Your files and folders", &ShIcons.Folder, &ExplorerWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Computer", "explorer.exe", "Browse drives, folders and files", &ShIcons.Pc, &ExplorerWindow, NULL, PC_MAIN, FALSE },
+    { "ApexZIP", "apexzip.exe", "Make .zip archives, and open and extract them", &ShIcons.Zip, &ApexZipWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Notepad", "notepad.exe", "Write and edit text files", &ShIcons.Notepad, &NotepadWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Apex Paint", "mspaint.exe", "Draw and edit pictures", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Apex Thundershock", "iexplore.exe", "Browse the web, in tabs: search, read and follow links", &ShIcons.Browser, &BrowserWindow, NULL, PC_MAIN, FALSE },

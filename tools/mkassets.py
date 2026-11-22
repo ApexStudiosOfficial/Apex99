@@ -290,6 +290,27 @@ def icon_folder(N=256):
     return im
 
 
+def icon_zip(N=256):
+    """a compressed folder (Milestone 33): the folder, zipped down the front, with its pull tab"""
+    im = icon_folder(N)
+    s = N / 48
+    z = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(z)
+    x = 24 * s
+    d.rectangle([x - 2.2*s, 18.5*s, x + 2.2*s, 41*s], fill=(70, 74, 82, 235))
+    y = 19.5 * s
+    k = 0
+    while y < 40.5 * s:
+        off = -1.6*s if k % 2 == 0 else 0.2*s
+        d.rectangle([x + off, y, x + off + 1.4*s, y + 1.0*s], fill=(205, 210, 218, 255))
+        y += 1.6 * s
+        k += 1
+    d.rounded_rectangle([x - 3.2*s, 20*s, x + 3.2*s, 29*s], radius=1.4*s, fill=(150, 156, 166, 255), outline=(60, 64, 72, 255), width=max(1, int(0.6*s)))
+    d.rounded_rectangle([x - 2.0*s, 21.2*s, x + 2.0*s, 24.5*s], radius=0.8*s, fill=(236, 240, 246, 255))
+    d.ellipse([x - 1.0*s, 25.5*s, x + 1.0*s, 27.5*s], fill=(60, 64, 72, 255))
+    return Image.alpha_composite(im, z)
+
+
 def icon_special_folder(kind, N=256):
     """a user folder: the folder with an emblem on its front (Desktop, Downloads, Documents...)"""
     im = icon_folder(N)
@@ -1150,7 +1171,7 @@ def make_icons(root):
                      (icon_network, 'NETWORK', 'NET16'), (icon_admin, 'ADMIN', 'ADMIN16'), (icon_events, 'EVENTS', 'EVENT16'),
                      (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
                      (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
-                     (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16')):
+                     (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))

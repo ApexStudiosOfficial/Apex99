@@ -331,6 +331,64 @@ VOID ShDrawButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Pressed);
    With s NULL it only measures. */
 LONG ShDrawWrapped(PSURFACE s, PAPXFONT F, LONG X, LONG Baseline, LONG Width, PCSTR Text, ULONG Color, LONG MaxLines);
 
+/* .zip archives (zip.c, Milestone 33): ApexZIP's and File Explorer's compressed folders */
+typedef struct _APX_ZIP_ENTRY {
+    CHAR Name[260];                 /* UTF-8, '/' between folders; a folder's ends with '/' */
+    ULONGLONG Size, Packed, Offset; /* Offset: its local header */
+    ULONG Crc;
+    USHORT Method, Flags, DosTime, DosDate;   /* Flags & 1: has a password */
+    LARGE_INTEGER Mtime;
+    BOOLEAN Dir;
+} APX_ZIP_ENTRY;
+typedef struct _APX_ZIP {
+    HANDLE File;
+    WCHAR Path[260];
+    ULONGLONG FileSize;
+    APX_ZIP_ENTRY *Entries;
+    ULONG Count;
+    CHAR Comment[256];
+} APX_ZIP, *PAPX_ZIP;
+typedef struct _APX_ZIP_WRITER *PAPX_ZIP_WRITER;
+typedef BOOLEAN (*ZIP_PROGRESS)(PVOID Ctx, ULONGLONG Bytes);   /* FALSE cancels */
+ULONG    ApxCrc32(ULONG Crc, const VOID *Data, ULONG Length);
+PUCHAR   ApxDeflate(const UCHAR *Data, ULONG Length, int Level, PULONG OutLength);   /* raw DEFLATE; ExFreePool */
+ULONG    ShUtf8ToUtf16(PWCHAR Out, ULONG OutChars, PCSTR In, ULONG InBytes);
+NTSTATUS ZipOpen(PCWSTR Path, PAPX_ZIP *Zip);
+VOID     ZipClose(PAPX_ZIP Zip);
+int      ZipFind(PAPX_ZIP Zip, PCSTR Name);
+BOOLEAN  ZipCanRead(const APX_ZIP_ENTRY *e);                 /* stored or deflated, no password */
+PCSTR    ZipMethodName(USHORT Method);
+NTSTATUS ZipReadEntry(PAPX_ZIP Zip, ULONG Index, PUCHAR *Data, PULONG Size);   /* CRC-checked; ExFreePool */
+NTSTATUS ZipExtractTo(PAPX_ZIP Zip, ULONG Index, PCWSTR Target, ZIP_PROGRESS Progress, PVOID Ctx);
+BOOLEAN  ZipTargetPath(PCWSTR Dir, PCSTR Name, PCSTR StripPrefix, PWCHAR Out, ULONG Chars);   /* safe: no "..", no drive */
+NTSTATUS ZipMakeFolders(PCWSTR Path, BOOLEAN IncludeLast);
+NTSTATUS ZipCreate(PCWSTR Path, PAPX_ZIP_WRITER *Writer);
+NTSTATUS ZipAddFolder(PAPX_ZIP_WRITER w, PCSTR Name, PLARGE_INTEGER Mtime);
+NTSTATUS ZipAddData(PAPX_ZIP_WRITER w, PCSTR Name, const VOID *Data, ULONG Size, PLARGE_INTEGER Mtime, int Level);   /* Level 0 stores */
+NTSTATUS ZipAddFile(PAPX_ZIP_WRITER w, PCSTR Name, PCWSTR Path, int Level, ZIP_PROGRESS Progress, PVOID Ctx);
+NTSTATUS ZipCopyEntry(PAPX_ZIP_WRITER w, PAPX_ZIP From, ULONG Index, PCSTR NewName);   /* as it is (NewName NULL: same) */
+NTSTATUS ZipFinish(PAPX_ZIP_WRITER w, BOOLEAN Keep);         /* writes the directory and closes (Keep FALSE: deletes) */
+ULONG    ZipWriterCount(PAPX_ZIP_WRITER w);
+
+/* ApexZIP and compressed folders (apexzip.c, Milestone 33): jobs run on a thread with a progress window */
+typedef VOID (*ZIPJOB_DONE)(PVOID Ctx, NTSTATUS Status);
+extern SHWINDOW ApexZipWindow, ZipJobWindow;
+VOID    ApexZipInitialize(VOID);
+VOID    ApexZipOpenFile(PCWSTR Path);
+VOID    ShZipJobTick(VOID);
+BOOLEAN ShZipJobBusy(VOID);
+BOOLEAN ShIsZipFileName(PCWSTR Name);
+BOOLEAN ShSplitZipPath(PCWSTR Path, PWCHAR Zip, ULONG Chars, PCHAR Inner, ULONG InnerSize);   /* "X.zip\a\b" -> X.zip, "a/b/" */
+BOOLEAN ShZipTempFolder(PCWSTR Sub, PWCHAR Out, ULONG Chars);
+BOOLEAN ZipJobAdd(PCWSTR Zip, PCWSTR const *Paths, ULONG Count, PCSTR Prefix, int Level, ZIPJOB_DONE Done, PVOID Ctx);
+BOOLEAN ZipJobExtract(PCWSTR Zip, PCSTR const *Names, ULONG Count, PCWSTR Dest, PCSTR Strip, BOOLEAN KeepPaths, ZIPJOB_DONE Done, PVOID Ctx);
+BOOLEAN ZipJobDelete(PCWSTR Zip, PCSTR const *Names, ULONG Count, ZIPJOB_DONE Done, PVOID Ctx);   /* "dir/" takes all under it */
+BOOLEAN ZipJobTest(PCWSTR Zip, ZIPJOB_DONE Done, PVOID Ctx);
+VOID    ShExtractAllPrompt(PSHWINDOW Owner, PCWSTR Zip);
+VOID    ShCompressItems(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count);   /* Send to > Compressed (zipped) folder */
+VOID    ShOpenZipItem(PCWSTR Zip, PCSTR Name);
+ULONG   ShFileClipboardGet(PCWSTR *Paths, ULONG Max, PBOOLEAN Cut);
+
 /* AVI films: Motion JPEG pictures, PCM sound (avi.c, Milestone 32) - Apex Film Editor's own */
 typedef struct _APX_AVI APX_AVI;
 typedef struct _APX_AVI_INFO {
@@ -525,6 +583,7 @@ VOID ShFileDialog(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, PCW
                   SH_FILEDLG_CALLBACK Callback, PVOID Context);
 VOID ShFileDialogEx(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, PCWSTR Name, PCWSTR DefaultExt, PCSTR Hint,
                     SH_FILEDLG_CALLBACK Callback, PVOID Context);
+VOID ShFolderDialog(PSHWINDOW Owner, PCSTR Title, PCWSTR Folder, PCSTR Hint, SH_FILEDLG_CALLBACK Callback, PVOID Context);   /* Milestone 33 */
 /* one-line question ("Go To Line", "Find"). Text is NULL when cancelled. */
 typedef VOID (*SH_INPUT_CALLBACK)(PVOID Context, PCSTR Text, BOOLEAN Checked);
 VOID ShInputBox(PSHWINDOW Owner, PCSTR Title, PCSTR Prompt, PCSTR Initial, PCSTR OkText,
@@ -782,6 +841,7 @@ typedef struct _SH_ICONS {
               FDesktop, FDesktop16, FDownloads, FDownloads16, FDocuments, FDocuments16, FMusic, FMusic16,
               FPictures, FPictures16, FVideos, FVideos16,
               Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16, Mouse, Mouse16;
+    PAPXIMAGE Zip, Zip16;                        /* Milestone 33: compressed folders, ApexZIP */
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */

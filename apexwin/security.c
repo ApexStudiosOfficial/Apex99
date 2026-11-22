@@ -95,21 +95,7 @@ static ULONG ScanKind;                  /* 0 quick, 1 full, 2 custom */
 static WCHAR CustomPath[260];
 static volatile BOOLEAN Dirty;
 
-/* UTF-8 to UTF-16 (what's typed and what's in the .ini) */
-static VOID ShUtf8ToUtf16(PWCHAR Out, ULONG Chars, PCSTR In, ULONG Len)
-{
-    ULONG o = 0;
-    for (ULONG i = 0; i < Len && o + 1 < Chars; ) {
-        UCHAR c = (UCHAR)In[i];
-        ULONG cp;
-        if (c < 0x80) { cp = c; i++; }
-        else if ((c & 0xE0) == 0xC0 && i + 1 < Len) { cp = ((c & 0x1Fu) << 6) | (In[i + 1] & 0x3Fu); i += 2; }
-        else if ((c & 0xF0) == 0xE0 && i + 2 < Len) { cp = ((c & 0x0Fu) << 12) | ((In[i + 1] & 0x3Fu) << 6) | (In[i + 2] & 0x3Fu); i += 3; }
-        else { cp = '?'; i++; }
-        Out[o++] = (WCHAR)cp;
-    }
-    Out[o] = 0;
-}
+/* UTF-8 to UTF-16: ShUtf8ToUtf16 (zip.c, shared since Milestone 33) */
 
 /* ------------------------------------------------------------ definitions */
 static UCHAR Lower(UCHAR c) { return c >= 'A' && c <= 'Z' ? (UCHAR)(c + 32) : c; }

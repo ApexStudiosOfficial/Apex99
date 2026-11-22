@@ -119,6 +119,14 @@ VOID ShFileClipboardSet(PCWSTR const *Paths, ULONG Count, BOOLEAN Cut)
 
 BOOLEAN ShFileClipboardHas(VOID) { return ClipCount != 0; }
 
+ULONG ShFileClipboardGet(PCWSTR *Paths, ULONG Max, PBOOLEAN Cut)
+{
+    ULONG n = MIN(ClipCount, Max);
+    for (ULONG i = 0; i < n; i++) Paths[i] = ClipPaths[i];
+    if (Cut) *Cut = ClipCut;
+    return n;
+}
+
 BOOLEAN ShFileClipboardIsCut(PCWSTR Path)
 {
     if (!ClipCut) return FALSE;
@@ -147,6 +155,17 @@ static VOID CantOpenAnswer(PVOID Ctx, int Button)
 VOID ShOpenPath(PSHWINDOW Owner, PCWSTR Path)
 {
     if (IsDirectory(Path)) { ExplorerOpenFolder(Path); ShPlaySound(SND_NAVIGATE); return; }
+    /* a file inside a compressed folder: unpacked to a temporary folder and opened from there */
+    {
+        WCHAR zip[260];
+        CHAR inner[260];
+        if (ShSplitZipPath(Path, zip, ARRAYSIZE(zip), inner, sizeof(inner)) && inner[0]) {
+            SIZE_T n = strlen(inner);
+            if (n && inner[n - 1] == '/') inner[n - 1] = 0;
+            ShOpenZipItem(zip, inner);
+            return;
+        }
+    }
     if (!Exists(Path)) {
         CHAR m[320], n[200];
         ToUtf8(n, sizeof(n), Path);
@@ -808,6 +827,12 @@ BOOLEAN ShFileOperation(SH_FILEOP Op, PCWSTR const *Sources, ULONG Count, PCWSTR
         return FALSE;
     }
     if (!Count) return FALSE;
+    /* into a compressed folder (or an archive dropped on): ApexZIP adds them (Milestone 33) */
+    if ((Op == FO_COPY || Op == FO_MOVE) && DestDir) {
+        WCHAR zip[260];
+        CHAR inner[260];
+        if (ShSplitZipPath(DestDir, zip, ARRAYSIZE(zip), inner, sizeof(inner))) return ZipJobAdd(zip, Sources, Count, inner, 6, NULL, NULL);
+    }
     BOOLEAN admin = Op != FO_DELETE && DestDir && NeedAdmin(DestDir);
     for (ULONG i = 0; i < Count && Op != FO_COPY; i++) if (NeedAdmin(Sources[i])) admin = TRUE;
     if (admin) {                                 /* ask first, then run it again */

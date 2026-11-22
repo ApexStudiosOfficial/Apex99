@@ -379,7 +379,7 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.FDesktop, &ShIcons.FDesktop16, &ShIcons.FDownloads, &ShIcons.FDownloads16, &ShIcons.FDocuments, &ShIcons.FDocuments16,
                            &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16, &ShIcons.FVideos, &ShIcons.FVideos16,
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
-                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16 };
+                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -391,7 +391,7 @@ static VOID ShLoadIcons(VOID)
                                     L"GARBAGE", L"GARB16", L"GARBFULL", L"GARBF16", L"PAINT", L"PAINT16", L"CARDS", L"CARDS16", L"MEDIA", L"MEDIA16", L"PINBALL", L"PINB16", L"PHOTOS", L"PHOT16", L"FLOPPY", L"FLOP16", L"USBDRV", L"USB16",
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
-                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16" };
+                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
@@ -4653,6 +4653,7 @@ VOID DesktopThread(PVOID Context)
     SoundsInitialize();
     LogonStyleInitialize();
     FileOpsInitialize();
+    ApexZipInitialize();
     DrivePropsInitialize();
     FilePropsInitialize();
     MediaCenterInitialize();
@@ -4846,6 +4847,7 @@ VOID DesktopThread(PVOID Context)
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
         ShFileOpsTick();
+        ShZipJobTick();
         if (!ShSetupMode) {
             static ULONGLONG lastFamily;                  /* Family Controls' time limits */
             if (tick - lastFamily >= 1000) { lastFamily = tick; FamilyTick(LogonActive); }

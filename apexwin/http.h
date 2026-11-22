@@ -32,4 +32,9 @@ VOID     HttpUrlEncode(PCSTR In, PCHAR Out, ULONG Size);
 /* GET (Method NULL), POST (with a body) or HEAD; follows redirects. Free with HttpFree. */
 NTSTATUS HttpRequest(PCSTR Url, PCSTR Method, PCSTR ContentType, const VOID *Post, ULONG PostLen,
                      HTTP_RESPONSE *R, volatile BOOLEAN *Cancel);
+/* the same, with a script's own request headers ("Name: value\r\n" lines; Milestone 33) and any method */
+NTSTATUS HttpRequestEx(PCSTR Url, PCSTR Method, PCSTR ContentType, const VOID *Post, ULONG PostLen, PCSTR ExtraHeaders,
+                       HTTP_RESPONSE *R, volatile BOOLEAN *Cancel);
 VOID     HttpFree(HTTP_RESPONSE *R);
+VOID     HttpCookieSet(PCSTR Host, PCSTR Cookie);              /* "name=value; path=/..." */
+VOID     HttpCookieGet(PCSTR Host, PCHAR Out, ULONG Size);     /* "a=1; b=2" */

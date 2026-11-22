@@ -31,7 +31,7 @@
 #define ICON_SZ         48
 
 enum {
-    EL_BACK = EL_FIRST, EL_UP, EL_NEWFOLDER, EL_NEWFILE, EL_RENAME, EL_DELETE, EL_VIEW,
+    EL_BACK = EL_FIRST, EL_UP, EL_NEWFOLDER, EL_NEWFILE, EL_RENAME, EL_DELETE, EL_VIEW, EL_EXTRACTALL,
     EL_CONTENT = 40,
     EL_NAV = 50,                /* + nav item */
     EL_UFOLDER = 80,            /* + user folder tile on Computer */
@@ -102,6 +102,10 @@ typedef struct _EXPLORER {
     WCHAR PropsDrive;                       /* the drive whose context menu is up */
     int MenuUf;
     ULONG SeenGen;                          /* IoDriveGeneration last seen (USB drives coming and going) */
+    /* a compressed folder (Milestone 33): CurPath is "...\Name.zip[\sub]" */
+    BOOLEAN InZip;
+    WCHAR ZipFile[260];
+    CHAR ZipInner[260];                     /* "sub/" ("" at the top) */
 } EXPLORER;
 static EXPLORER Explorers[MAX_EXPLORERS];
 static SHWINDOW MoreWindows[MAX_EXPLORERS - 1];
@@ -163,6 +167,7 @@ static VOID TypeName(ENTRY *e, PCHAR Out, ULONG Size)
     PCWSTR x = Ext(e->Name);
     if (!_wcsicmp(x, L"txt")) { strncpy(Out, "Text Document", Size); return; }
     if (!_wcsicmp(x, L"exe")) { strncpy(Out, "Application", Size); return; }
+    if (!_wcsicmp(x, L"zip")) { strncpy(Out, "Compressed (zipped) Folder", Size); return; }
     if (!*x) { strncpy(Out, "File", Size); return; }
     CHAR a[16];
     RtlUnicodeToAnsi(a, sizeof(a), x, (ULONG)wcslen(x));
@@ -188,6 +193,7 @@ static PAPXIMAGE IconFor(ENTRY *e, BOOLEAN Big)
     if (ShIsAudioFileName(e->Name)) return Big ? ShIcons.Media : ShIcons.Media16;
     if (IsVideoFile(e->Name)) return Big ? ShIcons.FVideos : ShIcons.FVideos16;
     if (!_wcsicmp(Ext(e->Name), L"exe")) return Big ? ShIcons.Setup : ShIcons.Setup16;
+    if (!_wcsicmp(Ext(e->Name), L"zip") && ShIcons.Zip) return Big ? ShIcons.Zip : ShIcons.Zip16;
     return Big ? ShIcons.Doc : ShIcons.Doc16;
 }
 
@@ -359,6 +365,58 @@ static VOID UpdateTitle(VOID)
     Ex->W->Title = Ex->TitleBuf;
 }
 
+static BOOLEAN IsZipEntry(ENTRY *e) { return !IsDir(e) && !_wcsicmp(Ext(e->Name), L"zip"); }
+
+/* a compressed folder's items: what's directly inside ZipInner (folders the archive only implies too) */
+static VOID LoadZipItems(VOID)
+{
+    PAPX_ZIP z;
+    NTSTATUS st = ZipOpen(Ex->ZipFile, &z);
+    if (!NT_SUCCESS(st)) {
+        CHAR m[400], why[96], p[260];
+        if (st == STATUS_FILE_CORRUPT_ERROR) strcpy(why, "The compressed (zipped) folder is invalid or damaged.");
+        else ShStatusText(st, why, sizeof(why));
+        ShUtf16ToUtf8(p, sizeof(p), Ex->ZipFile, (ULONG)wcslen(Ex->ZipFile));
+        _snprintf(m, sizeof(m), "Windows-style compressed folders can be opened, but this one couldn't:\n\n%s\n\n%s", p, why);
+        Ex->InZip = FALSE;
+        Ex->CurPath[0] = 0;
+        ShErrorBox(Ex->W, "Compressed (zipped) Folders", m);
+        return;
+    }
+    SIZE_T pl = strlen(Ex->ZipInner);
+    for (ULONG i = 0; i < z->Count && Ex->Count < MAX_ENTRIES; i++) {
+        APX_ZIP_ENTRY *ze = &z->Entries[i];
+        if (pl && _strnicmp(ze->Name, Ex->ZipInner, pl)) continue;
+        PCSTR rest = ze->Name + pl;
+        if (!*rest) continue;
+        PCSTR slash = strchr(rest, '/');
+        BOOLEAN dir = slash != NULL;
+        SIZE_T nl = dir ? (SIZE_T)(slash - rest) : strlen(rest);
+        if (!nl) continue;
+        WCHAR name[128];
+        CHAR n8[192];
+        nl = MIN(nl, sizeof(n8) - 1);
+        memcpy(n8, rest, nl);
+        n8[nl] = 0;
+        ShUtf8ToUtf16(name, ARRAYSIZE(name), n8, (ULONG)nl);
+        ENTRY *e = NULL;
+        for (ULONG k = 0; k < Ex->Count; k++) if (!_wcsicmp(Ex->Entries[k].Name, name) && IsDir(&Ex->Entries[k]) == dir) { e = &Ex->Entries[k]; break; }
+        if (!e) {
+            e = &Ex->Entries[Ex->Count++];
+            memset(e, 0, sizeof(*e));
+            wcscpy(e->Name, name);
+            strncpy(e->Utf8, n8, sizeof(e->Utf8) - 1);
+            e->Attr = dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_ARCHIVE;
+            e->UserFolder = -1;
+            e->Mtime = ze->Mtime;
+        }
+        if (dir) { if (slash[1] == 0) e->Mtime = ze->Mtime; }
+        else e->Size = ze->Size;
+    }
+    ZipClose(z);
+    SortEntries();
+}
+
 static VOID Reload(VOID)
 {
     /* keep what was selected */
@@ -375,7 +433,9 @@ static VOID Reload(VOID)
     LoadUserFolders();
     ULONGLONG t2 = KeQueryTickCount();
     if (t2 - t0 > 50) DbgPrint("Explorer: drives %u ms, user folders %u ms\n", (ULONG)(t1 - t0), (ULONG)(t2 - t1));
-    if (Ex->CurPath[0]) {
+    Ex->InZip = Ex->CurPath[0] && ShSplitZipPath(Ex->CurPath, Ex->ZipFile, ARRAYSIZE(Ex->ZipFile), Ex->ZipInner, sizeof(Ex->ZipInner));
+    if (Ex->InZip) LoadZipItems();
+    else if (Ex->CurPath[0]) {
         HANDLE h;
         NTSTATUS st = ZwOpenFile(&h, Ex->CurPath, FILE_DIRECTORY_FILE);
         if (!NT_SUCCESS(st)) {
@@ -442,6 +502,19 @@ static ULONG SelPaths(WCHAR (*Buf)[260], PCWSTR *Ptrs, ULONG Max)
     ULONG n = 0;
     for (ULONG i = 0; i < Ex->Count && n < Max; i++)
         if (Ex->Entries[i].Sel) { EntryPath(i, Buf[n], 260); Ptrs[n] = Buf[n]; n++; }
+    return n;
+}
+
+/* the selection, as names inside the archive ("sub/file.txt", "sub/folder/") */
+static ULONG ZipSelNames(CHAR (*Buf)[260], PCSTR *Ptrs, ULONG Max)
+{
+    ULONG n = 0;
+    for (ULONG i = 0; i < Ex->Count && n < Max; i++) {
+        if (!Ex->Entries[i].Sel) continue;
+        _snprintf(Buf[n], 260, "%s%s%s", Ex->ZipInner, Ex->Entries[i].Utf8, IsDir(&Ex->Entries[i]) ? "/" : "");
+        Ptrs[n] = Buf[n];
+        n++;
+    }
     return n;
 }
 
@@ -539,7 +612,7 @@ static VOID SelectByName(PCWSTR Name)
 
 static VOID BeginRename(VOID)
 {
-    if (Ex->Selected < 0 || !Ex->CurPath[0]) return;
+    if (Ex->Selected < 0 || !Ex->CurPath[0] || Ex->InZip) return;
     ENTRY *e = &Ex->Entries[Ex->Selected];
     SelectOnly(Ex->Selected);
     RtlUnicodeToAnsi(Ex->RenameBuf, sizeof(Ex->RenameBuf), e->Name, (ULONG)wcslen(e->Name));
@@ -577,7 +650,7 @@ static VOID CommitRename(VOID)
 
 static VOID CreateItem(BOOLEAN Folder)
 {
-    if (!Ex->CurPath[0]) return;
+    if (!Ex->CurPath[0] || Ex->InZip) return;
     WCHAR name[64];
     if (!ShCreateNewItem(Ex->CurPath, Folder, name, ARRAYSIZE(name))) return;
     Reload();
@@ -586,8 +659,29 @@ static VOID CreateItem(BOOLEAN Folder)
 }
 
 static BOOLEAN ShiftHeld;                    /* Shift+Delete: skip the Garbage Bin */
+static CHAR ZipDelNames[FO_MAX_ITEMS][260];
+static PCSTR ZipDelPtrs[FO_MAX_ITEMS];
+static ULONG ZipDelCount;
+static WCHAR ZipDelFile[260];
+static VOID ZipDeleteAnswer(PVOID Ctx, int Button)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (Button == 0) ZipJobDelete(ZipDelFile, ZipDelPtrs, ZipDelCount, NULL, NULL);
+}
+
 static VOID DeleteSelected(VOID)
 {
+    if (Ex->InZip) {
+        ZipDelCount = ZipSelNames(ZipDelNames, ZipDelPtrs, FO_MAX_ITEMS);
+        if (!ZipDelCount) return;
+        wcscpy(ZipDelFile, Ex->ZipFile);
+        static CHAR m[300];
+        if (ZipDelCount == 1) _snprintf(m, sizeof(m), "Are you sure you want to permanently delete \"%s\" from this compressed folder?", Ex->Entries[Ex->Selected >= 0 ? Ex->Selected : 0].Utf8);
+        else _snprintf(m, sizeof(m), "Are you sure you want to permanently delete these %u items from this compressed folder?", ZipDelCount);
+        static PCSTR const yn[] = { "Yes", "No" };
+        ShMessageBox(Ex->W, "Delete Multiple Items", m, MB_ICON_WARNING, yn, 2, 0, 1, ZipDeleteAnswer, NULL);
+        return;
+    }
     static WCHAR buf[FO_MAX_ITEMS][260];
     PCWSTR p[FO_MAX_ITEMS];
     ULONG n = SelPaths(buf, p, FO_MAX_ITEMS);
@@ -600,8 +694,50 @@ static BOOLEAN OnCd(VOID)
     return d && d->Cd;
 }
 
+/* Copy in a compressed folder: the items are unpacked to a temporary folder, and those go on the clipboard */
+static WCHAR ZipCopyDir[260];
+static CHAR ZipCopyTop[FO_MAX_ITEMS][192];
+static ULONG ZipCopyCount;
+static VOID ZipCopyDone(PVOID Ctx, NTSTATUS St)
+{
+    EXPLORER *e = Ctx;
+    if (!NT_SUCCESS(St)) return;
+    static WCHAR paths[FO_MAX_ITEMS][260];
+    PCWSTR p[FO_MAX_ITEMS];
+    for (ULONG i = 0; i < ZipCopyCount; i++) {
+        WCHAR leaf[192];
+        ShUtf8ToUtf16(leaf, ARRAYSIZE(leaf), ZipCopyTop[i], (ULONG)strlen(ZipCopyTop[i]));
+        ShJoinPath(paths[i], 260, ZipCopyDir, leaf);
+        p[i] = paths[i];
+    }
+    ShFileClipboardSet(p, ZipCopyCount, FALSE);
+    EXPLORER *keep = Ex;
+    Ex = e;
+    CHAR m[120];
+    _snprintf(m, sizeof(m), "%u item%s ready to paste. Open a folder and choose Paste.", ZipCopyCount, ZipCopyCount == 1 ? " is" : "s are");
+    SetStatus(m);
+    ShInvalidateWindow(e->W);
+    Ex = keep;
+}
+
 static VOID ClipSelected(BOOLEAN Cut)
 {
+    if (Ex->InZip) {
+        if (Cut) { ShErrorBox(Ex->W, "ApexOS", "Items in a compressed folder can't be cut. Use Copy, or Extract All."); return; }
+        static CHAR names[FO_MAX_ITEMS][260];
+        PCSTR p[FO_MAX_ITEMS];
+        ULONG n = ZipSelNames(names, p, FO_MAX_ITEMS);
+        if (!n) return;
+        static ULONG serial;
+        WCHAR sub[32];
+        _snwprintf(sub, ARRAYSIZE(sub), L"Copy%u", ++serial % 64);
+        if (!ShZipTempFolder(sub, ZipCopyDir, ARRAYSIZE(ZipCopyDir))) return;
+        ZipCopyCount = 0;
+        for (ULONG i = 0; i < Ex->Count && ZipCopyCount < FO_MAX_ITEMS; i++)
+            if (Ex->Entries[i].Sel) strncpy(ZipCopyTop[ZipCopyCount++], Ex->Entries[i].Utf8, 191);
+        ZipJobExtract(Ex->ZipFile, p, n, ZipCopyDir, Ex->ZipInner, TRUE, ZipCopyDone, Ex);
+        return;
+    }
     static WCHAR buf[FO_MAX_ITEMS][260];
     PCWSTR p[FO_MAX_ITEMS];
     ULONG n = SelPaths(buf, p, FO_MAX_ITEMS);
@@ -623,12 +759,41 @@ static VOID Paste(VOID)
     ShPasteFiles(Ex->CurPath);
 }
 
+/* "Extract..." on items in a compressed folder: to a folder the user picks */
+static CHAR ZipXNames[FO_MAX_ITEMS][260];
+static PCSTR ZipXPtrs[FO_MAX_ITEMS];
+static ULONG ZipXCount;
+static WCHAR ZipXFile[260], ZipXDest[260];
+static CHAR ZipXStrip[260];
+static VOID ZipXShow(PVOID Ctx, NTSTATUS St) { UNREFERENCED_PARAMETER(Ctx); if (NT_SUCCESS(St)) ExplorerOpenFolder(ZipXDest); }
+static VOID ZipXAnswer(PVOID Ctx, PCWSTR Path)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (!Path) return;
+    wcsncpy(ZipXDest, Path, 259);
+    ZipJobExtract(ZipXFile, ZipXPtrs, ZipXCount, ZipXDest, ZipXStrip, TRUE, ZipXShow, NULL);
+}
+static VOID ZipExtractSelected(PSHWINDOW w)
+{
+    ZipXCount = ZipSelNames(ZipXNames, ZipXPtrs, FO_MAX_ITEMS);
+    if (!ZipXCount) return;
+    wcscpy(ZipXFile, Ex->ZipFile);
+    strcpy(ZipXStrip, Ex->ZipInner);
+    WCHAR d[260];
+    wcsncpy(d, Ex->ZipFile, 259);
+    d[259] = 0;
+    SIZE_T n = wcslen(d);
+    while (n && d[n - 1] != '\\') n--;
+    if (n > 3) d[n - 1] = 0; else d[n] = 0;
+    ShFolderDialog(w, "Extract to", d, "The items go into this folder", ZipXAnswer, NULL);
+}
+
 static VOID OpenEntry(LONG i)
 {
     if (i < 0 || (ULONG)i >= Ex->Count) return;
     WCHAR p[260];
     EntryPath((ULONG)i, p, ARRAYSIZE(p));
-    if (IsDir(&Ex->Entries[i])) Navigate(p, TRUE);
+    if (IsDir(&Ex->Entries[i]) || IsZipEntry(&Ex->Entries[i])) Navigate(p, TRUE);     /* a .zip opens as a folder */
     else ShOpenPath(Ex->W, p);
 }
 
@@ -659,6 +824,7 @@ static RECT StatusRect(RECT c) { return (RECT){ c.left, c.bottom - STATUS_H, c.r
 static RECT CmdButton(RECT c, int Id)
 {
     switch (Id) {
+    case EL_EXTRACTALL: return MakeRect(c.right - 350, c.top + 5, 158, 26);
     case EL_BACK: return MakeRect(c.left + 8, c.top + 5, 28, 26);
     case EL_UP: return MakeRect(c.left + 38, c.top + 5, 28, 26);
     case EL_NEWFOLDER: return MakeRect(c.right - 350, c.top + 5, 86, 26);
@@ -798,9 +964,12 @@ static VOID PaintCmdBar(PSHWINDOW w, PSURFACE s, RECT c)
     GdiSetClip(s, &clip);
 
     BOOLEAN inFolder = Ex->CurPath[0] != 0, sel = inFolder && SelCount() > 0;
-    ShDrawFlatButton(s, CmdButton(c, EL_NEWFOLDER), "New folder", w->Hot == EL_NEWFOLDER, w->Pressed == EL_NEWFOLDER, inFolder);
-    ShDrawFlatButton(s, CmdButton(c, EL_NEWFILE), "New file", w->Hot == EL_NEWFILE, w->Pressed == EL_NEWFILE, inFolder);
-    ShDrawFlatButton(s, CmdButton(c, EL_RENAME), "Rename", w->Hot == EL_RENAME, w->Pressed == EL_RENAME, sel && SelCount() == 1);
+    if (Ex->InZip) ShDrawFlatButton(s, CmdButton(c, EL_EXTRACTALL), "Extract all files", w->Hot == EL_EXTRACTALL, w->Pressed == EL_EXTRACTALL, TRUE);
+    else {
+        ShDrawFlatButton(s, CmdButton(c, EL_NEWFOLDER), "New folder", w->Hot == EL_NEWFOLDER, w->Pressed == EL_NEWFOLDER, inFolder);
+        ShDrawFlatButton(s, CmdButton(c, EL_NEWFILE), "New file", w->Hot == EL_NEWFILE, w->Pressed == EL_NEWFILE, inFolder);
+    }
+    ShDrawFlatButton(s, CmdButton(c, EL_RENAME), "Rename", w->Hot == EL_RENAME, w->Pressed == EL_RENAME, sel && SelCount() == 1 && !Ex->InZip);
     ShDrawFlatButton(s, CmdButton(c, EL_DELETE), "Delete", w->Hot == EL_DELETE, w->Pressed == EL_DELETE, sel);
     ShDrawFlatButton(s, CmdButton(c, EL_VIEW), Ex->View == VIEW_ICONS ? "Details" : "Icons", w->Hot == EL_VIEW, w->Pressed == EL_VIEW, inFolder);
 }
@@ -1080,9 +1249,18 @@ static VOID PaintDetails(PSHWINDOW w, PSURFACE s, RECT c)
         FontDrawFit(s, Apxw.FontSmall, d.left + 70, d.top + 42, b, RGB(100, 112, 126), d.right - d.left - 90);
     } else {
         int uf = UserFolderOf(Ex->CurPath);
-        GdiDrawImage(s, uf >= 0 ? ShUserFolderIcon((ULONG)uf, TRUE) : ShIcons.Folder, d.left + 12, d.top + 5, 255);
+        BOOLEAN top = Ex->InZip && !Ex->ZipInner[0];
+        GdiDrawImage(s, uf >= 0 ? ShUserFolderIcon((ULONG)uf, TRUE) : top && ShIcons.Zip ? ShIcons.Zip : ShIcons.Folder, d.left + 12, d.top + 5, 255);
         FontDrawFit(s, Apxw.FontUiBold, d.left + 70, d.top + 24, Ex->TitleBuf, RGB(20, 30, 44), 400);
-        _snprintf(b, sizeof(b), "%u item%s", Ex->Count, Ex->Count == 1 ? "" : "s");
+        if (top) {
+            ULONGLONG packed = 0;
+            HANDLE h;
+            FILE_STANDARD_INFORMATION si;
+            if (NT_SUCCESS(ZwOpenFile(&h, Ex->ZipFile, 0))) { if (NT_SUCCESS(ZwQueryInformationFile(h, &si, sizeof(si), FileStandardInformation))) packed = si.EndOfFile.QuadPart; ZwClose(h); }
+            CHAR sz[32];
+            ShFormatSize(sz, sizeof(sz), packed);
+            _snprintf(b, sizeof(b), "Compressed (zipped) Folder  \xC2\xB7  %u item%s  \xC2\xB7  %s", Ex->Count, Ex->Count == 1 ? "" : "s", sz);
+        } else _snprintf(b, sizeof(b), "%u item%s", Ex->Count, Ex->Count == 1 ? "" : "s");
         FontDraw(s, Apxw.FontSmall, d.left + 70, d.top + 42, b, RGB(100, 112, 126));
     }
 }
@@ -1141,7 +1319,12 @@ static int ItemAt(RECT c, LONG x, LONG y)
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     Ex = Of(w);
-    for (int id = EL_BACK; id <= EL_VIEW; id++) { RECT r = CmdButton(c, id); if (PtInRect(&r, x, y)) return id; }
+    if (Ex->InZip) { RECT r = CmdButton(c, EL_EXTRACTALL); if (PtInRect(&r, x, y)) return EL_EXTRACTALL; }
+    for (int id = EL_BACK; id <= EL_VIEW; id++) {
+        if (Ex->InZip && (id == EL_NEWFOLDER || id == EL_NEWFILE)) continue;
+        RECT r = CmdButton(c, id);
+        if (PtInRect(&r, x, y)) return id;
+    }
     RECT nv = NavRect(c);
     if (PtInRect(&nv, x, y)) {
         for (ULONG i = 0; i < NavCount(); i++) { RECT r = NavItemRect(c, i); if (PtInRect(&r, x, y)) return EL_NAV + (int)i; }
@@ -1185,6 +1368,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     if (Ex->Renaming && id != EL_ITEM + Ex->Selected) CommitRename();
     if (id == EL_BACK) GoBack();
     else if (id == EL_UP) GoUp();
+    else if (id == EL_EXTRACTALL && Ex->InZip) ShExtractAllPrompt(w, Ex->ZipFile);
     else if (id == EL_NEWFOLDER) CreateItem(TRUE);
     else if (id == EL_NEWFILE) CreateItem(FALSE);
     else if (id == EL_RENAME) BeginRename();
@@ -1293,7 +1477,7 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
         PCWSTR p[FO_MAX_ITEMS];
         ULONG n = SelPaths(buf, p, FO_MAX_ITEMS);
         PAPXIMAGE icon = IconFor(&Ex->Entries[Ex->PressId - EL_ITEM], TRUE);
-        if (n) ShBeginFileDrag(w, p, n, icon);
+        if (n && !Ex->InZip) ShBeginFileDrag(w, p, n, icon);
         return;
     }
     if (Ex->PressId >= EL_UFOLDER && Ex->PressId < EL_UFOLDER + UF_COUNT && UserPaths[Ex->PressId - EL_UFOLDER][0]) {
@@ -1345,7 +1529,7 @@ static SH_DROP_KIND DropTarget(PSHWINDOW w, LONG x, LONG y, PWCHAR Dir, ULONG Ch
         } else if (id >= EL_TILE && id < EL_TILE + (int)DriveCount) {
             DRIVE *dr = &Drives[id - EL_TILE];
             if (!dr->Cd && !dr->Empty) { wcscpy(d, L"X:\\"); d[0] = dr->Letter; hot = id; }
-        } else if (id >= EL_ITEM && id < EL_ITEM + (int)Ex->Count && IsDir(&Ex->Entries[id - EL_ITEM]) && !Ex->Entries[id - EL_ITEM].Sel) {
+        } else if (id >= EL_ITEM && id < EL_ITEM + (int)Ex->Count && (IsDir(&Ex->Entries[id - EL_ITEM]) || IsZipEntry(&Ex->Entries[id - EL_ITEM])) && !Ex->Entries[id - EL_ITEM].Sel) {
             EntryPath((ULONG)(id - EL_ITEM), d, ARRAYSIZE(d)); hot = id;
         } else if ((id == EL_CONTENT || id >= EL_ITEM) && Ex->CurPath[0] && !OnCd()) wcscpy(d, Ex->CurPath);
         if (d[0]) kind = SH_DROP_FOLDER;
@@ -1507,7 +1691,8 @@ static VOID Tick(PSHWINDOW w)
 
 enum { CM_OPEN = 1, CM_RENAME, CM_DELETE, CM_NEWFOLDER, CM_NEWFILE, CM_REFRESH, CM_UP, CM_NOTEPAD, CM_CUT, CM_COPY,
        CM_PASTE, CM_PROPERTIES, CM_DRIVEPROPS, CM_FILEPROPS, CM_VIEW_ICONS, CM_VIEW_DETAILS, CM_SORT_NAME, CM_SORT_DATE, CM_SORT_TYPE,
-       CM_SORT_SIZE, CM_SELECTALL, CM_SHORTCUT, CM_OPENUF, CM_NEWWINDOW };
+       CM_SORT_SIZE, CM_SELECTALL, CM_SHORTCUT, CM_OPENUF, CM_NEWWINDOW, CM_EXTRACTALL, CM_EXTRACTHERE, CM_SENDZIP, CM_APEXZIP,
+       CM_ZIPEXTRACTSEL };
 
 /* a Computer window to open: the first one if it's closed, else another closed one (a new window,
    like Windows opening a folder from the desktop or the Start menu); all in use: the first */
@@ -1627,28 +1812,57 @@ static VOID ContextMenu(PSHWINDOW w, int id, LONG x, LONG y)
         else if (id >= EL_ITEM) Ex->Selected = id - EL_ITEM;
         if (id == EL_CONTENT) { SelectNone(); Ex->Selected = -1; LoadPreview(); }
         ULONG n = SelCount();
-        if (n) {
+        SH_MENU_ITEM m[20];
+        ULONG k = 0;
+        static SH_MENU_ITEM sendm[1];
+        sendm[0] = (SH_MENU_ITEM){ "Compressed (zipped) folder", CM_SENDZIP };
+        if (n && Ex->InZip) {
+            ENTRY *e = &Ex->Entries[Ex->Selected];
+            BOOLEAN one = n == 1;
+            m[k++] = (SH_MENU_ITEM){ "Open", CM_OPEN, !one, .Bold = TRUE };
+            m[k++] = (SH_MENU_ITEM){ IsDir(e) || !one ? "Extract..." : "Extract to...", CM_ZIPEXTRACTSEL };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Copy\tCtrl+C", CM_COPY };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Delete\tDel", CM_DELETE };
+        } else if (n) {
             ENTRY *e = &Ex->Entries[Ex->Selected];
             BOOLEAN one = n == 1, file = one && !IsDir(e) && !e->Shortcut;
             BOOLEAN exe = one && !IsDir(e) && !_wcsicmp(Ext(e->Name), L"exe");
-            BOOLEAN folder = one && IsDir(e);
-            SH_MENU_ITEM m[] = {
-                { "Open", CM_OPEN, !one, .Bold = TRUE }, folder ? (SH_MENU_ITEM){ "Open in new window", CM_NEWWINDOW }
-                                                                : (SH_MENU_ITEM){ "Open with Notepad", CM_NOTEPAD, !file }, { NULL, 0 },
-                { "Cut\tCtrl+X", CM_CUT }, { "Copy\tCtrl+C", CM_COPY }, { NULL, 0 },
-                { "Create shortcut on desktop", CM_SHORTCUT, !exe }, { NULL, 0 },
-                { "Delete\tDel", CM_DELETE }, { "Rename\tF2", CM_RENAME, !one }, { NULL, 0 },
-                { "Properties\tAlt+Enter", CM_FILEPROPS, !one } };
-            ShShowPopupMenu(w, m, ARRAYSIZE(m), x, y);
+            BOOLEAN folder = one && IsDir(e), zip = one && IsZipEntry(e);
+            m[k++] = (SH_MENU_ITEM){ "Open", CM_OPEN, !one, .Bold = TRUE };
+            if (folder) m[k++] = (SH_MENU_ITEM){ "Open in new window", CM_NEWWINDOW };
+            else if (zip) {
+                m[k++] = (SH_MENU_ITEM){ "Open with ApexZIP", CM_APEXZIP };
+                m[k++] = (SH_MENU_ITEM){ "Extract All...", CM_EXTRACTALL };
+            } else m[k++] = (SH_MENU_ITEM){ "Open with Notepad", CM_NOTEPAD, !file };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Send to", 0, .Sub = sendm, .SubCount = 1, .Disabled = OnCd() };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Cut\tCtrl+X", CM_CUT };
+            m[k++] = (SH_MENU_ITEM){ "Copy\tCtrl+C", CM_COPY };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Create shortcut on desktop", CM_SHORTCUT, !exe };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Delete\tDel", CM_DELETE };
+            m[k++] = (SH_MENU_ITEM){ "Rename\tF2", CM_RENAME, !one };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Properties\tAlt+Enter", CM_FILEPROPS, !one };
         } else {
-            SH_MENU_ITEM m[] = {
-                { "View", 0, .Sub = viewm, .SubCount = 2 }, { "Sort by", 0, .Sub = sortm, .SubCount = 4 },
-                { "Refresh\tF5", CM_REFRESH }, { NULL, 0 },
-                { "Paste\tCtrl+V", CM_PASTE, !ShFileClipboardHas() }, { NULL, 0 },
-                { "New", 0, .Sub = newm, .SubCount = 3 }, { "Select all\tCtrl+A", CM_SELECTALL, !Ex->Count }, { NULL, 0 },
-                { "Up one level", CM_UP }, { "Properties", CM_PROPERTIES } };
-            ShShowPopupMenu(w, m, ARRAYSIZE(m), x, y);
+            m[k++] = (SH_MENU_ITEM){ "View", 0, .Sub = viewm, .SubCount = 2 };
+            m[k++] = (SH_MENU_ITEM){ "Sort by", 0, .Sub = sortm, .SubCount = 4 };
+            m[k++] = (SH_MENU_ITEM){ "Refresh\tF5", CM_REFRESH };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Paste\tCtrl+V", CM_PASTE, !ShFileClipboardHas() };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            if (Ex->InZip) m[k++] = (SH_MENU_ITEM){ "Extract All...", CM_EXTRACTALL };
+            else m[k++] = (SH_MENU_ITEM){ "New", 0, .Sub = newm, .SubCount = 3 };
+            m[k++] = (SH_MENU_ITEM){ "Select all\tCtrl+A", CM_SELECTALL, !Ex->Count };
+            m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[k++] = (SH_MENU_ITEM){ "Up one level", CM_UP };
+            if (!Ex->InZip) m[k++] = (SH_MENU_ITEM){ "Properties", CM_PROPERTIES };
         }
+        ShShowPopupMenu(w, m, k, x, y);
     } else if (!Ex->CurPath[0] && id == EL_CONTENT) {
         static const SH_MENU_ITEM comp[] = { { "Refresh", CM_REFRESH, FALSE } };
         ShShowPopupMenu(w, comp, ARRAYSIZE(comp), x, y);
@@ -1667,7 +1881,7 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     case CM_DRIVEPROPS: ShShowDriveProperties(Ex->PropsDrive); return;
     case CM_PROPERTIES: if (Ex->CurPath[0]) ShShowDriveProperties(Ex->CurPath[0]); return;
     case CM_FILEPROPS:
-        if (Ex->CurPath[0] && Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) { WCHAR p[260]; EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p)); ShShowFileProperties(p); }
+        if (Ex->CurPath[0] && !Ex->InZip && Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) { WCHAR p[260]; EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p)); ShShowFileProperties(p); }
         return;
     case CM_OPENUF: OpenUserFolder(Ex->MenuUf); break;
     case CM_NEWWINDOW:
@@ -1688,6 +1902,23 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
         } else OpenSelected();
         break;
     case CM_RENAME: BeginRename(); break;
+    case CM_EXTRACTALL:
+        if (Ex->InZip) ShExtractAllPrompt(w, Ex->ZipFile);
+        else if (Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) { WCHAR p[260]; EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p)); ShExtractAllPrompt(w, p); }
+        return;
+    case CM_APEXZIP:
+        if (Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) { WCHAR p[260]; EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p)); ApexZipOpenFile(p); }
+        return;
+    case CM_SENDZIP: {
+        static WCHAR buf[FO_MAX_ITEMS][260];
+        PCWSTR p[FO_MAX_ITEMS];
+        ULONG n = SelPaths(buf, p, FO_MAX_ITEMS);
+        if (n) ShCompressItems(w, p, n);
+        return;
+    }
+    case CM_ZIPEXTRACTSEL:
+        if (Ex->InZip) ZipExtractSelected(w);
+        return;
     case CM_NOTEPAD:
         if (Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) {
             WCHAR p[260];

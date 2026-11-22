@@ -544,6 +544,7 @@ static struct {
     WCHAR Pending[260];         /* the path waiting for "replace?" */
     WCHAR DefExt[8];            /* added when a saved name has no extension */
     CHAR Hint[96];
+    BOOLEAN FolderMode;         /* choosing a folder (Milestone 33): only folders are listed */
 } Fd;
 
 static RECT FdListRect(RECT c) { return (RECT){ c.left + 10, c.top + 44, c.right - 10, c.bottom - 92 }; }
@@ -621,7 +622,7 @@ static VOID FdLoad(VOID)
             e->Size = d->EndOfFile.QuadPart;
             e->Mtime = d->LastWriteTime;
             if ((e->Name[0] == '.' && (!e->Name[1] || (e->Name[1] == '.' && !e->Name[2]))) ||
-                (d->FileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)))
+                (d->FileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) || (Fd.FolderMode && !e->Dir))
                 Fd.Count--;                     /* skip . .. and hidden/system entries */
             if (!d->NextEntryOffset) break;
             d = (PFILE_DIRECTORY_INFORMATION)((PUCHAR)d + d->NextEntryOffset);
@@ -678,7 +679,7 @@ static VOID FdReplaceAnswer(PVOID Ctx, int Button)
 static VOID FdError(PCSTR Text, SH_MB_ICON Icon)
 {
     static PCSTR const ok[] = { "OK" };
-    ShMessageBox(&FileDlgWindow, Fd.Save ? "Save As" : "Open", Text, Icon, ok, 1, 0, 0, NULL, NULL);
+    ShMessageBox(&FileDlgWindow, Fd.FolderMode ? Fd.Title : Fd.Save ? "Save As" : "Open", Text, Icon, ok, 1, 0, 0, NULL, NULL);
 }
 
 static BOOLEAN IsDirectory(PCWSTR Path)
@@ -718,6 +719,23 @@ static VOID FdAccept(VOID)
     while (Fd.Name.Len && Fd.Name.Text[Fd.Name.Len - 1] == ' ') Fd.Name.Text[--Fd.Name.Len] = 0;
     PCSTR name = Fd.Name.Text;
     while (*name == ' ') name++;
+    if (Fd.FolderMode) {
+        WCHAR path[260];
+        if (*name) {
+            WCHAR w[260];
+            Utf8ToUtf16(w, ARRAYSIZE(w), name);
+            if (w[0] && w[1] == ':') { wcscpy(path, w); if (!path[2]) wcscat(path, L"\\"); }
+            else if (Fd.Folder[0]) JoinW(path, ARRAYSIZE(path), Fd.Folder, w);
+            else path[0] = 0;
+        } else if (Fd.Selected >= 0 && Fd.Entries[Fd.Selected].Dir) {
+            FD_ENTRY *e = &Fd.Entries[Fd.Selected];
+            if (e->Drive) wcscpy(path, e->Name);
+            else JoinW(path, ARRAYSIZE(path), Fd.Folder, e->Name);
+        } else wcscpy(path, Fd.Folder);
+        if (!path[0] || !IsDirectory(path)) { FdError(path[0] ? "That folder doesn't exist. Check the name and try again." : "Choose a folder first.", MB_ICON_WARNING); return; }
+        FdFinish(path);
+        return;
+    }
     if (!*name) {
         if (Fd.Selected >= 0 && Fd.Entries[Fd.Selected].Dir) {
             FD_ENTRY *e = &Fd.Entries[Fd.Selected];
@@ -855,10 +873,10 @@ static VOID FdPaint(PSHWINDOW w, PSURFACE s, RECT c)
 
     /* name + buttons */
     RECT ed = FdEditRect(c);
-    FontDraw(s, Apxw.FontUi, c.left + 12, ed.top + 18, "File name:", RGB(20, 20, 20));
+    FontDraw(s, Apxw.FontUi, c.left + 12, ed.top + 18, Fd.FolderMode ? "Folder:" : "File name:", RGB(20, 20, 20));
     ShEditPaint(s, ed, &Fd.Name, ShIsActive(w), CaretOn);
-    FontDraw(s, Apxw.FontSmall, ed.left, ed.bottom + 14, Fd.Hint[0] ? Fd.Hint : "All files", RGB(120, 130, 142));
-    ShDrawButton(s, FdButtonRect(c, FD_EL_OK), Fd.Save ? "Save" : "Open", TRUE, w->Pressed == FD_EL_OK);
+    FontDraw(s, Apxw.FontSmall, ed.left, ed.bottom + 14, Fd.Hint[0] ? Fd.Hint : Fd.FolderMode ? "Open the folder you want, then click Select Folder" : "All files", RGB(120, 130, 142));
+    ShDrawButton(s, FdButtonRect(c, FD_EL_OK), Fd.FolderMode ? "Select" : Fd.Save ? "Save" : "Open", TRUE, w->Pressed == FD_EL_OK);
     ShDrawButton(s, FdButtonRect(c, FD_EL_CANCEL), "Cancel", w->Hot == FD_EL_CANCEL, w->Pressed == FD_EL_CANCEL);
 }
 
@@ -959,6 +977,7 @@ VOID ShFileDialogEx(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, P
                     SH_FILEDLG_CALLBACK Callback, PVOID Context)
 {
     if (FileDlgWindow.Open) FdFinish(NULL);
+    Fd.FolderMode = FALSE;
     wcsncpy(Fd.DefExt, DefaultExt ? DefaultExt : L"", ARRAYSIZE(Fd.DefExt) - 1);
     strncpy(Fd.Hint, Hint ? Hint : "", sizeof(Fd.Hint) - 1);
     Fd.Save = Save;
@@ -976,6 +995,16 @@ VOID ShFileDialogEx(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, P
     FileDlgWindow.Title = Fd.Title;
     CenterOn(&FileDlgWindow, Owner, 620, 450);
     OpenModal(&FileDlgWindow, Owner);
+}
+
+/* a folder (Milestone 33): the callback gets the folder, or NULL when cancelled */
+VOID ShFolderDialog(PSHWINDOW Owner, PCSTR Title, PCWSTR Folder, PCSTR Hint, SH_FILEDLG_CALLBACK Callback, PVOID Context)
+{
+    ShFileDialogEx(Owner, FALSE, Title, Folder, NULL, NULL, Hint, Callback, Context);
+    Fd.FolderMode = TRUE;
+    ShEditSet(&Fd.Name, "", FALSE);
+    FdLoad();
+    ShInvalidateWindow(&FileDlgWindow);
 }
 
 /* ================================================================ setup */

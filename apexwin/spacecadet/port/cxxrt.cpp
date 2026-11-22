@@ -43,8 +43,12 @@ extern "C" void ScpRunConstructors(void)
 	done = true;
 	/* ld's PE script: -1, the entries, 0. The list itself may start unaligned (ld puts it right after
 	   the text), but the .ctors entries are aligned. */
-	auto at = reinterpret_cast<uintptr_t>(__CTOR_LIST__) + 4;
-	at = (at + 3) & ~static_cast<uintptr_t>(3);
+	/* the -1 and the entries are pointers: 4 bytes on x86, 8 on x86-64. (Milestone 33: this used to step
+	   4 bytes on both, so on 64-bit ApexOS the first "constructor" was half the -1 - a stop error the
+	   first time Pinball opened.) */
+	constexpr uintptr_t P = sizeof(void*);
+	auto at = reinterpret_cast<uintptr_t>(__CTOR_LIST__) + P;
+	at = (at + P - 1) & ~(P - 1);
 	for (auto p = reinterpret_cast<void (**)(void)>(at); *p; p++)
 		(*p)();
 }

@@ -1914,6 +1914,9 @@ static VOID StyleNode(CASCADE *C, WNODE *n, WSTYLE *Parent)
         if (t && (!_stricmp(t, "checkbox") || !_stricmp(t, "radio")) && WebAttr(n, "checked")) n->Checked = TRUE;
     }
     if (St->Float && (St->Display == D_INLINE)) St->Display = D_BLOCK;
+    /* a <table> made a block or inline-block (Material for MkDocs, GitHub's markdown) still lays out as a
+       table: browsers put an anonymous table inside it (Milestone 33) */
+    if (n->Tag == TAG_TABLE && (St->Display == D_BLOCK || St->Display == D_INLINE_BLOCK)) St->Display = D_TABLE;
     if (n->Tag == TAG_BODY && !D->BodyBackground && GetA(St->Background)) D->BodyBackground = St->Background;
     if (n->Tag == TAG_HTML && GetA(St->Background)) D->BodyBackground = St->Background;
     for (WNODE *c = n->First; c; c = c->Next) if (c->Type == N_ELEMENT) StyleNode(C, c, St);
