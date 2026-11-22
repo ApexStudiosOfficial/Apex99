@@ -287,6 +287,56 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 27 — Red (what you see)
+
+**Shutdown screens for each era** (Personalize → *Shutdown screen*, with a Preview button, or
+`SCREENS SHUTDOWN` in the Command Prompt). *Match the theme* is the default; or pick one:
+
+| Choice | What shutting down and restarting look like |
+|---|---|
+| **Fluent** (Windows 11 style) | the blurred wallpaper, darkened, a turning arc over "Shutting down" |
+| **Metro Classic** (Windows 8 style) | your Start colour with the chasing dots |
+| **Metro 2015** (Windows 10 style) | blue with the chasing dots |
+| **Aero** (Windows Vista/7 style) | the Welcome picture, the ring of dots beside "Shutting down..." |
+| **Kid's Toy** (Windows XP style) | the two-tone blue screen, "ApexOS is shutting down..." |
+| **Classic** (Windows 9x style) | the logo on a sky, "ApexOS is shutting down. Please wait..." |
+
+The rest, item by item:
+
+20. **Shutdown and restart screens**, above. Logging off uses the login screen's own style.
+21. **Taskbar thumbnails and Peek.** Rest the pointer on a taskbar button to see its windows
+    (thumbnails in Aero, Metro and Fluent; a list of titles in Kid's Toy and Classic, as XP
+    and 9x had). Rest on a thumbnail and the other windows turn to glass outlines; the same
+    happens when you rest on Show desktop. Click to switch, or use the x to close.
+22. **Alt+Tab in each family's style:** 9x's grey box of icons, XP's blue panel, Windows 7's
+    glass with thumbnails, Windows 10's full-screen thumbnails, Windows 11's rounded panel.
+    Tab and Shift+Tab move, Esc cancels, a click picks.
+23. **Notifications, quick settings and the calendar.** Fluent: Win+A (or the speaker) opens
+    Quick Settings, and Win+N (or the clock) opens the notifications over a calendar. Metro: the
+    Action Center down the right. Aero, Kid's Toy and Classic: the clock opens a calendar.
+    The tiles do real things: Wi-Fi, Airplane mode, **Night light** (a warmer screen),
+    **Focus** (notifications collect quietly), Dark mode and All settings.
+24. **Snap layouts** (Fluent): rest on a window's maximize button and pick a zone: halves,
+    two-thirds and a third, three columns, a half and two quarters, quarters.
+25. **Mica and acrylic** (Fluent): the active window's frame takes a hint of the wallpaper's
+    colour; the taskbar, Start menu and panels are acrylic with a fine grain.
+26. **A pointer and a sound scheme for each family:** a rounded Windows 11-like pointer for
+    Fluent, a flat one for Metro, XP's shadowed one for Kid's Toy and a 1-bit one for Classic;
+    new *Fluent*, *Metro* and *Kid's Toy* sound schemes (Aero keeps ApexOS Default, Classic gets
+    Retro). Picking a theme switches the scheme unless you chose your sounds yourself.
+27. **Dark mode for apps** (Personalize, or the Dark mode tile): every ApexOS window is drawn
+    dark - Explorer, Control Panel, Notepad, the settings windows - while pictures, games,
+    the browser and Windows programs keep their own colours.
+28. **Desktop gadgets** (Aero themes; right-click the desktop → Gadgets): Clock, CPU Meter,
+    Calendar and Slide Show. Drag them where you like; the x beside one closes it.
+29. **Display scaling** (Display settings → *Scale*, or `SCALE`): 125%, 150% or 200%, on screens
+    big enough to keep at least 800 × 600 of room. Things are drawn at the smaller size and
+    enlarged smoothly, like Windows does for older programs.
+
+**Fixed along the way:** the kernel had grown past the space the boot loader gives it on
+x86-64 (the 64-bit disc wouldn't start); 270 KB of socket tables moved out of the kernel image,
+and the build now stops with a clear message if it grows too far again.
+
 ### Milestone 27 — Pink (under the hood)
 
 10. **Intel Wi-Fi, stage 2.** The driver now powers the chip up, resets it, powers it up again,

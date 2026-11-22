@@ -284,6 +284,8 @@ $(B)/APEXKRNL.EXE: $(KERNEL_LINK)
 	nm -n $(B)/apexkrnl.dbg > $(B)/apexkrnl.sym
 	$(OBJCOPY) --strip-all $(B)/apexkrnl.dbg $@
 	@echo "APEXKRNL.EXE: $$(stat -c %s $@) bytes"
+	@# the loaded image (with its zeroed data) must end below the boot files at 8 MB (boot/inc/arc.h)
+	@$(PY) -c "import struct,sys; d=open('$@','rb').read(); pe=struct.unpack_from('<I',d,0x3c)[0]; n=struct.unpack_from('<I',d,pe+80)[0]; room=0x700000-n; print('APEXKRNL.EXE: %u KB loaded, %d KB to spare below the boot files' % (n//1024, room//1024)); sys.exit(0 if room > 0 else 'APEXKRNL.EXE is too big to load: it would reach the boot files at 8 MB')"
 
 # ------------------------------------------------------------------ CD image
 WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)

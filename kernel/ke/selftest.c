@@ -205,13 +205,15 @@ static VOID TestFiles(VOID)
     if (!NT_SUCCESS(ZwOpenFile(&h, L"C:\\", FILE_DIRECTORY_FILE))) { Skip("fs.roundtrip", "no drive C:"); return; }
     ZwClose(h);
     if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\ApexOS\\Temp", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
-    static UCHAR data[70000];
-    for (ULONG i = 0; i < sizeof(data); i++) data[i] = (UCHAR)(i * 7 + (i >> 8));
-    NTSTATUS st = IoWriteWholeFile(L"C:\\ApexOS\\Temp\\SELFTEST.BIN", data, sizeof(data));
+    UCHAR *data = ExAllocatePoolWithTag(NonPagedPool, 70000, 'tslS');
+    if (!data) { Skip("fs.roundtrip", "no memory"); return; }
+    for (ULONG i = 0; i < 70000; i++) data[i] = (UCHAR)(i * 7 + (i >> 8));
+    NTSTATUS st = IoWriteWholeFile(L"C:\\ApexOS\\Temp\\SELFTEST.BIN", data, 70000);
     PVOID back = NULL;
     ULONG n = 0;
     if (NT_SUCCESS(st)) st = IoReadWholeFile(L"C:\\ApexOS\\Temp\\SELFTEST.BIN", &back, &n);
-    BOOLEAN same = NT_SUCCESS(st) && n == sizeof(data) && !memcmp(back, data, n);
+    BOOLEAN same = NT_SUCCESS(st) && n == 70000 && !memcmp(back, data, n);
+    ExFreePool(data);
     if (back) ExFreePool(back);
     NTSTATUS del = ZwDeleteFile(L"C:\\ApexOS\\Temp\\SELFTEST.BIN");
     CHAR why[48];

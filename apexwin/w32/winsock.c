@@ -83,7 +83,8 @@ typedef struct {
     HANDLE EventObj;                    /* WSAEventSelect */
     LONG Pending;                       /* WSAEnumNetworkEvents: what happened */
 } WSOCK;
-static WSOCK Socks[SOCK_MAX];
+static WSOCK *Socks;                    /* SOCK_MAX of them, from the pool on first use (they were 270 KB of the kernel image) */
+static BOOLEAN SocksZeroed;
 static FAST_MUTEX SockLock;
 static BOOLEAN SockReady, PollerStarted;
 
@@ -93,7 +94,7 @@ VOID WINAPI ws2_32_WSASetLastError(int e) { SetErr(e); }
 
 static WSOCK *S(SOCKET s)
 {
-    if (s < SOCK_BASE || s >= SOCK_BASE + SOCK_MAX) { SetErr(WSAENOTSOCK); return NULL; }
+    if (!Socks || s < SOCK_BASE || s >= SOCK_BASE + SOCK_MAX) { SetErr(WSAENOTSOCK); return NULL; }
     WSOCK *k = &Socks[s - SOCK_BASE];
     if (k->State == SK_FREE) { SetErr(WSAENOTSOCK); return NULL; }
     return k;
@@ -126,7 +127,7 @@ static VOID Poller(PVOID Ctx)
     UNREFERENCED_PARAMETER(Ctx);
     for (;;) {
         KeSleepMs(20);
-        for (int i = 0; i < SOCK_MAX; i++) {
+        for (int i = 0; i < SOCK_MAX && Socks; i++) {
             WSOCK *k = &Socks[i];
             if (k->State != SK_CONNECTED || !(k->AsyncWnd || k->EventObj)) continue;
             if (Readable(k)) {
@@ -163,6 +164,9 @@ int WINAPI ws2_32_WSACleanup(VOID) { return 0; }
 SOCKET WINAPI ws2_32_socket(int af, int type, int proto)
 {
     if (!SockReady) { ExInitializeFastMutex(&SockLock); SockReady = TRUE; }
+    if (!Socks) Socks = ExAllocatePoolWithTag(NonPagedPool, sizeof(WSOCK) * SOCK_MAX, 'kcoS');
+    if (!Socks) { SetErr(WSAEMFILE); return INVALID_SOCKET; }
+    if (Socks && !SocksZeroed) { memset(Socks, 0, sizeof(WSOCK) * SOCK_MAX); SocksZeroed = TRUE; }
     if (af != AF_INET) { SetErr(WSAEAFNOSUPPORT); return INVALID_SOCKET; }
     if (type != SOCK_STREAM) { SetErr(WSAESOCKTNOSUPPORT); return INVALID_SOCKET; }
     if (proto && proto != IPPROTO_TCP) { SetErr(WSAEPROTONOSUPPORT); return INVALID_SOCKET; }
