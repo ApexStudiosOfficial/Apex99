@@ -7,7 +7,7 @@
 #include "shell.h"
 
 enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_LINK = 40, EL_TAB = 50,
-       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, CMD_BOOT = 100, CMD_LOGIN = 110 };
+       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120 };
 
 /* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
 static ULONG BootStyle, LoginStyle;
@@ -72,6 +72,10 @@ static LONG ScreensTop(RECT c) { return GlassTop(c) + 92; }
 static RECT BootCombo(RECT c) { return MakeRect(c.left + 112, ScreensTop(c) + 18, 196, 26); }
 static RECT LoginCombo(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 18, MIN(196, c.right - c.left - 436), 26); }
 static RECT LoginLink(RECT c) { return MakeRect(c.left + 24, ScreensTop(c) + 50, c.right - c.left - 48, 16); }
+static RECT ExitCombo(RECT c) { return MakeRect(c.left + 160, ScreensTop(c) + 72, 248, 26); }
+static RECT ExitPreview(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 72, 90, 26); }
+static PCSTR const ExitShort[EXIT_STYLES + 1] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
+                                                  "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 9x)", "Match the theme" };
 static RECT LinkRect(RECT c, int i) { return MakeRect(c.left + 16 + i * 150, c.bottom - 58, 142, 50); }
 static RECT StatusRectP(RECT c) { return MakeRect(c.left + 24, c.bottom - 74, c.right - c.left - 200, 14); }
 
@@ -206,6 +210,14 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDrawFit(s, Apxw.FontSmall, l.left, l.top + 12, "The Login Box is on, so the login screen isn't used. Click here to turn on Login Screen.",
                     w->Hot == EL_LOGINLINK ? RGB(0, 102, 204) : RGB(170, 90, 20), l.right - l.left);
     } else if (ScreenNote[0]) FontDrawFit(s, Apxw.FontSmall, x, sy + 62, ScreenNote, RGB(90, 104, 122), c.right - x - 24);
+    FontDraw(s, Apxw.FontUi, x, sy + 90, "Shutdown screen:", RGB(40, 52, 68));
+    {
+        CHAR t[64];
+        if (ShExitStyle >= EXIT_STYLES) _snprintf(t, sizeof(t), "Match the theme (%s)", ExitShort[ShEffectiveExitStyle()]);
+        else strcpy(t, ExitShort[ShExitStyle]);
+        ShDrawCombo(s, ExitCombo(c), t, w->Hot == EL_EXIT, TRUE);
+        ShDrawButton(s, ExitPreview(c), "Preview", w->Hot == EL_EXITPREVIEW, w->Pressed == EL_EXITPREVIEW);
+    }
 
 footer:
     /* footer */
@@ -254,6 +266,10 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     if (PtInRect(&r, x, y) && !LoginBox) return EL_LOGIN;
     r = LoginLink(c);
     if (PtInRect(&r, x, y) && LoginBox) return EL_LOGINLINK;
+    r = ExitCombo(c);
+    if (PtInRect(&r, x, y)) return EL_EXIT;
+    r = ExitPreview(c);
+    if (PtInRect(&r, x, y)) return EL_EXITPREVIEW;
 links:
     for (int i = 0; i < 4; i++) { r = LinkRect(c, i); if (PtInRect(&r, x, y)) return EL_LINK + i; }
     return 0;
@@ -298,6 +314,15 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         RECT r = id == EL_BOOT ? BootCombo(ShClientRect(w)) : LoginCombo(ShClientRect(w));
         ShShowPopupMenu(w, m, SCREEN_STYLES, r.left, r.bottom + 1);
         return;
+    } else if (id == EL_EXIT) {
+        static SH_MENU_ITEM m[EXIT_STYLES + 1];
+        static const int order[EXIT_STYLES + 1] = { EXIT_MATCH, EXIT_FLUENT, EXIT_METRO10, EXIT_METRO8, EXIT_AERO, EXIT_XP, EXIT_CLASSIC };
+        for (int i = 0; i <= EXIT_STYLES; i++)
+            m[i] = (SH_MENU_ITEM){ ShExitStyleNames[order[i]], CMD_EXIT + order[i], FALSE, ShExitStyle == (ULONG)order[i], .Radio = TRUE };
+        RECT r = ExitCombo(ShClientRect(w));
+        ShShowPopupMenu(w, m, EXIT_STYLES + 1, r.left, r.bottom + 1);
+    } else if (id == EL_EXITPREVIEW) {
+        ShPreviewExitScreen(ShEffectiveExitStyle(), FALSE);
     } else if (id == EL_LOGINLINK) {
         ShOpenWindow(&LogonStyleWindow);
         return;
@@ -335,7 +360,7 @@ static VOID OpenedP(PSHWINDOW w)
     Family = ShStyle;                           /* start on the current theme's family */
     ReadScreens();
     /* Server has no boot and login screen section: the window is that much shorter */
-    LONG h = ShEffectiveEdition() == ED_SERVER ? 632 : 712;
+    LONG h = ShEffectiveEdition() == ED_SERVER ? 632 : 748;
     w->MinH = h;
     w->Rect.bottom = w->Rect.top + h;
     ScreenNote[0] = 0;
@@ -343,6 +368,13 @@ static VOID OpenedP(PSHWINDOW w)
 
 static VOID ScreenCommand(PSHWINDOW w, int Cmd)
 {
+    if (Cmd >= CMD_EXIT && Cmd <= CMD_EXIT + EXIT_MATCH) {          /* the shutdown screen: each account's own choice */
+        ShExitStyle = (ULONG)(Cmd - CMD_EXIT);
+        ShSaveSettings();
+        _snprintf(ScreenNote, sizeof(ScreenNote), "Shutting down and restarting will show the %s screen.", ExitShort[ShEffectiveExitStyle()]);
+        ShInvalidateWindow(w);
+        return;
+    }
     BOOLEAN boot = Cmd >= CMD_BOOT && Cmd < CMD_BOOT + SCREEN_STYLES;
     ULONG style = (ULONG)(Cmd - (boot ? CMD_BOOT : CMD_LOGIN));
     if (style >= SCREEN_STYLES) return;
@@ -365,9 +397,9 @@ VOID PersonalizeInitialize(VOID)
     SHWINDOW *w = &PersonalizeWindow;
     w->Title = "Personalize";
     w->Icon = Apxw.OrbHot;
-    w->Rect = MakeRect(190, 16, 640, 712);
+    w->Rect = MakeRect(190, 8, 640, 748);
     w->MinW = 640;
-    w->MinH = 712;
+    w->MinH = 748;
     w->MenuCommand = ScreenCommand;
     w->Paint = Paint;
     w->Opened = OpenedP;

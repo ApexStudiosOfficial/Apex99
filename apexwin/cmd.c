@@ -980,6 +980,23 @@ static VOID CmdTheme(ARGS *A)
 /* SCREENS: shows or sets the boot and login screens ("screens boot 4", "screens login 2"), like Personalize */
 static VOID CmdScreens(ARGS *A)
 {
+    /* SCREENS SHUTDOWN [number] and SCREENS PREVIEW (Milestone 27): the shutdown screen is each account's */
+    if (A->Count >= 2 && !_stricmp(A->V[1], "preview")) { ShPreviewExitScreen(ShEffectiveExitStyle(), FALSE); return; }
+    if (A->Count >= 2 && !_stricmp(A->V[1], "shutdown")) {
+        if (A->Count < 3) {
+            Out("\nShutdown screen: %s\n\n", ShExitStyleNames[ShExitStyle]);
+            for (ULONG i = 0; i <= EXIT_STYLES; i++) Out("  %u  %s\n", i + 1, ShExitStyleNames[i]);
+            Out("\nSCREENS SHUTDOWN number changes it; SCREENS PREVIEW shows it.\n");
+            return;
+        }
+        ULONG n = 0;
+        for (PCSTR q = A->V[2]; *q >= '0' && *q <= '9'; q++) n = n * 10 + (ULONG)(*q - '0');
+        if (n < 1 || n > EXIT_STYLES + 1) { Out("Type a number from 1 to %u.\n", EXIT_STYLES + 1); return; }
+        ShExitStyle = n - 1;
+        ShSaveSettings();
+        Out("The shutdown screen is now %s.\n", ShExitStyleNames[ShExitStyle]);
+        return;
+    }
     if (ShEffectiveEdition() == ED_SERVER) {
         Out("ApexOS Server always starts with its own boot screen and asks you to log on with the Login Box.\n");
         return;
@@ -988,7 +1005,7 @@ static VOID CmdScreens(ARGS *A)
         Out("\nBoot screen:   %s\nLogin screen:  %s%s\n\n", ShScreenStyleNames[ShBootScreenStyle()], ShScreenStyleNames[ShLoginScreenStyle()],
             ShLogonBoxStyle() ? "  (not used: the Login Box is on)" : "");
         for (ULONG i = 0; i < SCREEN_STYLES; i++) Out("  %u  %s\n", i + 1, ShScreenStyleNames[i]);
-        Out("\nSCREENS BOOT number or SCREENS LOGIN number changes one.\n");
+        Out("\nSCREENS BOOT number or SCREENS LOGIN number changes one.\nSCREENS SHUTDOWN shows the shutdown screens.\n");
         return;
     }
     BOOLEAN boot = !_stricmp(A->V[1], "boot"), login = !_stricmp(A->V[1], "login");

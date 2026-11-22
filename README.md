@@ -287,6 +287,49 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 27 — Pink (under the hood)
+
+10. **Intel Wi-Fi, stage 2.** The driver now powers the chip up, resets it, powers it up again,
+    holds it awake to read its internal registers, and checks and copies every section of the
+    firmware into memory the chip can read. Actually starting the firmware sets up DMA, which
+    isn't guessed at without a real card to try it on. Each step is timed and logged to
+    `C:\ApexOS\Logs\IWL.LOG`: on the real machine, put the card's `iwlwifi-*.ucode` from
+    linux-firmware in `C:\ApexOS\Firmware`, start ApexOS, and that file says how far it got.
+11. **UEFI boot.** Every disc carries `\EFI\BOOT\BOOTX64.EFI` and `BOOTIA32.EFI` (an El Torito
+    UEFI image too, and an EFI System Partition entry for USB sticks), and Setup puts them on
+    drive C:, so ApexOS starts on UEFI PCs and in VirtualBox with *Enable EFI* ticked, from the
+    disc or the hard disk. The ACPI and SMBIOS tables come from the firmware.
+12. **NVMe drives.** M.2/PCIe SSDs (and VirtualBox's NVMe controller): install to them and
+    start from them.
+13. **ACPI power.** The power button (VirtualBox's *ACPI Shutdown*) shuts ApexOS down properly;
+    the sleep button and *Sleep* in the Start menu turn the screen off until a key, the mouse
+    or the power button; restart uses the ACPI reset register when there is one.
+14. **A fairer scheduler.** Once a second, a thread that has been ready for 3 seconds without
+    running (a background job behind busy programs) gets one double turn at priority 15, then
+    drops back, so nothing waits for ever.
+15. **More than one processor.** The other cores (from the ACPI tables) are started and kept as
+    helpers for number-crunching: the blur behind glass and Mica is split between them. The
+    kernel itself still runs its threads on one core: making every lock safe on several at once
+    is a rewrite for another day. System Information, Task Manager and `systeminfo` show how many
+    are working; Safe Mode uses one.
+16. **Stop screens in the theme's style, and a crash report.** Fluent's black and Metro's blue
+    sad face, Aero and Luna's console text on navy, Classic's grey title on blue, all in
+    ApexOS's own words, with a percentage while the crash record is saved to the disk. After the
+    restart the report goes to `C:\ApexOS\Logs\CRASH-<date>.LOG` (with the end of the kernel
+    log), Event Viewer gets an Error, and a message offers to open it. Right Ctrl + Scroll Lock
+    twice stops ApexOS on purpose, to try it.
+17. **Disk check after an improper shutdown.** If C: wasn't shut down properly (or `CHKDSK /F`
+    scheduled it), it's checked and repaired under the boot screen, *Scanning and repairing
+    drive (C:)*, with the results in `C:\ApexOS\Logs\CHKDSK.LOG`. `CHKDSK` checks any FAT drive.
+18. **System Restore** (Control Panel → System and Security, or `rstrui`). Restore points keep
+    the settings, accounts, themes and installed programs, made before installing a program or
+    a theme, weekly at sign-in, and by hand. Restoring removes programs installed since, makes
+    an *Undo* point and restarts; the files go back before anything reads them.
+19. **An automated test run.** `SELFTEST` in the Command Prompt runs ApexOS's own tests: text
+    formatting, the pool, waits, threads, the scheduler's fairness, the helper processors and a
+    file round trip on C:. `make test` boots both Full discs in QEMU (BIOS with one and two
+    processors, UEFI when `OVMF64` points at OVMF) and runs it in each.
+
 ### Milestone 27 — Blue (bug fixes)
 
 Milestone 27 comes in three colours, like Copland's plan: **Blue** is fixes, **Pink** is under the

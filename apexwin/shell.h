@@ -600,6 +600,14 @@ ULONG    ShLoginScreenStyle(VOID);
 NTSTATUS ShSetBootScreenStyle(ULONG Style);       /* STATUS_NOT_FOUND: saved, but not started from an installed ApexOS */
 NTSTATUS ShSetLoginScreenStyle(ULONG Style);
 extern SHWINDOW LogonStyleWindow;
+/* the shutdown and restart screens (Milestone 27): one per Windows era, or the theme's own */
+enum { EXIT_FLUENT, EXIT_METRO8, EXIT_METRO10, EXIT_AERO, EXIT_XP, EXIT_CLASSIC, EXIT_STYLES, EXIT_MATCH = EXIT_STYLES };
+extern PCSTR const ShExitStyleNames[EXIT_STYLES + 1];
+extern ULONG ShExitStyle;                       /* EXIT_MATCH (the default) or one of the styles; settings.ini */
+ULONG   ShEffectiveExitStyle(VOID);
+VOID    LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart);
+RECT    LogonExitSpinnerRect(LONG W, LONG H, ULONG Style);
+VOID    ShPreviewExitScreen(ULONG Style, BOOLEAN Restart);
 VOID     LogonStyleInitialize(VOID);
 VOID     LogonMouse(LONG x, LONG y, BOOLEAN Down);
 VOID     LogonKey(PKEY_EVENT k);

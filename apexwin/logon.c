@@ -906,3 +906,91 @@ VOID LogonKey(PKEY_EVENT k)
     }
     if (ShAccountHasPassword(Chosen) && ShEditKey(&Pw, k)) { Error[0] = 0; Redraw(); }
 }
+
+/* ------------------------------------------------------------ the shutdown screens (Milestone 27)
+   Each era's look, in ApexOS's words: Windows 11's blurred picture and turning arc, Windows 10's
+   blue and Windows 8's colour with the chasing dots, Windows 7's Welcome picture and its ring,
+   XP's two-tone blue, and the 9x screen with the logo on a sky. */
+PCSTR const ShExitStyleNames[EXIT_STYLES + 1] = {
+    "Fluent - Windows 11 style", "Metro Classic - Windows 8 style", "Metro 2015 - Windows 10 style",
+    "Aero - Windows Vista/7 style", "Kid's Toy - Windows XP style", "Classic - Windows 9x style", "Match the theme",
+};
+ULONG ShExitStyle = EXIT_MATCH;
+
+ULONG ShEffectiveExitStyle(VOID)
+{
+    if (ShEffectiveEdition() == ED_SERVER) return EXIT_CLASSIC;
+    if (ShExitStyle < EXIT_STYLES) return ShExitStyle;
+    switch (ShStyle) {
+    case STYLE_FLUENT:  return EXIT_FLUENT;
+    case STYLE_METRO:   return EXIT_METRO10;
+    case STYLE_LUNA:    return EXIT_XP;
+    case STYLE_CLASSIC: return EXIT_CLASSIC;
+    default:            return EXIT_AERO;
+    }
+}
+
+RECT LogonExitSpinnerRect(LONG W, LONG H, ULONG Style)
+{
+    switch (Style) {
+    case EXIT_FLUENT: case EXIT_METRO8: case EXIT_METRO10: return MakeRect(W / 2 - 30, H / 2 - 70, 60, 60);
+    case EXIT_AERO: return MakeRect(0, H / 2 - 30, W, 50);
+    default: return MakeRect(0, 0, 0, 0);
+    }
+}
+
+static VOID SevenRing(PSURFACE s, LONG cx, LONG cy)
+{
+    ULONG lead = (ULONG)(ShTicks() / 90) % 8;
+    for (ULONG i = 0; i < 8; i++) {
+        ULONG age = (lead + 8 - i) % 8;
+        ULONG a = age == 0 ? 255 : age < 4 ? 210 - age * 45 : 50;
+        LONG px = cx + 10 * GdiCos((LONG)i * 128) / 4096, py = cy + 10 * GdiSin((LONG)i * 128) / 4096;
+        GdiRoundRect(s, MakeRect(px - 2, py - 2, 5, 5), 2, ARGB(a, 255, 255, 255), ARGB(a, 200, 230, 255));
+    }
+}
+
+VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
+{
+    SW = W; SH = H;
+    GdiSetClip(s, NULL);
+    PCSTR modern = Restart ? "Restarting" : "Shutting down";
+    switch (Style) {
+    case EXIT_FLUENT:
+        if (Apxw.WallBlur && Apxw.WallBlur->Width == W && Apxw.WallBlur->Height == H) GdiCopySurface(s, Apxw.WallBlur, MakeRect(0, 0, W, H));
+        else GdiFillRect(s, MakeRect(0, 0, W, H), RGB(20, 30, 50));
+        GdiFillRect(s, MakeRect(0, 0, W, H), ARGB(150, 0, 0, 0));
+        Arc(s, W / 2, H / 2 - 40, 16, RGB(255, 255, 255));
+        CenterText(s, Apxw.FontDisplay, H / 2 + 24, modern, RGB(255, 255, 255));
+        break;
+    case EXIT_METRO8:
+    case EXIT_METRO10:
+        GdiFillRect(s, MakeRect(0, 0, W, H), Style == EXIT_METRO8 ? Metro8Color() : RGB(0, 99, 177));
+        Dots(s, W / 2, H / 2 - 40, 18, RGB(255, 255, 255));
+        CenterText(s, Apxw.FontDisplay, H / 2 + 24, modern, RGB(255, 255, 255));
+        break;
+    case EXIT_AERO: {
+        Background(s);
+        PCSTR t = Restart ? "Restarting..." : "Shutting down...";
+        LONG tw = FontMeasure(Apxw.FontDisplay, t), x = W / 2 - (tw + 40) / 2;
+        FontDrawGlow(s, Apxw.FontDisplay, x + 40, H / 2 + 8, t, RGB(255, 255, 255), ARGB(90, 0, 20, 60));
+        SevenRing(s, x + 12, H / 2 - 2);
+        break;
+    }
+    case EXIT_XP:
+        XpBackground(s);
+        XpLeft(s, Restart ? "ApexOS is restarting..." : "ApexOS is shutting down...");
+        break;
+    default: {                                                /* the 9x screen: the logo on a sky */
+        GdiGradientRect(s, MakeRect(0, 0, W, H), RGB(0, 40, 140), RGB(70, 150, 225));
+        GdiSoftGlow(s, W / 5, H / 4, W / 4, ARGB(70, 255, 255, 255));
+        GdiSoftGlow(s, W * 3 / 4, H / 3, W / 5, ARGB(60, 255, 255, 255));
+        GdiSoftGlow(s, W / 2, H * 4 / 5, W / 3, ARGB(50, 255, 255, 255));
+        LONG y = H / 2 - 110;
+        GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(W / 2 - 48, y, 96, 96), 255);
+        CenterText(s, Apxw.FontDisplay, y + 140, "ApexOS", RGB(255, 255, 255));
+        CenterText(s, Apxw.FontUi, y + 176, Restart ? "ApexOS is restarting. Please wait..." : "ApexOS is shutting down. Please wait...", RGB(255, 255, 255));
+        break;
+    }
+    }
+}

@@ -173,12 +173,14 @@ static VOID TestStarvation(VOID)
 /* ------------------------------------------------------------ the other processors */
 static ULONG ParSeen[256];
 static volatile LONG ParSum;
+static volatile ULONG ParSink;
 static VOID ParPiece(PVOID Ctx, ULONG Index)
 {
     UNREFERENCED_PARAMETER(Ctx);
     ULONG x = Index;
     for (int k = 0; k < 400000; k++) x = x * 1664525 + 1013904223;    /* some work, so helpers take pieces */
-    __atomic_fetch_add(&ParSeen[Index], 1 + (x & 0), __ATOMIC_SEQ_CST);
+    ParSink = x;                                                       /* keeps the work from being optimised away */
+    __atomic_fetch_add(&ParSeen[Index], 1, __ATOMIC_SEQ_CST);
     __atomic_fetch_add(&ParSum, (LONG)Index, __ATOMIC_SEQ_CST);
 }
 
@@ -192,7 +194,7 @@ static VOID TestParallel(VOID)
     for (ULONG i = 0; i < 256; i++) if (ParSeen[i] != 1) once = FALSE;
     CHAR why[80];
     _snprintf(why, sizeof(why), "%u processor(s), helpers did %u of 256", KeProcessorInfo.ProcessorsOnline, KeHelperPieces - before);
-    Result("mp.parallel-for", once && ParSum == 256 * 255 / 2, why);
+    Result("mp.parallel-for", once && ParSum == 256 * 255 / 2 && (KeProcessorInfo.ProcessorsOnline < 2 || KeHelperPieces != before), why);
     Result("mp.processors", KeProcessorInfo.ProcessorsOnline >= 1 && KeProcessorInfo.ProcessorsOnline <= MAX(KeProcessorInfo.ProcessorCount, 1u), NULL);
 }
 

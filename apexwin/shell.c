@@ -410,6 +410,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "PointerPrecision")) ShPointerPrecision = v != 0;
         else if (!_stricmp(buf, "SwapButtons")) ShSwapButtons = v != 0;
         else if (!_stricmp(buf, "DoubleClickMs") && v >= 200 && v <= 900) ShDoubleClickMs = v;
+        else if (!_stricmp(buf, "ShutdownScreen") && v <= EXIT_MATCH) ShExitStyle = v;
         else if (!_stricmp(buf, "Animations")) ShAnimations = v != 0;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
         else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
@@ -443,8 +444,8 @@ NTSTATUS ShSaveSettings(VOID)
         if (ShSavedResW) n += _snprintf(text + n, sizeof(text) - n, "Width=%u\r\nHeight=%u\r\n", ShSavedResW, ShSavedResH);
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
-        n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\n",
-                       ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs);
+        n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n",
+                       ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs, ShExitStyle);
         n += _snprintf(text + n, sizeof(text) - n, "[Taskbar]\r\nAutoHide=%u\r\nSmallButtons=%u\r\nLocation=%u\r\nClock=%u\r\n"
                        "VolumeIcon=%u\r\nShowDesktopButton=%u\r\nStartMenu=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
                        ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop, ShTaskbar.MenuStyle);
@@ -2177,51 +2178,50 @@ static VOID ToggleMenu(BOOLEAN Open)
     ShInvalidate(OrbRect());
 }
 
-static VOID ExitBackground(PSURFACE s, PCSTR Line1)
-{
-    GdiSetClip(s, NULL);
-    GdiGradientRect(s, MakeRect(0, 0, W, H), RGB(2, 8, 22), RGB(4, 22, 44));
-    GdiSoftGlow(s, W / 2, H + 120, W / 2, ARGB(90, 20, 140, 200));
-    GdiSoftGlow(s, W / 2, H / 2 - 86, 110, ARGB(70, 40, 170, 255));
-    GdiDrawImage(s, Apxw.OrbBig, W / 2 - 64, H / 2 - 150, 255);
-    LONG w1 = FontMeasure(Apxw.FontDisplay, Line1);
-    FontDraw(s, Apxw.FontDisplay, W / 2 - w1 / 2, H / 2 + 64, Line1, RGB(236, 248, 255));
-}
-
-/* the desktop fades into the shutdown screen, then a ring of dots turns for Ms milliseconds */
-static VOID FullScreenMessage(PCSTR Line1, ULONG Ms)
+/* the desktop fades into the shutdown screen of the chosen era (Milestone 27), whose spinner
+   then turns for Ms milliseconds */
+static VOID FullScreenMessage(BOOLEAN Restart, ULONG Ms)
 {
     CursorVisible = FALSE;
     HwCursorSync();
+    ULONG style = ShEffectiveExitStyle();
+    DbgPrint("Shell: %s screen: %s\n", Restart ? "restart" : "shutdown", ShExitStyleNames[style]);
     PSURFACE s = Apxw.Back, fade = GdiCreateSurface(W, H), screen = GdiCreateSurface(W, H);
     if (fade && screen) {
         GdiCopySurface(Apxw.Scratch, Apxw.Back, MakeRect(0, 0, W, H));
-        ExitBackground(screen, Line1);
-        for (ULONG t = 32; t < 256; t += 32) {
+        LogonPaintExit(screen, W, H, style, Restart);
+        ULONG step = style == EXIT_CLASSIC ? 256 : 32;            /* 9x didn't fade */
+        for (ULONG t = step; t < 256; t += step) {
             GdiCrossfade(fade, Apxw.Scratch, screen, t);
             ApxwPresent(fade, MakeRect(0, 0, W, H));
             KeSleepMs(16);
         }
     }
-    ExitBackground(s, Line1);
+    LogonPaintExit(s, W, H, style, Restart);
     ApxwPresent(s, MakeRect(0, 0, W, H));
-    RECT ring = MakeRect(W / 2 - 18, H / 2 + 90, 36, 36);
-    for (ULONG elapsed = 0, f = 0; elapsed < Ms; elapsed += 40, f++) {
-        GdiSetClip(s, &ring);
-        GdiGradientRect(s, MakeRect(0, 0, W, H), RGB(2, 8, 22), RGB(4, 22, 44));
-        GdiSoftGlow(s, W / 2, H + 120, W / 2, ARGB(90, 20, 140, 200));
-        for (LONG i = 0; i < 8; i++) {
-            LONG ang = (LONG)(f * 48) + i * 128, lag = 7 - i;
-            LONG x = W / 2 + 12 * GdiCos(ang) / 4096, y = H / 2 + 108 + 12 * GdiSin(ang) / 4096;
-            ULONG a = (ULONG)(255 - lag * 30);
-            GdiRoundRect(s, MakeRect(x - 2, y - 2, 5, 5), 2, ARGB(a, 220, 245, 255), ARGB(a, 150, 215, 255));
+    RECT spin = LogonExitSpinnerRect(W, H, style);
+    for (ULONG elapsed = 0; elapsed < Ms; elapsed += 40) {
+        if (spin.right > spin.left) {
+            LogonPaintExit(s, W, H, style, Restart);
+            ApxwPresent(s, spin);
         }
-        GdiSetClip(s, NULL);
-        ApxwPresent(s, ring);
         KeSleepMs(40);
     }
     if (fade) GdiFreeSurface(fade);
     if (screen) GdiFreeSurface(screen);
+}
+
+/* Personalize's Preview: the screen for three seconds, then back to the desktop */
+VOID ShPreviewExitScreen(ULONG Style, BOOLEAN Restart)
+{
+    ULONG saved = ShExitStyle;
+    ShExitStyle = Style;
+    BOOLEAN cur = CursorVisible;
+    FullScreenMessage(Restart, 3000);
+    ShExitStyle = saved;
+    CursorVisible = cur;
+    HwCursorSync();
+    ShInvalidate(MakeRect(0, 0, W, H));
 }
 
 /* like Windows asking apps to close: an app with unsaved work can say "not yet" */
@@ -2246,14 +2246,14 @@ static ULONG ExitSound(ULONG Minimum)
 static VOID DoRestart(VOID)
 {
     if (!CloseAllForExit()) return;
-    FullScreenMessage("Restarting...", ExitSound(1400));
+    FullScreenMessage(TRUE, ExitSound(1400));
     HalReturnToFirmware(HalRebootRoutine);
 }
 
 static VOID DoShutdown(VOID)
 {
     if (!CloseAllForExit()) return;
-    FullScreenMessage("Shutting down...", ExitSound(1600));
+    FullScreenMessage(FALSE, ExitSound(1600));
     _disable();
     HalpAcpiPowerOff();
     _enable();
