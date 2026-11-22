@@ -82,6 +82,12 @@ typedef struct _APX_THEME {
     UCHAR Accent[3];            /* selections, highlights */
     UCHAR Style;                /* STYLE_* */
     BOOLEAN Dark;
+    /* custom themes (themefile.c, Milestone 25) */
+    ULONG Background;           /* ARGB: the desktop colour when there's no picture (0: the usual) */
+    UCHAR Intensity;            /* glass colour intensity, 0-100 */
+    BOOLEAN Transparency;
+    UCHAR MenuStyle;            /* SMS_* */
+    BOOLEAN Custom;
 } APX_THEME;
 
 /* theme families (style.c) */
@@ -90,9 +96,36 @@ extern const PCSTR ShStyleNames[STYLE_COUNT];
 extern ULONG ShStyle;           /* the current theme's family */
 extern BOOLEAN ShDark;
 
-#define SH_THEME_COUNT 14
+#define SH_BUILTIN_THEMES 14
+#define SH_THEME_COUNT 22       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
 #define SH_DEFAULT_THEME 5      /* Fluent Dark */
-extern const APX_THEME ShThemes[SH_THEME_COUNT];
+extern APX_THEME ShThemes[SH_THEME_COUNT];
+
+/* a theme as the .apxtheme file holds it (themefile.c) */
+typedef struct _SH_THEME_DEF {
+    CHAR Name[48], Description[96], Author[48];
+    UCHAR Style;
+    BOOLEAN Dark;
+    UCHAR Tint[3], Taskbar[3], Accent[3];
+    UCHAR Intensity;
+    BOOLEAN Transparency;
+    UCHAR MenuStyle;
+    ULONG Background;
+    PVOID WallData;             /* JPEG, PNG or BMP */
+    ULONG WallSize;
+} SH_THEME_DEF;
+NTSTATUS  ShWriteThemeFile(PCWSTR Path, const SH_THEME_DEF *Def);
+BOOLEAN   ShReadThemeFile(PCWSTR Path, SH_THEME_DEF *Def, PVOID *Buffer);   /* Def's picture points into *Buffer */
+BOOLEAN   ShCustomThemePicture(ULONG Index, PVOID *Data, PULONG Size);
+PAPXIMAGE ShCustomThemeThumbnail(ULONG Index, LONG W, LONG H);
+VOID      ShLoadCustomThemes(VOID);
+VOID      ShOpenThemeFile(PSHWINDOW Owner, PCWSTR Path);   /* "Install and use this theme?" */
+BOOLEAN   ShIsThemeFileName(PCWSTR Path);
+VOID      ShThemesChanged(VOID);                    /* Personalize's pictures are out of date */
+VOID      ShApplyThemeEx(ULONG Index);              /* use a theme, with its glass and Start menu, and save */
+LONG      ShInstallThemeDef(const SH_THEME_DEF *Def);    /* into a slot, not saved: its index, or -1 */
+extern SHWINDOW ThemeCreatorWindow;
+VOID      ThemeCreatorInitialize(VOID);
 #define SH_WALL_PICTURES 12     /* the theme pictures (Fluent's two themes share one; Classic has none) */
 ULONG ShWallPictureTheme(ULONG Slot);   /* the n-th of them: its theme number */
 

@@ -1,4 +1,4 @@
-# ApexOS — Milestone 24
+# ApexOS — Milestone 25
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M25) | **Milestone 25**: a thin taskbar (Aero's orb stands out of it like Vista's), programs pinned to the taskbar, icon-only buttons that combine by program (or not), a Windows 7 network chooser with Wi-Fi (WPA2-Personal) and a simulated adapter to try it, detection of Intel Wi-Fi cards, and Theme Creator in Ultimate: your own themes as .apxtheme files that install on any edition but Server |
 | `ApexOS-<Edition>-<arch>.iso` (M24) | **Milestone 24**: deeper Kid's Toy (XP Luna) and Classic (Windows 9x) taskbars and Start buttons, a Windows 9x Start menu with the banner down its side (Classic's default, and a choice for every theme in Taskbar Properties), a Windows 10 Start menu for Metro and a Windows 11 one for Fluent; Control Panel by category or icons, centred, with search; System Information like Windows 7's; Select, Text, Crop, Rotate and Zoom in Apex Paint; Custom fields, sound and keyboard play in Minesweeper; Vegas scoring, timed games, card backs and Hint in Solitaire; Update and History in Apex Security; Services and Performance Monitor in Administrative Tools |
 | `ApexOS-<Edition>-<arch>.iso` (M23) | **Milestone 23**: exFAT and NTFS drives (read and write) next to FAT, GPT disks, SATA (AHCI) disks and DVD drives, USB keyboards and mice, USB 3 (xHCI) controllers and USB hubs, starting from a USB drive made in Rufus's **ISO Image** mode as well as DD mode, and NVIDIA and AMD cards named by family on the Standard VGA driver |
 | `ApexOS-<Edition>-<arch>.iso` (M22) | **Milestone 22**: a Welcome screen picture of its own that fits any screen, ApexOS's own startup sound (fixed, like Windows 7's) with Logon, Logoff and Exit sounds in the schemes, a smooth fade from Welcome to the desktop, several Computer windows at once, clean boot screens on VirtualBox's SVGA adapters, a CD's SETUP.EXE always the one on the disc in the drive; edition wallpapers, Login Screen or Login Box, themes by edition, a Start logo per theme; Intel HD Audio, starting from a USB drive (Rufus, DD mode), and a Standard VGA driver for real PCs (Intel HD Graphics) with the VirtualBox driver coming with Guest Additions |
@@ -43,7 +44,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M7.iso` | Control Panel: screen resolution, desktop background and window colour, taskbar settings, screen savers |
 | `ApexOS-M6.iso` | System sounds and sound schemes, proper error dialogs, the copy/move progress window, drive Properties, the desktop right-click menu and desktop files |
 
-The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`), so any of them can be rebuilt.
+The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`, `m25`), so any of them can be rebuilt.
 
 ## Running it in VirtualBox
 
@@ -284,6 +285,49 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
+
+### Milestone 25
+
+**The taskbar, like Windows 7's.**
+
+- **Thin taskbar**: "Use small taskbar buttons" in Taskbar Properties makes the taskbar thinner
+  with small icons. Classic looks as it always did; with Aero the Start orb keeps its size and
+  stands out above the bar, the way Windows Vista's did.
+- **Pinning**: right-click a program in the Start menu, or a button on the taskbar, and choose
+  "Pin to taskbar". A pinned program keeps its icon on the taskbar when it isn't running; click it
+  to start it. Computer, the browser and Media Player are pinned to begin with.
+- **Buttons**: one icon per program by default, each window of a program joining its button (a
+  click on a button with several windows lists them). Taskbar Properties has Windows 7's three
+  choices: "Always combine, hide labels", "Combine when taskbar is full" and "Never combine".
+
+**Connecting to networks.** The network icon in the notification area opens Windows 7's network
+chooser: what you're connected to, the wired connection, and the wireless networks in range with
+their signal and whether they need a key. Pick one, press Connect, type the key (hidden as you
+type), and tick "Connect automatically" to have it join by itself next time; saved networks keep
+the key derived from the password, never the password. It's also in Control Panel as "Connect to
+a Network".
+
+- **Wi-Fi**: the wireless stack does WPA2-Personal (the 802.11i 4-way handshake, group keys and
+  their renewal), checked against the published test vectors. WEP, WPA3 and Enterprise networks
+  are listed but can't be joined yet.
+- **Try it in a VM**: VirtualBox and QEMU have no Wi-Fi to offer, so press F8 at startup and pick
+  "Start with simulated Wi-Fi": a pretend adapter with a few networks (ApexNet's key is
+  `apexos-wifi`) that runs the whole handshake. It doesn't reach the internet.
+- **Intel Wi-Fi cards** (Wireless-AC 7260 through Wi-Fi 6E AX211 and Wi-Fi 7 BE200) are found and
+  named in the chooser, along with whether the radio is switched off and whether the card's
+  firmware is there: Intel's `iwlwifi-*.ucode` files from the linux-firmware collection, which
+  ApexOS doesn't ship; copy the one the chooser names to `C:\ApexOS\Firmware`. Starting the
+  card and joining networks through it is the next stage of the driver, which needs testing on
+  the real hardware first, so for now use a cable on a real PC.
+
+**Theme Creator** (ApexOS Ultimate, in Accessories) makes your own theme on top of Aero, Fluent,
+Metro, Kid's Toy or Classic: its name, the window glass, taskbar and highlight colours (from a
+palette or any hex colour), light or dark windows, the desktop picture or a plain colour, the
+glass intensity and transparency, and which Start menu it brings, with a live preview. "Try It"
+uses it right away; "Save As..." writes a `.apxtheme` file, ApexOS's own format, with the picture
+inside so it travels on its own. Opening a `.apxtheme` file on any edition except Server asks to
+install it: it goes to `C:\ApexOS\Themes`, appears in Personalize next to the themes of its
+family, and can be picked with the THEME command too.
 
 ### Milestone 24
 

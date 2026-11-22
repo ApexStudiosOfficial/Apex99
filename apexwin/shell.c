@@ -4063,6 +4063,7 @@ VOID DesktopThread(PVOID Context)
     AudStreamInitialize();
     DisplayInitialize();
     TaskbarPropsInitialize();
+    ThemeCreatorInitialize();
     AppearanceInitialize();
     ScreenSaverInitialize();
     NotepadInitialize();
@@ -4106,6 +4107,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&AppWizWindow);
     ShRegisterWindow(&DisplayWindow);
     ShRegisterWindow(&TaskbarPropsWindow);
+    ShRegisterWindow(&ThemeCreatorWindow);
     ShRegisterWindow(&BackgroundWindow);
     ShRegisterWindow(&WindowColorWindow);
     ShRegisterWindow(&ScreenSaverWindow);

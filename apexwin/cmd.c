@@ -969,10 +969,10 @@ static VOID CmdTheme(ARGS *A)
     BOOLEAN digits = want[0] != 0;
     for (PCSTR q = want; *q; q++) { if (*q < '0' || *q > '9') digits = FALSE; else num = num * 10 + (ULONG)(*q - '0'); }
     if (digits && num >= 1 && num <= SH_THEME_COUNT) pick = num - 1;
-    for (ULONG i = 0; i < SH_THEME_COUNT && pick == (ULONG)-1; i++) if (!_stricmp(ShThemes[i].Name, want)) pick = i;
+    for (ULONG i = 0; i < SH_THEME_COUNT && pick == (ULONG)-1; i++) if (ShThemes[i].Name && !_stricmp(ShThemes[i].Name, want)) pick = i;
     if (pick == (ULONG)-1) { Out("There's no theme called \"%s\". Type THEME to see them.\n", want); return; }
     if (!ShThemeAllowed(pick)) { Out("%s isn't part of this edition of ApexOS.\n", ShThemes[pick].Name); return; }
-    ShApplyTheme(pick, TRUE);
+    if (ShThemes[pick].Custom) ShApplyThemeEx(pick); else ShApplyTheme(pick, TRUE);
     ShSaveSettings();
     Out("The theme is now %s.\n", ShThemes[pick].Name);
 }
