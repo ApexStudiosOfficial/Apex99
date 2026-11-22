@@ -24,37 +24,66 @@ SHWINDOW CmdWindow;
 
 typedef struct _CLINE { CHAR T[LINE_BYTES + 1]; USHORT Len, Chars; } CLINE;
 
-static CLINE *Lines;                    /* ring of finished output lines */
-static ULONG Head, Count;
-static CLINE Cur;                       /* the line being written */
-static CHAR Input[IN_MAX + 1];
-static ULONG InLen, InCaret;
-static CHAR History[HISTORY][IN_MAX + 1];
-static ULONG HistCount, HistPos;
-static LONG ScrollRows;                 /* rows scrolled back from the bottom */
-static WCHAR DriveCwd[26][260];
-static WCHAR CurDrive = 'C';
-static UCHAR Color = 0x07;
-static CHAR Title[96] = "Command Prompt";
+/* each tab is a session of its own (Milestone 36): its output, input, history, folders and colours */
+enum { ASK_NONE, ASK_DEL, ASK_RD };
+typedef struct _CMD_SESSION {
+    CLINE *Lines_;                       /* ring of finished output lines */
+    ULONG Head_, LineCount_;
+    CLINE Cur_;                          /* the line being written */
+    CHAR Input_[IN_MAX + 1];
+    ULONG InLen_, InCaret_;
+    CHAR History_[HISTORY][IN_MAX + 1];
+    ULONG HistCount_, HistPos_;
+    LONG ScrollRows_;                    /* rows scrolled back from the bottom */
+    WCHAR DriveCwd_[26][260];
+    WCHAR CurDrive_;
+    UCHAR Color_;
+    CHAR ConTitle_[96];
+    BOOLEAN Started_;
+    ULONG BatchDepth_;
+    BOOLEAN BatchEcho_;
+    PCHAR Cap_;                          /* output capture for "> file" */
+    ULONG CapLen_, CapMax_;
+    BOOLEAN CapOverflow_;
+    int Ask_;                            /* a yes/no question waiting for the next line */
+    CHAR AskText_[300];
+    WCHAR AskPath_[260], AskPattern_[128];
+} CMD_SESSION;
+#define MAX_TABS 8
+static CMD_SESSION *Tabs[MAX_TABS];
+static int TabCount, TabCur;
+static CMD_SESSION *S;                  /* the tab being shown (and, while a command runs, its tab) */
+#define Lines (S->Lines_)
+#define Head (S->Head_)
+#define LineCount (S->LineCount_)
+#define Cur (S->Cur_)
+#define Input (S->Input_)
+#define InLen (S->InLen_)
+#define InCaret (S->InCaret_)
+#define History (S->History_)
+#define HistCount (S->HistCount_)
+#define HistPos (S->HistPos_)
+#define ScrollRows (S->ScrollRows_)
+#define DriveCwd (S->DriveCwd_)
+#define CurDrive (S->CurDrive_)
+#define Color (S->Color_)
+#define ConTitle (S->ConTitle_)
+#define Started (S->Started_)
+#define BatchDepth (S->BatchDepth_)
+#define BatchEcho (S->BatchEcho_)
+#define Cap (S->Cap_)
+#define CapLen (S->CapLen_)
+#define CapMax (S->CapMax_)
+#define CapOverflow (S->CapOverflow_)
+#define Ask (S->Ask_)
+#define AskText (S->AskText_)
+#define AskPath (S->AskPath_)
+#define AskPattern (S->AskPattern_)
 static BOOLEAN CaretOn = TRUE;
 static ULONGLONG LastBlink;
 static LONG Adv16, LineH, Ascent;
-static BOOLEAN Started;
-static ULONG BatchDepth;
-static BOOLEAN BatchEcho;
 static int ScrollDrag;                  /* 1 while dragging the thumb */
 static LONG ScrollGrab;
-
-/* output capture for "> file" */
-static PCHAR Cap;
-static ULONG CapLen, CapMax;
-static BOOLEAN CapOverflow;
-
-/* a yes/no question waiting for the next line */
-enum { ASK_NONE, ASK_DEL, ASK_RD };
-static int Ask;
-static CHAR AskText[300];
-static WCHAR AskPath[260], AskPattern[128];
 
 static const ULONG Palette[16] = {
     RGB(12, 12, 12), RGB(0, 55, 218), RGB(19, 161, 14), RGB(58, 150, 221), RGB(197, 15, 31), RGB(136, 23, 152),
@@ -152,8 +181,8 @@ static VOID ParentOf(PWCHAR Out, PCWSTR Path)
 /* ================================================================ output */
 static VOID PushLine(VOID)
 {
-    ULONG slot = (Head + Count) % CON_LINES;
-    if (Count == CON_LINES) Head = (Head + 1) % CON_LINES; else Count++;
+    ULONG slot = (Head + LineCount) % CON_LINES;
+    if (LineCount == CON_LINES) Head = (Head + 1) % CON_LINES; else LineCount++;
     Lines[slot] = Cur;
     Cur.Len = Cur.Chars = 0;
     Cur.T[0] = 0;
@@ -205,7 +234,7 @@ static VOID Out(PCSTR Fmt, ...)
     OutN(b, (ULONG)n);
 }
 
-static VOID Cls(VOID) { Head = Count = 0; Cur.Len = Cur.Chars = 0; Cur.T[0] = 0; ScrollRows = 0; }
+static VOID Cls(VOID) { Head = LineCount = 0; Cur.Len = Cur.Chars = 0; Cur.T[0] = 0; ScrollRows = 0; }
 
 /* ================================================================ paths */
 static PWCHAR Cwd(VOID) { return DriveCwd[CurDrive - 'A']; }
@@ -1133,12 +1162,13 @@ static VOID CmdColor(ARGS *A)
 
 static VOID CmdTitle(ARGS *A)
 {
-    strncpy(Title, A->Count > 1 ? A->Rest : "Command Prompt", sizeof(Title) - 1);
+    strncpy(ConTitle, A->Count > 1 ? A->Rest : "Command Prompt", sizeof(ConTitle) - 1);
     ShInvalidateWindow(&CmdWindow);
     ShInvalidateTaskbar();
 }
 
-static VOID CmdExit(ARGS *A) { UNREFERENCED_PARAMETER(A); ShRequestClose(&CmdWindow); }
+static VOID CloseTab(int i);
+static VOID CmdExit(ARGS *A) { UNREFERENCED_PARAMETER(A); CloseTab(TabCur); }   /* this tab; the last one closes the window */
 static VOID CmdWhoami(ARGS *A)
 {
     UNREFERENCED_PARAMETER(A);
@@ -1231,6 +1261,8 @@ static VOID CmdMines(ARGS *A) { UNREFERENCED_PARAMETER(A); ShOpenWindow(&MineWin
 static FAST_MUTEX JobLock;
 static BOOLEAN JobLockReady;
 static volatile BOOLEAN JobBusy, JobDone, JobCancel;
+static CMD_SESSION *JobSession;            /* the tab it prints in */
+#define JobHere() (JobBusy && S == JobSession)
 static CHAR JobText[4096];
 static ULONG JobLen;
 static CHAR JobArg[IN_MAX + 1];
@@ -1254,6 +1286,8 @@ static VOID JobOut(PCSTR Fmt, ...)
 static BOOLEAN StartJob(PKSTART_ROUTINE Fn, ARGS *A, PCSTR Name)
 {
     if (!JobLockReady) { ExInitializeFastMutex(&JobLock); JobLockReady = TRUE; }
+    if (JobBusy) { Out("Another tab is still running %s. Wait for it to finish (or press Ctrl+C there).\n", Name); return FALSE; }
+    JobSession = S;
     JobArg[0] = 0;
     for (ULONG i = 1; i < (ULONG)A->Count; i++) {
         if (strlen(JobArg) + strlen(A->V[i]) + 2 >= sizeof(JobArg)) break;
@@ -1281,8 +1315,11 @@ static VOID JobPump(VOID)
     JobLen = 0;
     BOOLEAN done = JobDone;
     ExReleaseFastMutex(&JobLock);
+    CMD_SESSION *was = S;
+    S = JobSession;                                      /* it prints in its own tab */
     if (n) OutN(b, n);
     if (done) { JobBusy = FALSE; Out("\n"); }
+    S = was;
     if (n || done) Changed();
 }
 
@@ -1532,7 +1569,7 @@ static const CMD Commands[] = {
     { "dir", CmdDir, "Displays a list of files and subdirectories in a directory.",
       "DIR [drive:][path][filename] [/W] [/B]\n  /W wide list.  /B bare names only." },
     { "echo", CmdEcho, "Displays messages.", "ECHO [message]\n  ECHO. prints an empty line.  ECHO text > file.txt writes a file." },
-    { "exit", CmdExit, "Closes the Command Prompt.", "EXIT" },
+    { "exit", CmdExit, "Closes this tab (the last one closes the Command Prompt).", "EXIT" },
     { "explorer", CmdExplorer, "Opens Computer, optionally at a folder.", "EXPLORER [path]" },
     { "find", CmdFind, "Searches for a text string in a file or files.",
       "FIND [/V] [/C] [/N] [/I] \"string\" file...\n  /V lines without it  /C count only  /N line numbers  /I ignore case" },
@@ -1756,15 +1793,16 @@ static VOID AnswerQuestion(PCSTR Ans)
 }
 
 /* ================================================================ layout and painting */
-static RECT TextRect(RECT c) { return (RECT){ c.left, c.top, c.right - SB, c.bottom }; }
-static RECT ScrollRect(RECT c) { return (RECT){ c.right - SB, c.top, c.right, c.bottom }; }
+#define TABBAR_H 32
+static RECT TextRect(RECT c) { return (RECT){ c.left, c.top + TABBAR_H, c.right - SB, c.bottom }; }
+static RECT ScrollRect(RECT c) { return (RECT){ c.right - SB, c.top + TABBAR_H, c.right, c.bottom }; }
 static LONG ColsFor(RECT c) { RECT t = TextRect(c); return MAX(10, (t.right - t.left - 2 * PAD) * 16 / Adv16); }
 static LONG VisRows(RECT c) { RECT t = TextRect(c); return MAX(1, (t.bottom - t.top - 2 * PAD) / LineH); }
 
 /* the editable last line: "C:\>" + input, or a question + the answer */
 static ULONG PromptText(PCHAR Out, ULONG Size)
 {
-    if (JobBusy) { Out[0] = 0; return 0; }
+    if (JobHere()) { Out[0] = 0; return 0; }
     if (Ask) { strncpy(Out, AskText, Size - 1); Out[Size - 1] = 0; return (ULONG)strlen(Out); }
     ShUtf16ToUtf8(Out, Size - 2, Cwd(), (ULONG)wcslen(Cwd()));
     strcat(Out, ">");
@@ -1778,7 +1816,7 @@ static CLINE *LineAt(ULONG i) { return &Lines[(Head + i) % CON_LINES]; }
 static VOID ScrollInfo(RECT c, PLONG Total, PLONG Vis)
 {
     LONG cols = ColsFor(c), total = 0;
-    for (ULONG i = 0; i < Count; i++) total += (LONG)RowsOf(LineAt(i)->Chars, cols);
+    for (ULONG i = 0; i < LineCount; i++) total += (LONG)RowsOf(LineAt(i)->Chars, cols);
     CHAR p[300];
     ULONG pl = PromptText(p, sizeof(p));
     total += (LONG)RowsOf(Cur.Chars + CharCount(p, pl) + CharCount(Input, InLen) + 1, cols);
@@ -1795,8 +1833,122 @@ static VOID DrawRow(PSURFACE s, RECT t, LONG Row, PCSTR Text, ULONG Len, ULONG F
     FontDraw(s, Apxw.FontMono, t.left + PAD, t.top + PAD + Row * LineH + Ascent, b, Fg);
 }
 
+
+/* ------------------------------------------------------------ tabs (Milestone 36) */
+enum { CM_EL_TAB = 200, CM_EL_TABX = 220, CM_EL_NEWTAB = 240 };
+static VOID ResetSession(VOID);
+
+static VOID ShowTab(int i)
+{
+    if (i < 0 || i >= TabCount) return;
+    TabCur = i;
+    S = Tabs[i];
+    CmdWindow.Title = S->ConTitle_;
+    ShInvalidateWindow(&CmdWindow);
+    ShInvalidateTaskbar();
+}
+
+static BOOLEAN NewTab(VOID)
+{
+    if (TabCount >= MAX_TABS) { ShDing(); return FALSE; }
+    CMD_SESSION *n = ExAllocatePoolZero(NonPagedPool, sizeof(CMD_SESSION), 'bTmC');
+    if (!n) return FALSE;
+    n->Lines_ = ExAllocatePoolZero(NonPagedPool, sizeof(CLINE) * CON_LINES, 'nilC');
+    if (!n->Lines_) { ExFreePool(n); return FALSE; }
+    Tabs[TabCount++] = n;
+    ShowTab(TabCount - 1);
+    Started = TRUE;
+    ResetSession();
+    return TRUE;
+}
+
+static VOID FreeSession(CMD_SESSION *x)
+{
+    if (x->Cap_) ExFreePool(x->Cap_);
+    ExFreePool(x->Lines_);
+    ExFreePool(x);
+}
+
+/* the last tab closes the window */
+static VOID CloseTab(int i)
+{
+    if (i < 0 || i >= TabCount) return;
+    if (JobBusy && Tabs[i] == JobSession) JobCancel = TRUE;
+    if (TabCount == 1) { ShRequestClose(&CmdWindow); return; }
+    CMD_SESSION *x = Tabs[i];
+    if (JobSession == x) JobSession = NULL;
+    memmove(&Tabs[i], &Tabs[i + 1], (TabCount - i - 1) * sizeof(Tabs[0]));
+    TabCount--;
+    S = NULL;
+    FreeSession(x);
+    ShowTab(MIN(i, TabCount - 1));
+}
+
+static LONG TabW(RECT c) { return TabCount ? MIN(200, (c.right - c.left - 52) / TabCount) : 200; }
+static RECT TabRect(RECT c, int i) { LONG w = TabW(c); return MakeRect(c.left + 4 + i * w, c.top + 4, w - 2, TABBAR_H - 4); }
+static RECT TabX(RECT c, int i) { RECT t = TabRect(c, i); return MakeRect(t.right - 24, t.top + 4, 20, 20); }
+static RECT NewTabRect(RECT c) { RECT t = TabRect(c, TabCount); return MakeRect(t.left + 2, c.top + 6, 28, 24); }
+
+static VOID DrawX(PSURFACE s, RECT r, ULONG col)
+{
+    LONG cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    for (int k = -4; k <= 4; k++) {
+        GdiFillRect(s, MakeRect(cx + k, cy + k, 1, 1), col);
+        GdiFillRect(s, MakeRect(cx + k, cy - k, 1, 1), col);
+    }
+}
+
+static VOID PaintTabs(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, TABBAR_H), RGB(32, 32, 34));
+    for (int i = 0; i < TabCount; i++) {
+        RECT t = TabRect(c, i);
+        BOOLEAN cur = i == TabCur, hot = w->Hot == CM_EL_TAB + i || w->Hot == CM_EL_TABX + i;
+        ULONG bg = cur ? Palette[Tabs[i]->Color_ >> 4] : hot ? RGB(48, 48, 52) : RGB(32, 32, 34);
+        GdiRoundRect(s, MakeRect(t.left, t.top, t.right - t.left, t.bottom - t.top + 6), 6, bg, bg);
+        if (ShIcons.Cmd16) GdiDrawImage(s, ShIcons.Cmd16, t.left + 8, t.top + 6, 255);
+        FontDrawFit(s, Apxw.FontUi, t.left + 30, t.top + 19, Tabs[i]->ConTitle_, cur ? RGB(255, 255, 255) : RGB(190, 190, 196), t.right - t.left - 58);
+        if (cur || hot) {
+            RECT x = TabX(c, i);
+            if (w->Hot == CM_EL_TABX + i) GdiRoundRect(s, x, 3, RGB(70, 70, 76), RGB(70, 70, 76));
+            DrawX(s, x, RGB(220, 220, 226));
+        }
+    }
+    if (TabCount < MAX_TABS) {
+        RECT n = NewTabRect(c);
+        if (w->Hot == CM_EL_NEWTAB) GdiRoundRect(s, n, 4, RGB(56, 56, 62), RGB(56, 56, 62));
+        LONG cx = (n.left + n.right) / 2, cy = (n.top + n.bottom) / 2;
+        GdiFillRect(s, MakeRect(cx - 6, cy, 13, 1), RGB(220, 220, 226));
+        GdiFillRect(s, MakeRect(cx, cy - 6, 1, 13), RGB(220, 220, 226));
+    }
+}
+
+static int TabHit(RECT c, LONG x, LONG y)
+{
+    if (y >= c.top + TABBAR_H) return 0;
+    for (int i = 0; i < TabCount; i++) {
+        RECT r = TabX(c, i);
+        if (PtInRect(&r, x, y)) return CM_EL_TABX + i;
+        r = TabRect(c, i);
+        if (PtInRect(&r, x, y)) return CM_EL_TAB + i;
+    }
+    RECT n = NewTabRect(c);
+    if (TabCount < MAX_TABS && PtInRect(&n, x, y)) return CM_EL_NEWTAB;
+    return -1;
+}
+
+static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
+{
+    UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
+    if (id >= CM_EL_TABX && id < CM_EL_TABX + MAX_TABS) CloseTab(id - CM_EL_TABX);
+    else if (id >= CM_EL_TAB && id < CM_EL_TAB + MAX_TABS) ShowTab(id - CM_EL_TAB);
+    else if (id == CM_EL_NEWTAB) NewTab();
+    ShInvalidateWindow(w);
+}
+
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
+    PaintTabs(w, s, c);
     RECT t = TextRect(c), clip = s->Clip, tc;
     ULONG fg = Palette[Color & 15], bg = Palette[Color >> 4];
     GdiFillRect(s, t, bg);
@@ -1808,7 +1960,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     if (IntersectRect(&tc, &clip, &t)) {
         GdiSetClip(s, &tc);
         LONG row = 0;
-        for (ULONG i = 0; i < Count && row < first + vis; i++) {
+        for (ULONG i = 0; i < LineCount && row < first + vis; i++) {
             CLINE *l = LineAt(i);
             LONG rows = (LONG)RowsOf(l->Chars, cols);
             if (row + rows > first)
@@ -1876,6 +2028,8 @@ enum { CMD_COPYALL = 1, CMD_PASTE, CMD_CLEAR };
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
+    int t = TabHit(c, x, y);
+    if (t) return t > 0 ? t : 0;
     RECT r = ScrollRect(c);
     if (PtInRect(&r, x, y)) return CM_EL_SCROLL;
     return CM_EL_TEXT;
@@ -1946,7 +2100,7 @@ static VOID Complete(BOOLEAN Back)
 
 static VOID Submit(VOID)
 {
-    if (JobBusy) return;                                       /* a job is still printing */
+    if (JobHere()) return;                                     /* a job is still printing */
     CHAR p[300];
     ULONG pl = PromptText(p, sizeof(p));
     OutN(p, pl);
@@ -1967,7 +2121,7 @@ static VOID Submit(VOID)
             HistCount++;
         }
         Execute(s);
-        if (!Ask && !JobBusy && CmdWindow.Open) Out("\n");     /* cmd leaves a blank line before the prompt */
+        if (!Ask && !JobHere() && CmdWindow.Open) Out("\n");     /* cmd leaves a blank line before the prompt */
     }
     HistPos = HistCount;
     Changed();
@@ -1977,8 +2131,13 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
     UNREFERENCED_PARAMETER(w);
     if (k->Code != 0x0F) TabActive = FALSE;
+    /* tabs: Ctrl+Shift+T new, Ctrl+Shift+W close, Ctrl+Tab / Ctrl+Shift+Tab next and previous, Ctrl+Alt+1..8 */
+    if (k->Ctrl && k->Shift && k->Code == 0x14 && !k->E0) { NewTab(); return; }
+    if (k->Ctrl && k->Shift && k->Code == 0x11 && !k->E0) { CloseTab(TabCur); return; }
+    if (k->Ctrl && k->Code == 0x0F && !k->E0) { if (TabCount > 1) ShowTab((TabCur + (k->Shift ? TabCount - 1 : 1)) % TabCount); return; }
+    if (k->Ctrl && k->Alt && k->Code >= 0x02 && k->Code <= 0x09 && !k->E0) { ShowTab(k->Code - 0x02); return; }
     if (k->Ctrl && !k->E0) {
-        if (k->Code == 0x2E && JobBusy) { JobCancel = TRUE; Out("^C\n"); Changed(); return; }
+        if (k->Code == 0x2E && JobHere()) { JobCancel = TRUE; Out("^C\n"); Changed(); return; }
         if (k->Code == 0x2E) {                                       /* Ctrl+C: abandon the line */
             CHAR p[300];
             ULONG pl = PromptText(p, sizeof(p));
@@ -2088,11 +2247,11 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     else if (Cmd == CMD_CLEAR) Cls();
     else if (Cmd == CMD_COPYALL) {
         ULONG total = 0;
-        for (ULONG i = 0; i < Count; i++) total += LineAt(i)->Len + 2;
+        for (ULONG i = 0; i < LineCount; i++) total += LineAt(i)->Len + 2;
         PCHAR t = ExAllocatePoolWithTag(NonPagedPool, total + 1, 'ypCC');
         if (t) {
             ULONG k = 0;
-            for (ULONG i = 0; i < Count; i++) { memcpy(t + k, LineAt(i)->T, LineAt(i)->Len); k += LineAt(i)->Len; t[k++] = '\r'; t[k++] = '\n'; }
+            for (ULONG i = 0; i < LineCount; i++) { memcpy(t + k, LineAt(i)->T, LineAt(i)->Len); k += LineAt(i)->Len; t[k++] = '\r'; t[k++] = '\n'; }
             ShSetClipboardText(t, k);
             ExFreePool(t);
         }
@@ -2124,7 +2283,7 @@ static VOID ResetSession(VOID)
     DriveCwd[CurDrive - 'A'][0] = CurDrive;
     wcscpy(DriveCwd[CurDrive - 'A'] + 1, L":\\");
     Color = 0x07;
-    strcpy(Title, "Command Prompt");
+    strcpy(ConTitle, "Command Prompt");
     InLen = InCaret = 0;
     Input[0] = 0;
     Ask = ASK_NONE;
@@ -2135,25 +2294,28 @@ static VOID ResetSession(VOID)
 static VOID Opened(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
-    if (!Started) { Started = TRUE; ResetSession(); }
+    if (!TabCount) NewTab();
 }
 
+/* closing the window ends every tab; the next start is a fresh prompt */
 static BOOLEAN QueryClose(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
-    Started = FALSE;                 /* "exit" ends the session; the next start is a fresh prompt */
+    if (JobBusy) JobCancel = TRUE;
+    JobSession = NULL;
+    while (TabCount > 1) { CMD_SESSION *x = Tabs[--TabCount]; FreeSession(x); }
+    if (TabCount) { S = Tabs[0]; TabCur = 0; Started = FALSE; ResetSession(); }
     return TRUE;
 }
 
 VOID CmdInitialize(VOID)
 {
-    Lines = ExAllocatePoolZero(NonPagedPool, sizeof(CLINE) * CON_LINES, 'nilC');
     PAPXFONT f = Apxw.FontMono ? Apxw.FontMono : Apxw.FontUi;
     Adv16 = MAX(16, FontMeasure(f, "MMMMMMMMMMMMMMMM"));
     LineH = f->LineHeight > 0 ? f->LineHeight : 16;
     Ascent = f->Ascent > 0 ? f->Ascent : 12;
     SHWINDOW *w = &CmdWindow;
-    w->Title = Title;
+    w->Title = "Command Prompt";
     w->Icon = ShIcons.Cmd;
     w->Rect = MakeRect(110, 90, 700, 460);
     w->MinW = 360;
@@ -2169,4 +2331,6 @@ VOID CmdInitialize(VOID)
     w->QueryClose = QueryClose;
     w->ContextMenu = ContextMenu;
     w->MenuCommand = MenuCommand;
+    w->Click = Click;
+    NewTab();                            /* the first tab, so commands can run before it's opened */
 }
