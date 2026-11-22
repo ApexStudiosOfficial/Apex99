@@ -78,7 +78,25 @@ const APX_THEME ShThemes[SH_THEME_COUNT] = {
     /* Aero, Milestone 18 (after Classic so the saved theme numbers stay the same) */
     { "Eco", "Green glass, a green world, leaves and white birds", L"\\SystemRoot\\WEB\\ECO.JPG", L"\\SystemRoot\\WEB\\THUMB14.AIM",
       { 46, 150, 58 }, { 10, 40, 14 }, { 70, 170, 50 }, STYLE_AERO, FALSE },
+    /* Apex Plus (Milestone 28): there once its disc has installed them; pictures in its folder */
+#define PLUSWEB(f) SH_PLUS_FOLDER L"\\Themes\\" f
+    { "Helvetica Aqua Aero", "Glossy aqua bubbles, clear water and clean white light", PLUSWEB(L"AQUA.JPG"), PLUSWEB(L"AQUA.AIM"),
+      { 30, 150, 215 }, { 8, 64, 110 }, { 0, 140, 225 }, STYLE_AERO, FALSE, .Look = LOOK_AQUA, .Plus = TRUE },
+    { "Liquid Glass", "Clear glass that bends the light behind it", PLUSWEB(L"LIQUID.JPG"), PLUSWEB(L"LIQUID.AIM"),
+      { 214, 224, 240 }, { 70, 80, 104 }, { 10, 132, 255 }, STYLE_AERO, FALSE, .Look = LOOK_LIQUID, .Plus = TRUE },
+    { "Classic Y2K", "Warm grey buttons and a fading blue title bar, as at the turn of the century", NULL, PLUSWEB(L"Y2K.AIM"),
+      { 10, 36, 106 }, { 212, 208, 200 }, { 10, 36, 106 }, STYLE_CLASSIC, FALSE, .Background = 0xFF3A6EA5, .Look = LOOK_Y2K, .Plus = TRUE },
+    { "Classic 80s", "Thick borders, a dotted desktop and the system font of the first windowing PCs", NULL, PLUSWEB(L"EIGHTIES.AIM"),
+      { 0, 0, 170 }, { 255, 255, 255 }, { 0, 0, 170 }, STYLE_CLASSIC, FALSE, .Look = LOOK_80S, .Plus = TRUE },
+    { "Cow Plex", "Black glass with a cool aqua glow", PLUSWEB(L"PLEX.JPG"), PLUSWEB(L"PLEX.AIM"),
+      { 44, 48, 58 }, { 18, 20, 26 }, { 0, 168, 220 }, STYLE_LUNA, FALSE, .Look = LOOK_PLEX, .Plus = TRUE },
+    { "Cow Slate", "Blue-grey stone, cut smooth", PLUSWEB(L"SLATE.JPG"), PLUSWEB(L"SLATE.AIM"),
+      { 98, 110, 128 }, { 66, 74, 88 }, { 84, 128, 184 }, STYLE_LUNA, FALSE, .Look = LOOK_SLATE, .Plus = TRUE },
+    { "Cow Jade", "Polished green jade and soft light", PLUSWEB(L"JADE.JPG"), PLUSWEB(L"JADE.AIM"),
+      { 38, 140, 108 }, { 16, 82, 64 }, { 30, 150, 118 }, STYLE_LUNA, FALSE, .Look = LOOK_JADE, .Plus = TRUE },
+#undef PLUSWEB
 };
+ULONG ShLook;
 
 SH_SETTINGS ShSettings = { SH_DEFAULT_THEME, 55, TRUE, 1, 0, FALSE };
 SH_COLORS ShColors;
@@ -544,6 +562,7 @@ static VOID ShComputeColors(VOID)
     /* the family's own frame colours */
     ShStyle = t->Style;
     ShDark = t->Dark;
+    ShLook = t->Look;
     ShCrashScreenUpdate();                         /* a stop now looks like this family's */
     ShColors.TitleText = RGB(8, 16, 28);
     ShColors.TitleTextInactive = RGB(70, 84, 100);
@@ -569,7 +588,7 @@ static VOID ShComputeColors(VOID)
         break;
     }
     case STYLE_CLASSIC:
-        ShColors.TitleBar = RGB(0, 0, 128);
+        ShColors.TitleBar = ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : RGB(0, 0, 128);
         ShColors.TitleBarInactive = RGB(128, 128, 128);
         ShColors.TitleText = RGB(255, 255, 255);
         ShColors.TitleTextInactive = RGB(212, 208, 200);
@@ -3024,7 +3043,7 @@ static VOID DrawPreview(PSURFACE s)
         PSHWINDOW w = PvWin[k];
         if (k == PvHot) {
             if (ShStyle == STYLE_LUNA) GdiFillRect(s, c, RGB(49, 106, 197));
-            else if (ShStyle == STYLE_CLASSIC) GdiFillRect(s, c, RGB(0, 0, 128));
+            else if (ShStyle == STYLE_CLASSIC) GdiFillRect(s, c, StyClassicHot());
             else GdiRoundRect(s, c, ShStyle == STYLE_METRO ? 0 : 5, ARGB(60, 255, 255, 255), ARGB(40, 255, 255, 255));
         }
         BOOLEAN white = lightText || (k == PvHot && !PvThumbs());

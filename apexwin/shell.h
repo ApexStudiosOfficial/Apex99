@@ -90,7 +90,12 @@ typedef struct _APX_THEME {
     BOOLEAN Transparency;
     UCHAR MenuStyle;            /* SMS_* */
     BOOLEAN Custom;
+    /* Apex Plus (Milestone 28) */
+    UCHAR Look;                 /* LOOK_*: a variation on its family's drawing */
+    BOOLEAN Plus;               /* only once Apex Plus has installed its themes */
 } APX_THEME;
+enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE };
+extern ULONG ShLook;            /* the current theme's */
 
 /* theme families (style.c) */
 enum { STYLE_AERO, STYLE_FLUENT, STYLE_METRO, STYLE_LUNA, STYLE_CLASSIC, STYLE_COUNT };
@@ -98,8 +103,8 @@ extern const PCSTR ShStyleNames[STYLE_COUNT];
 extern ULONG ShStyle;           /* the current theme's family */
 extern BOOLEAN ShDark;
 
-#define SH_BUILTIN_THEMES 14
-#define SH_THEME_COUNT 22       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
+#define SH_BUILTIN_THEMES 21     /* 14..20: Apex Plus's (Milestone 28) */
+#define SH_THEME_COUNT 29       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
 #define SH_DEFAULT_THEME 5      /* Fluent Dark */
 extern APX_THEME ShThemes[SH_THEME_COUNT];
 
@@ -206,6 +211,11 @@ NTSTATUS ShUninstallProduct(PCSTR Product);         /* removes its files and its
 VOID     ShInstalledChanged(VOID);                  /* re-read programs.ini, rebuild the Start menu */
 VOID     ShRunStartupPrograms(VOID);                /* the installed programs marked "startup" (at boot) */
 BOOLEAN  ShProductInstalled(PCSTR Product);
+/* Apex Plus (Milestone 28) */
+#define SH_PLUS_FOLDER L"C:\\Program Files\\Apex Plus"
+enum { PLUS_THEMECREATOR = 1, PLUS_MEDIACENTER = 2, PLUS_THEMES = 4, PLUS_GAMES = 8 };
+ULONG    ShPlusParts(VOID);                         /* what it added (its folder's PLUS.INI) */
+BOOLEAN  ShPlusHas(ULONG Part);
 NTSTATUS ShRunProgramFile(PCWSTR Path, PCWSTR Document, BOOLEAN Elevated);   /* an Apex program (.EXE) */
 const SH_PROGRAM *ShProgramForFile(PCWSTR Name);    /* the installed program that opens this kind of file */
 NTSTATUS ShDeleteTree(PCWSTR Path);                 /* a folder and everything in it */
@@ -384,6 +394,16 @@ NTSTATUS ShSavePicture(PCWSTR Path, PSURFACE S);       /* .png .jpg .gif .bmp, b
 BOOLEAN  ShIsPictureFileName(PCWSTR Name);
 BOOLEAN  ShIsAudioFileName(PCWSTR Name);
 extern SHWINDOW SolitaireWindow;
+/* playing cards, as Solitaire draws them (Milestone 28: for the Apex Plus card games).
+   Card = suit * 13 + rank: suits clubs, diamonds, hearts, spades; rank 0 = ace .. 12 = king */
+#define SH_CARD_W 71
+#define SH_CARD_H 96
+VOID  ShDrawCard(PSURFACE s, LONG x, LONG y, int Card, BOOLEAN FaceUp);
+VOID  ShDrawCardSpace(PSURFACE s, LONG x, LONG y, BOOLEAN Ring);   /* an empty place for a card */
+ULONG ShCardBackCount(VOID);
+PCSTR ShCardBackName(ULONG i);
+ULONG ShCardBack(VOID);                      /* the back picked in Solitaire (solitaire.ini) */
+VOID  ShSetCardBack(ULONG i);
 VOID    SolitaireInitialize(VOID);
 extern SHWINDOW MediaPlayerWindow;
 VOID    MediaPlayerInitialize(VOID);

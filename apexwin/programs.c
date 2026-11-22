@@ -72,7 +72,7 @@ static PCSTR ProgramComponent(const SH_PROGRAM *p)
         { "mspaint.exe", "Paint" }, { "iexplore.exe", "Browser" }, { "photos.exe", "Media" }, { "wmplayer.exe", "Media" },
         { "sol.exe", "Games" }, { "winmine.exe", "Games" }, { "pinball.exe", "Games" },
     };                                  /* Administrative Tools and Apex Security aren't Setup choices: always there */
-    if (!p->Exe || p->Category == PC_INSTALLED) return NULL;
+    if (!p->Exe || p->Path) return NULL;                       /* an installed program */
     for (ULONG i = 0; i < ARRAYSIZE(map); i++) if (!_stricmp(p->Exe, map[i].Exe)) return map[i].Component;
     return NULL;
 }
@@ -89,7 +89,7 @@ static int ProgramFeature(const SH_PROGRAM *p)
         { "sysadmin.exe", FEAT_SYSADMIN }, { "srvconnect.exe", FEAT_SYSADMIN },
         { "servermanager.exe", FEAT_SERVER }, { "ehshell.exe", FEAT_MEDIACENTER },
     };
-    if (!p->Exe || p->Category == PC_INSTALLED) return -1;
+    if (!p->Exe || p->Path) return -1;
     for (ULONG i = 0; i < ARRAYSIZE(map); i++) if (!_stricmp(p->Exe, map[i].Exe)) return map[i].Feature;
     return -1;
 }
@@ -98,7 +98,12 @@ BOOLEAN ShProgramAvailable(const SH_PROGRAM *p)
 {
     if (p->DiscOnly && !KeHasBootOption("/BOOTMEDIA=CD")) return FALSE;
     int f = ProgramFeature(p);
-    if (f >= 0 && !ShEditionHas((ULONG)f)) return FALSE;
+    if (f >= 0 && !ShEditionHas((ULONG)f)) {
+        /* Apex Plus brings Media Center and Theme Creator to the editions without them */
+        if (f == FEAT_MEDIACENTER) return ShPlusHas(PLUS_MEDIACENTER);
+        if (f == FEAT_ULTIMATE && !_stricmp(p->Exe, "themecreator.exe")) return ShPlusHas(PLUS_THEMECREATOR);
+        return FALSE;
+    }
     PCSTR c = ProgramComponent(p);
     return !c || ShComponentInstalled(c);
 }

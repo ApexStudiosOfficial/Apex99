@@ -287,6 +287,45 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 28 — Apex Plus
+
+A new disc, **ApexPlus.iso**, in the spirit of Microsoft Plus!. Insert it in an installed ApexOS and
+run the Setup for your ApexOS (Setup-x86.exe or Setup-x86-64.exe). Setup lists everything on the
+disc and **skips what you already have**: Theme Creator on Ultimate, Media Center on Media Center
+and Ultimate, and anything an earlier run installed. Everything goes in C:\Program Files\Apex Plus,
+and Programs and Features removes it all again (a Plus theme in use falls back to your edition's
+usual one). Apex Plus isn't for ApexOS Server.
+
+**Themes**, each in its family's tab in Personalize (or `THEME 15`...`THEME 21`):
+
+| Theme | Family | Look |
+|---|---|---|
+| Helvetica Aqua Aero | Aero | aqua glass with pinstripes and a gel shine; round gel caption buttons (red to close); bubbles under a sunlit sea |
+| Liquid Glass | Aero | clear glass that bends the picture behind it near its edges like a lens, with a bright rim; round glass buttons; the taskbar and Start menu too |
+| Classic Y2K | Classic | the turn of the century: warm grey buttons, a long navy-to-sky title fade, a steel blue desktop |
+| Classic 80s | Classic | the first windowing PCs: white windows with thick black lines, solid blue title bars in the system font, no 3D, a dotted desktop |
+| Cow Plex | Kid's Toy | black glass title bars and taskbar lit by an aqua line, over ribbons of light |
+| Cow Slate | Kid's Toy | blue-grey stone, speckled, over layered slate |
+| Cow Jade | Kid's Toy | polished green jade with a deep shine |
+
+The Cows are named for the codename Windows Vista had before it was Vista (and its Plex, Slate and
+Jade looks); all the pictures and art are ApexOS's own, drawn by `tools/mkplus.py`.
+
+**Games**, in the Start menu's Games folder next to Solitaire (they share its cards and card backs):
+
+- **Reversi**: you're black. Beginner, Intermediate or Expert (it looks ahead and values corners,
+  edges and mobility), possible moves shown, Hint (H), Undo, the computer can go first.
+- **FreeCell**: games 1 to 32000, dealt with the familiar shuffle (Select Game, F3), drag cards or
+  runs (as many as the free cells and empty columns allow), double-click to send a card home or to
+  a free cell, cards nobody can need go home by themselves, Undo, Restart, statistics.
+- **Hearts**: you, Willow, Nico and Ezra. Pass three (left, right, across, none), the 2 of clubs
+  leads, no points on the first trick, hearts must be broken, shooting the moon, to 100. Cards you
+  can't play are dimmed, and the status bar says why when you try.
+- **War**: click your deck; ties go to war (three down, one up). Auto Play plays it out.
+
+**Theme Creator** and **Apex Media Center** come with Apex Plus for Home, Professional and
+Workstation. They're part of ApexOS itself: Apex Plus switches them on.
+
 ### Milestone 27 — Red (what you see)
 
 **Shutdown screens for each era** (Personalize → *Shutdown screen*, with a Preview button, or

@@ -449,6 +449,59 @@ PSURFACE GdiMakeMica(PSURFACE Blur, BOOLEAN Dark)
     return out;
 }
 
+/* Liquid Glass (Apex Plus, Milestone 28): clear glass that bends what's behind it near its edges,
+   like a lens, with a bright rim where the light catches it. Sharp is the wallpaper, Blur its
+   blurred copy; Band is how far in from the edge the bending reaches */
+static LONG ISqrt(LONG v) { LONG r = 0, b = 1L << 20; if (v <= 0) return 0; while (b > v) b >>= 2; while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return r; }
+VOID GdiLiquidGlass(PSURFACE S, PSURFACE Sharp, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, LONG Band)
+{
+    RECT c = R;
+    if (!ClipRect(S, &c) || !Blur) return;
+    if (!Sharp) Sharp = Blur;
+    if (Band < 2) Band = 2;
+    ULONG ta = GetA(Tint);
+    LONG maxX = MIN(Sharp->Width, Blur->Width) - 1, maxY = MIN(Sharp->Height, Blur->Height) - 1;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        for (LONG x = c.left; x < c.right; x++) {
+            ULONG cov = RrCoverage(x, y, &R, Radius);
+            if (!cov) continue;
+            /* how far in from the edge (in 1/16 px), and which way is inwards (nx, ny in 1/256) */
+            LONG d, nx = 0, ny = 0;
+            LONG dl = x - R.left, dr = R.right - 1 - x, dt = y - R.top, db = R.bottom - 1 - y;
+            BOOLEAN corner = (dl < Radius || dr < Radius) && (dt < Radius || db < Radius);
+            if (corner) {
+                LONG cx = dl < Radius ? R.left + Radius : R.right - 1 - Radius, cy = dt < Radius ? R.top + Radius : R.bottom - 1 - Radius;
+                LONG vx = cx - x, vy = cy - y, len = ISqrt((vx * vx + vy * vy) * 256);   /* in 1/16 px */
+                d = Radius * 16 - len;
+                if (len) { nx = vx * 4096 / len; ny = vy * 4096 / len; }
+            } else {
+                LONG m = MIN(MIN(dl, dr), MIN(dt, db));
+                d = m * 16;
+                if (m == dl) nx = 256; else if (m == dr) nx = -256; else if (m == dt) ny = 256; else ny = -256;
+            }
+            if (d < 0) d = 0;
+            LONG b16 = Band * 16, k = d < b16 ? b16 - d : 0;            /* 0 inside, up to Band*16 at the edge */
+            LONG push = k * k / b16 * 2;                                 /* in 1/16 px: the lens */
+            LONG sx = x + (nx * push) / (256 * 16), sy = y + (ny * push) / (256 * 16);
+            sx = MAX(0, MIN(sx, maxX));
+            sy = MAX(0, MIN(sy, maxY));
+            ULONG g = Blend(Sharp->Bits[sy * Sharp->Stride + sx], Blur->Bits[sy * Blur->Stride + sx], 110);
+            g = Blend(g, Tint, ta);
+            /* the rim: brightest along the top and left, where the light comes from */
+            if (k) {                                                      /* a thin bright edge, sharpest at the rim */
+                ULONG f = (ULONG)(k * 256 / b16);                           /* 0..256 */
+                f = f * f / 256 * f / 256 * f / 256;
+                if (ny > 0 || nx > 0) g = Blend(g, 0xFFFFFFFF, f * 210 / 256);
+                else g = Blend(g, 0xFF101828, f * 70 / 256);              /* the far edges: a touch of shade */
+            }
+            row[x] = Blend(row[x], g | 0xFF000000, cov);
+        }
+    }
+    GdiRoundFrame(S, R, Radius, ARGB(90, 0, 10, 30));
+    GdiRoundFrame(S, (RECT){ R.left + 1, R.top + 1, R.right - 1, R.bottom - 1 }, Radius > 1 ? Radius - 1 : 0, ARGB(150, 255, 255, 255));
+}
+
 VOID GdiAcrylic(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint)
 {
     RECT c = R;

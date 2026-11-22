@@ -237,6 +237,20 @@ static VOID DrawCard(PSURFACE s, LONG x, LONG y, int c, BOOLEAN Up)
     if (Up) DrawFace(s, x, y, c); else DrawBack(s, x, y);
 }
 
+/* the cards for other card games (Apex Plus, Milestone 28): the same faces, and the back
+   picked in Solitaire's Options */
+static VOID MakeSuits(VOID)
+{
+    if (!SuitBig[0]) for (int i = 0; i < 4; i++) { SuitBig[i] = MakeSuit(i, 30); SuitMid[i] = MakeSuit(i, 16); SuitSmall[i] = MakeSuit(i, 10); }
+}
+static VOID LoadSettings(VOID);
+VOID ShDrawCard(PSURFACE s, LONG x, LONG y, int Card, BOOLEAN FaceUp)
+{
+    if (!SettingsLoaded) LoadSettings();
+    MakeSuits();
+    DrawCard(s, x, y, Card, FaceUp);
+}
+
 static VOID DrawSpace(PSURFACE s, LONG x, LONG y, BOOLEAN Ring)
 {
     RECT r = MakeRect(x, y, CW, CH);
@@ -244,6 +258,12 @@ static VOID DrawSpace(PSURFACE s, LONG x, LONG y, BOOLEAN Ring)
     GdiRoundFrame(s, r, 5, ARGB(120, 255, 255, 255));
     if (Ring) GdiRoundFrame(s, MakeRect(x + 20, y + 32, 31, 31), 15, ARGB(140, 255, 255, 255));
 }
+VOID ShDrawCardSpace(PSURFACE s, LONG x, LONG y, BOOLEAN Ring) { DrawSpace(s, x, y, Ring); }
+static VOID SaveSettings(VOID);
+ULONG ShCardBackCount(VOID) { return BACKS; }
+PCSTR ShCardBackName(ULONG i) { return i < BACKS ? BackNames[i] : NULL; }
+ULONG ShCardBack(VOID) { if (!SettingsLoaded) LoadSettings(); return (ULONG)BackStyle; }
+VOID ShSetCardBack(ULONG i) { if (!SettingsLoaded) LoadSettings(); if (i < BACKS) { BackStyle = (int)i; SaveSettings(); } }
 
 /* ------------------------------------------------------------ layout */
 static LONG ColX(RECT c, int i) { return c.left + 14 + i * (CW + GAP); }
@@ -517,7 +537,7 @@ static RECT MenuRect(RECT c, int i) { static const LONG xs[] = { 0, 50, 116, 162
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    if (!SuitBig[0]) for (int i = 0; i < 4; i++) { SuitBig[i] = MakeSuit(i, 30); SuitMid[i] = MakeSuit(i, 16); SuitSmall[i] = MakeSuit(i, 10); }
+    MakeSuits();
     GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), RGB(245, 246, 248));
     GdiFillRect(s, MakeRect(c.left, c.top + BAR_H - 1, c.right - c.left, 1), RGB(220, 222, 228));
     for (int i = 0; i < MENUS; i++) {

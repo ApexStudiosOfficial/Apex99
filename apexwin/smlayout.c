@@ -537,7 +537,9 @@ static VOID C9Invalidate(RECT m, int Id)
 /* "ApexOS Ultimate" up the banner, bottom to top, in white */
 static VOID C9Banner(PSURFACE s, RECT b)
 {
-    GdiGradientRect(s, b, RGB(16, 132, 208), RGB(0, 0, 128));
+    if (ShLook == LOOK_80S) GdiFillRect(s, b, RGB(0, 0, 170));
+    else if (ShLook == LOOK_Y2K) GdiGradientRect(s, b, RGB(58, 110, 165), RGB(10, 36, 106));
+    else GdiGradientRect(s, b, RGB(16, 132, 208), RGB(0, 0, 128));
     PCSTR ed = ShEffectiveEdition() >= 0 ? ShEditionNames[ShEffectiveEdition()] : NULL;
     LONG w1 = FontMeasure(Apxw.FontUiBold, "ApexOS"), w2 = ed ? FontMeasure(Apxw.FontUi, ed) + 6 : 0;
     LONG tw = w1 + w2 + 4, th = b.right - b.left;
@@ -600,7 +602,7 @@ static VOID C9Paint(PSURFACE s, RECT m, int Hot, int Pressed)
     for (int l = 0; l < C9Levels; l++) {
         C9_MENU *M = &C9[l];
         RECT r = M->Rect;
-        GdiFillRect(s, r, RGB(192, 192, 192));
+        GdiFillRect(s, r, StyClassicFace());
         StyBevel(s, r, TRUE);
         if (l == 0) C9Banner(s, MakeRect(r.left + 3, r.top + 3, C9_BANNER, r.bottom - r.top - 6));
         if (l > 0 && !M->Count) {
@@ -612,7 +614,7 @@ static VOID C9Paint(PSURFACE s, RECT m, int Hot, int Pressed)
             if (C9IsSep(l, i)) { C9Etch(s, ir); continue; }
             BOOLEAN hot = Hot == 1000 + l * 100 + i || C9Open[l] == i || (C9KeyLevel == l && C9KeySel == i);
             BOOLEAN dis = C9Disabled(l, i);
-            if (hot) GdiFillRect(s, ir, RGB(0, 0, 128));
+            if (hot) GdiFillRect(s, ir, StyClassicHot());
             if (l == 0) {
                 PAPXIMAGE ic = C9MainIcon(i);
                 if (ic) GdiDrawImageScaled(s, ic, MakeRect(ir.left + 4, ir.top + 1, 32, 32), dis ? 120 : 255);

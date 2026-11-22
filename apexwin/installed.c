@@ -99,10 +99,11 @@ static VOID Build(VOID)
     ShProgramFolderCount = 0;
     for (ULONG i = 0; i < RecCount && ShProgramCount < SH_MAX_PROGRAMS; i++) {
         IREC *r = &Recs[i];
-        /* its Start menu folder is named after the product */
+        /* its Start menu folder is named after the product; "games" ones join Solitaire in Games */
+        BOOLEAN game = strstr(r->Flags, "games") != NULL;
         ULONG f = 0;
-        while (f < ShProgramFolderCount && _stricmp(ShProgramFolders[f], r->Product)) f++;
-        if (f == ShProgramFolderCount && f < SH_MAX_FOLDERS) { strcpy(ShProgramFolders[f], r->Product); ShProgramFolderCount++; }
+        while (!game && f < ShProgramFolderCount && _stricmp(ShProgramFolders[f], r->Product)) f++;
+        if (!game && f == ShProgramFolderCount && f < SH_MAX_FOLDERS) { strcpy(ShProgramFolders[f], r->Product); ShProgramFolderCount++; }
         if (!r->IconImage && r->Icon[0]) {
             WCHAR leaf[64], p[260];
             RtlAnsiToUnicode(leaf, ARRAYSIZE(leaf), r->Icon);
@@ -117,7 +118,7 @@ static VOID Build(VOID)
         p->Exe = r->Exe;
         p->Description = r->Description;
         p->Icon = &r->IconImage;
-        p->Category = PC_INSTALLED;
+        p->Category = game ? PC_GAMES : PC_INSTALLED;
         p->Folder = (UCHAR)MIN(f, SH_MAX_FOLDERS - 1);
         p->Path = r->Path;
         p->Extensions = r->Extensions[0] ? r->Extensions : NULL;
@@ -166,8 +167,41 @@ VOID ShLoadInstalledPrograms(VOID)
     if (RecCount) DbgPrint("Shell: %u installed programs in %u products\n", RecCount, ShProductCount);
 }
 
+/* Apex Plus (Milestone 28): what its Setup added to this ApexOS, in PLUS.INI in its folder
+   ("Parts=Themes,Games,ThemeCreator,MediaCenter"); uninstalling it takes the folder, and them */
+static ULONG PlusParts;
+static BOOLEAN PlusKnown;
+ULONG ShPlusParts(VOID)
+{
+    if (PlusKnown) return PlusParts;
+    PlusKnown = TRUE;
+    PlusParts = 0;
+    PVOID d;
+    ULONG n;
+    if (!NT_SUCCESS(IoReadWholeFile(SH_PLUS_FOLDER L"\\PLUS.INI", &d, &n))) return 0;
+    static const struct { PCSTR Name; ULONG Bit; } parts[] = {
+        { "ThemeCreator", PLUS_THEMECREATOR }, { "MediaCenter", PLUS_MEDIACENTER }, { "Themes", PLUS_THEMES }, { "Games", PLUS_GAMES },
+    };
+    PCHAR t = d;
+    for (ULONG i = 0; i < n; i++) {
+        if (i && t[i - 1] != '\n' && t[i - 1] != ',' && t[i - 1] != '=') continue;
+        for (ULONG k = 0; k < ARRAYSIZE(parts); k++) {
+            ULONG l = (ULONG)strlen(parts[k].Name);
+            if (i + l <= n && !_strnicmp(t + i, parts[k].Name, l) && (i + l == n || t[i + l] == ',' || t[i + l] == '\r' || t[i + l] == '\n'))
+                PlusParts |= parts[k].Bit;
+        }
+    }
+    ExFreePool(d);
+    return PlusParts;
+}
+BOOLEAN ShPlusHas(ULONG Part) { return (ShPlusParts() & Part) != 0; }
+
 VOID ShInstalledChanged(VOID)
 {
+    PlusKnown = FALSE;
+    /* Apex Plus gone (or its themes): off its theme, onto the edition's usual one */
+    if (!ShThemeAllowed(ShSettings.Theme)) ShApplyThemeEx(ShFirstAllowedTheme(ShEffectiveEdition()));
+    ShThemesChanged();
     ShLoadInstalledPrograms();
     ShInvalidateStartMenu();
     ShInvalidateWindow(&AppWizWindow);
@@ -261,7 +295,7 @@ NTSTATUS ShInstallProductEx(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWST
     WCHAR desk[260];
     if (NT_SUCCESS(st) && ShGetDesktopPath(desk, ARRAYSIZE(desk), TRUE)) {
         for (ULONG i = 0; i < Count; i++)
-            if (Programs[i].Name && Programs[i].Exe && (!Programs[i].Flags || !strstr(Programs[i].Flags, "startup")))
+            if (Programs[i].Name && Programs[i].Exe && (!Programs[i].Flags || (!strstr(Programs[i].Flags, "startup") && !strstr(Programs[i].Flags, "games"))))
                 ShCreateShortcut(desk, Programs[i].Name, Programs[i].Exe);
         ShMakeMissingShortcuts();           /* and remember this product has had them */
         ShFilesChanged();
@@ -451,7 +485,7 @@ VOID ShMakeMissingShortcuts(VOID)
             if ((i == 0 || old[i - 1] == '\n') && !_strnicmp(old + i, prod, pl) && (i + pl == oldLen || old[i + pl] == '\r' || old[i + pl] == '\n')) seen = TRUE;
         if (seen) continue;
         for (ULONG i = 0; i < RecCount; i++) {
-            if (_stricmp(Recs[i].Product, prod) || strstr(Recs[i].Flags, "startup")) continue;
+            if (_stricmp(Recs[i].Product, prod) || strstr(Recs[i].Flags, "startup") || strstr(Recs[i].Flags, "games")) continue;
             if (NT_SUCCESS(ShCreateShortcut(desk, Recs[i].Name, Recs[i].Exe))) made = TRUE;
         }
         if (n + pl + 3 < sizeof(add)) n += (ULONG)_snprintf(add + n, sizeof(add) - n, "%s\r\n", prod);

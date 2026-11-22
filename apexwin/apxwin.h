@@ -49,6 +49,7 @@ VOID     GdiGradientRect(PSURFACE S, RECT R, ULONG Top, ULONG Bottom);
 VOID     GdiRoundRect(PSURFACE S, RECT R, LONG Radius, ULONG Top, ULONG Bottom);
 VOID     GdiRoundFrame(PSURFACE S, RECT R, LONG Radius, ULONG Color);
 VOID     GdiGlass(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, ULONG Gloss);
+VOID     GdiLiquidGlass(PSURFACE S, PSURFACE Sharp, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, LONG Band);   /* Milestone 28 */
 VOID     GdiCopySurface(PSURFACE Dst, PSURFACE Src, RECT R);
 VOID     GdiBlit(PSURFACE Dst, LONG X, LONG Y, PSURFACE Src);
 VOID     GdiCrossfade(PSURFACE Dst, PSURFACE A, PSURFACE B, ULONG T);   /* T 0..256 */

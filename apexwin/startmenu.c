@@ -401,7 +401,7 @@ static VOID PaintPicture(PSURFACE s, RECT m, int Hot)
     RECT p = PictureRect(m);
     RECT f = InflateRectR(p, 4);
     if (ShStyle == STYLE_LUNA) GdiRoundRect(s, f, 3, RGB(255, 255, 255), RGB(220, 230, 250));
-    else if (ShStyle == STYLE_CLASSIC) { GdiFillRect(s, f, RGB(192, 192, 192)); StyBevel(s, f, FALSE); }
+    else if (ShStyle == STYLE_CLASSIC) { GdiFillRect(s, f, StyClassicFace()); StyBevel(s, f, FALSE); }
     else {
         GdiRoundRect(s, f, 5, ARGB(140, 255, 255, 255), ARGB(70, 255, 255, 255));
         GdiRoundFrame(s, f, 5, ARGB(160, 40, 50, 60));

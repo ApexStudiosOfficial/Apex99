@@ -6,7 +6,7 @@
  */
 #include "shell.h"
 
-enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_DARKAPPS, EL_LINK = 40, EL_TAB = 50,
+enum { EL_THEME = 200, EL_PAGEPREV = 190, EL_PAGENEXT, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_DARKAPPS, EL_LINK = 40, EL_TAB = 50,
        EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120 };
 
 /* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
@@ -28,11 +28,28 @@ static ULONG Family = STYLE_FLUENT;         /* the tab being shown */
 static const ULONG TabOrder[STYLE_COUNT] = { STYLE_FLUENT, STYLE_AERO, STYLE_METRO, STYLE_LUNA, STYLE_CLASSIC };
 
 /* the themes in the family being shown */
-static ULONG FamilyThemes(ULONG *Out)
+static ULONG AllFamilyThemes(ULONG *Out)
 {
     ULONG n = 0;
     for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemes[i].Style == Family && ShThemeAllowed(i)) Out[n++] = i;
     return n;
+}
+/* six to a page (Apex Plus gives Aero eight): the page being shown */
+#define PER_PAGE 6
+static ULONG Page, PageFamily = (ULONG)-1;
+static ULONG Pages(VOID) { ULONG l[SH_THEME_COUNT], n = AllFamilyThemes(l); return MAX(1u, (n + PER_PAGE - 1) / PER_PAGE); }
+static ULONG FamilyThemes(ULONG *Out)
+{
+    ULONG all[SH_THEME_COUNT], n = AllFamilyThemes(all);
+    if (PageFamily != Family) {                         /* a new tab: the page with the current theme */
+        PageFamily = Family;
+        Page = 0;
+        for (ULONG i = 0; i < n; i++) if (all[i] == ShSettings.Theme) Page = i / PER_PAGE;
+    }
+    if (Page * PER_PAGE >= n) Page = 0;
+    ULONG k = 0;
+    for (ULONG i = Page * PER_PAGE; i < n && k < PER_PAGE; i++) Out[k++] = all[i];
+    return k;
 }
 
 /* the families this edition has themes in, in tab order */
@@ -77,6 +94,7 @@ static RECT ExitCombo(RECT c) { return MakeRect(c.left + 160, ScreensTop(c) + 72
 static RECT ExitPreview(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 72, 90, 26); }
 static PCSTR const ExitShort[EXIT_STYLES + 1] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
                                                   "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 9x)", "Match the theme" };
+static RECT PageArrow(RECT c, BOOLEAN Next) { return MakeRect(Next ? c.right - 30 : c.left + 8, c.top + 100 + TILE_H - 20, 22, 40 + TILE_G); }
 static RECT LinkRect(RECT c, int i) { return MakeRect(c.left + 16 + i * 150, c.bottom - 58, 142, 50); }
 static RECT StatusRectP(RECT c) { return MakeRect(c.left + 24, c.bottom - 74, c.right - c.left - 200, 14); }
 
@@ -165,6 +183,23 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     }
     ULONG list[SH_THEME_COUNT], n = FamilyThemes(list);
     for (ULONG i = 0; i < n; i++) PaintTile(w, s, c, i, list[i]);
+    if (Pages() > 1) {                                  /* more than six: arrows to the other page */
+        for (int k = 0; k < 2; k++) {
+            RECT a = PageArrow(c, k == 1);
+            BOOLEAN on = k == 1 ? Page + 1 < Pages() : Page > 0;
+            BOOLEAN hot = on && w->Hot == EL_PAGEPREV + k;
+            if (hot) GdiRoundRect(s, a, 4, ShColors.HotTop, ShColors.HotBottom);
+            ULONG ink = on ? RGB(60, 74, 92) : RGB(200, 206, 214);
+            LONG cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2, d = k == 1 ? 1 : -1;
+            for (int t = 0; t < 2; t++) {
+                GdiLine(s, cx - 3 * d + t, cy - 7, cx + 4 * d + t, cy, ink);
+                GdiLine(s, cx + 4 * d + t, cy, cx - 3 * d + t, cy + 7, ink);
+            }
+        }
+        CHAR pg[24];
+        _snprintf(pg, sizeof(pg), "Page %u of %u", Page + 1, Pages());
+        FontDraw(s, Apxw.FontSmall, c.right - 24 - FontMeasure(Apxw.FontSmall, pg), c.top + 52, pg, RGB(110, 120, 132));
+    }
 
     /* glass */
     LONG gy = GlassTop(c);
@@ -257,6 +292,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     { ULONG tabs[STYLE_COUNT], nt = Tabs(tabs); for (int i = 0; i < (int)nt; i++) { RECT r = TabRect(c, i); if (PtInRect(&r, x, y)) return EL_TAB + i; } }
     ULONG list[SH_THEME_COUNT], n = FamilyThemes(list);
     for (ULONG i = 0; i < n; i++) { RECT r = TileRect(c, i); if (PtInRect(&r, x, y)) return EL_THEME + (int)list[i]; }
+    if (Pages() > 1) for (int k = 0; k < 2; k++) { RECT a = PageArrow(c, k == 1); if (PtInRect(&a, x, y)) return EL_PAGEPREV + k; }
     RECT r = SliderHitRect(c);
     if (PtInRect(&r, x, y)) return EL_SLIDER;
     r = CheckRect(c);
@@ -304,7 +340,10 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
-    if (id >= EL_THEME && id < EL_THEME + SH_THEME_COUNT) {
+    if (id == EL_PAGEPREV || id == EL_PAGENEXT) {
+        if (id == EL_PAGENEXT && Page + 1 < Pages()) Page++;
+        else if (id == EL_PAGEPREV && Page > 0) Page--;
+    } else if (id >= EL_THEME && id < EL_THEME + SH_THEME_COUNT) {
         if ((ULONG)(id - EL_THEME) != ShSettings.Theme) {
             ShApplyTheme((ULONG)(id - EL_THEME), TRUE);
             ShSaveSettings();

@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 27
+MILESTONE    := 28
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -74,7 +74,7 @@ BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.F
 .PHONY: all clean office games ga testiso
 EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate
 X86_ISOS  := $(foreach e,$(EDITIONS),$(B)/ApexOS-$(e)-$(ARCH).iso)
-all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso
+all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso $(B)/ApexPlus.iso
 editions: $(X86_ISOS)
 office: $(B)/ApexOffice.iso
 ga: $(B)/ApexGuestAdditions.iso
@@ -493,6 +493,33 @@ $(B)/ApexGames.iso: $(GAMES_FILES) $(B)/games.stamp tools/mkiso.py
 	APEX_VOLID=APEX_GAMES $(PY) tools/mkiso.py $(B)/games/disc - $@
 games: $(B)/ApexGames.iso
 
+# ------------------------------------------------------------------ the Apex Plus disc (Milestone 28)
+# Like Microsoft Plus!: themes, games, and Theme Creator and Apex Media Center for the editions
+# without them. SETUP.EXE and the games are Apex programs, so each architecture has its own
+# folder of games (PLUS, PLUS64); icons and the themes' pictures are shared.
+define PLUSPROGRAM
+$(B)/plus/disc/$(1): $(patsubst %.c,$(B)/pobj/%.o,$(2)) $(B)/sdk/APEXOS.DLL
+	@mkdir -p $$(dir $$@)
+	$(LD) -m $(PEEMU) --no-leading-underscore --dll --subsystem windows -e ProgramMain --image-base 0x10000000 -s \
+	    --section-alignment 0x1000 --file-alignment 0x200 -nostdlib -o $$@ $$(filter %.o,$$^) $(B)/sdk/APEXOS.DLL
+	@echo "$(1): $$$$(stat -c %s $$@) bytes"
+endef
+$(B)/pobj/plus/%.o: PCFLAGS += -Iplus/common
+$(B)/pobj/plus/%.o: plus/common/pg.h
+PLUSDIR     := $(if $(filter x86-64,$(ARCH)),PLUS64,PLUS)
+PLUS_COMMON := plus/common/pg.c
+PLUS_GAMES  := WAR REVERSI FREECELL HEARTS
+$(eval $(call PLUSPROGRAM,SETUP.EXE,$(wildcard plus/setup/*.c)))
+$(foreach g,$(PLUS_GAMES),$(eval $(call PLUSPROGRAM,$(PLUSDIR)/$(g).EXE,plus/$(shell echo $(g) | tr A-Z a-z)/$(shell echo $(g) | tr A-Z a-z).c $(PLUS_COMMON))))
+PLUS_FILES  := $(B)/plus/disc/SETUP.EXE $(foreach g,$(PLUS_GAMES),$(B)/plus/disc/$(PLUSDIR)/$(g).EXE)
+$(B)/plus.stamp: tools/mkplus.py tools/mkassets.py $(wildcard assets/plus/*)
+	@mkdir -p $(B)/plus/disc
+	$(PY) tools/mkplus.py $(B)/plus/disc
+	@touch $@
+$(B)/ApexPlus.iso: $(PLUS_FILES) $(B)/plus.stamp tools/mkiso.py
+	APEX_VOLID=APEX_PLUS $(PY) tools/mkiso.py $(B)/plus/disc - $@
+plus: $(B)/ApexPlus.iso
+
 # RetroArch (GPLv3; RA_DIR) with ApexOS drivers (games/retroarch), loading libretro cores with sdk/px/dl.c
 RA_DIR   ?= ext/retroarch
 RA_OBJ   := $(B)/raobj
@@ -516,11 +543,12 @@ release:
 	$(MAKE) ARCH=x86-64 all
 	rm -rf $(REL) && mkdir -p $(REL)/discs
 	cp $(foreach e,Full $(EDITIONS),build/ApexOS-$(e)-x86.iso build64/ApexOS-$(e)-x86-64.iso) $(REL)/
-	for d in ga office games; do $(PY) tools/mkdual.py build/$$d/disc build64/$$d/disc $(REL)/discs/$$d || exit 1; done
+	for d in ga office games plus; do $(PY) tools/mkdual.py build/$$d/disc build64/$$d/disc $(REL)/discs/$$d || exit 1; done
 	APEX_VOLID=APEX_GUESTADD $(PY) tools/mkiso.py $(REL)/discs/ga - $(REL)/ApexGuestAdditions.iso
 	for e in Personal Professional Web Complete; do printf 'Edition=%s\r\n' $$e > $(REL)/discs/office/EDITION.INI; APEX_VOLID=APEX_OFFICE $(PY) tools/mkiso.py $(REL)/discs/office - $(REL)/ApexOffice-$$e.iso || exit 1; done
 	rm -f $(REL)/discs/office/EDITION.INI
 	APEX_VOLID=APEX_GAMES $(PY) tools/mkiso.py $(REL)/discs/games - $(REL)/ApexGames.iso
+	APEX_VOLID=APEX_PLUS $(PY) tools/mkiso.py $(REL)/discs/plus - $(REL)/ApexPlus.iso
 	cp docs/ProductKeys.txt $(REL)/
 	rm -rf $(REL)/discs
 .PHONY: release
