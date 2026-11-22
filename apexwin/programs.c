@@ -8,6 +8,8 @@
 #include "asp.h"
 
 static VOID OpenSystem(VOID) { ShOpenWindow(&SysCheckWindow); }
+static VOID MagnifierStart(VOID) { ShSetMagnifier(Apxw.Zoom > 100 ? 100 : 200); }      /* Milestone 37 */
+static VOID NarratorStart(VOID) { ShSetNarrator(!ShNarratorOn); }
 static VOID OpenDiskMgmt(VOID) { AdminToolsShow(0); }
 static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
 

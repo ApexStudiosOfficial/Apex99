@@ -69,7 +69,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     ModeText(b, sizeof(b), Pending < Modes.Count ? Pending : 0);
     ShDrawCombo(s, ResRect(c), b, w->Hot == DS_RES && (Modes.CanChange || Modes.AtStartup), Modes.CanChange || Modes.AtStartup);
     FontDraw(s, Apxw.FontUi, c.left + 40, y + 68, "Scale:", RGB(20, 20, 20));        /* display scaling (Milestone 27) */
-    _snprintf(b, sizeof(b), "%u%%%s", Apxw.Scale, Apxw.Scale == 100 ? " (Recommended)" : "");
+    _snprintf(b, sizeof(b), "%u%%%s", Apxw.Scale, Apxw.Scale == (Apxw.Video.Width >= 3840 ? 200u : Apxw.Video.Width >= 2560 ? 150u : 100u) ? " (Recommended)" : "");
     ShDrawCombo(s, ScaleRect(c), b, w->Hot == DS_SCALE, Apxw.Video.BitsPerPixel == 32);
     if (Modes.AtStartup)
         FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display changes resolution when ApexOS starts: pick one, then restart.",
@@ -196,13 +196,17 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         RECT r = ResRect(c);
         ShShowPopupMenu(w, m, MIN(Modes.Count, 16u), r.left, r.bottom + 1);
     } else if (id == DS_SCALE && Apxw.Video.BitsPerPixel == 32) {
-        static SH_MENU_ITEM m[4];
-        static const PCSTR names[4] = { "100% (Recommended)", "125%", "150%", "200%" };
-        static const ULONG pct[4] = { 100, 125, 150, 200 };
+        /* the bigger sizes are for high-resolution screens (Milestone 37: 175% to 300%, for 4K) */
+        static SH_MENU_ITEM m[8];
+        static CHAR names[8][32];
+        static const ULONG pct[8] = { 100, 125, 150, 175, 200, 225, 250, 300 };
+        ULONG rec = Apxw.Video.Width >= 3840 ? 200 : Apxw.Video.Width >= 2560 ? 150 : 100;
         int k = 0;
-        for (int i = 0; i < 4; i++)
-            if (pct[i] == 100 || (Apxw.Video.Width * 100 / pct[i] >= 800 && Apxw.Video.Height * 100 / pct[i] >= 600))
+        for (int i = 0; i < 8; i++)
+            if (pct[i] == 100 || (Apxw.Video.Width * 100 / pct[i] >= 800 && Apxw.Video.Height * 100 / pct[i] >= 600)) {
+                _snprintf(names[i], sizeof(names[i]), "%u%%%s", pct[i], pct[i] == rec ? " (Recommended)" : "");
                 m[k++] = (SH_MENU_ITEM){ names[i], CMD_SCALE + (int)pct[i], FALSE, Apxw.Scale == pct[i], .Radio = TRUE };
+            }
         RECT r = ScaleRect(c);
         ShShowPopupMenu(w, m, (ULONG)k, r.left, r.bottom + 1);
     } else if (id == DS_ANIM) { ShAnimations = !ShAnimations; ShSaveSettings(); }
@@ -251,7 +255,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 static VOID Menu(PSHWINDOW w, int Cmd)
 {
     if (Cmd >= CMD_RES && Cmd < CMD_RES + (int)Modes.Count) Pending = (ULONG)(Cmd - CMD_RES);
-    else if (Cmd >= CMD_SCALE && Cmd <= CMD_SCALE + 200) {               /* applies at once, like Windows 10 */
+    else if (Cmd >= CMD_SCALE && Cmd <= CMD_SCALE + 300) {               /* applies at once, like Windows 10 */
         NTSTATUS st = ShSetDisplayScale((ULONG)(Cmd - CMD_SCALE));
         if (NT_SUCCESS(st)) { ShSaveSettings(); Center(w); }
         else ShErrorBox(w, "Display", "That scale needs a bigger screen: it would leave less than 800 x 600 to work in.");

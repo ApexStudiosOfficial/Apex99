@@ -11,26 +11,77 @@ extern VOID DesktopThread(PVOID Context);
 
 /* ------------------------------------------------------------ presentation */
 
-/* display scaling (Milestone 27): the desktop is drawn at Width x Height and enlarged to the
-   screen as it's shown - smoothly (bilinear) at 125% and 150%, pixel for pixel doubled at 200% */
-static VOID PresentScaled(PSURFACE Src, RECT R, PUCHAR fb, ULONG pitch, BOOLEAN swap)
+/* ------------------------------------------------------------ colour filters (Milestone 37)
+   High contrast: lightness turned over with the hue kept (white pages go black, black text goes
+   white, blue stays blue), then the contrast pushed hard, so text stands out on everything, the
+   programs' own drawing included. The colour-blindness filters move what one kind of cone can't
+   tell apart into colours it can (daltonizing). */
+static UCHAR HcCurve[256];
+static BOOLEAN HcReady;
+
+static ULONG FilterPixel(ULONG c, ULONG f)
 {
-    ULONG sc = Apxw.Scale;
+    LONG r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    switch (f) {
+    case APXW_FILTER_HIGHCONTRAST: {
+        if (!HcReady) {
+            for (int i = 0; i < 256; i++) { int v = (i - 48) * 255 / (255 - 96); HcCurve[i] = (UCHAR)(v < 0 ? 0 : v > 255 ? 255 : v); }
+            HcReady = TRUE;
+        }
+        LONG mx = MAX(r, MAX(g, b)), mn = MIN(r, MIN(g, b)), k = 255 - mx - mn;
+        r = HcCurve[r + k]; g = HcCurve[g + k]; b = HcCurve[b + k];
+        break;
+    }
+    case APXW_FILTER_INVERT: r = 255 - r; g = 255 - g; b = 255 - b; break;
+    case APXW_FILTER_GRAY: r = g = b = (77 * r + 150 * g + 29 * b) >> 8; break;
+    case APXW_FILTER_GRAYINVERT: r = g = b = 255 - ((77 * r + 150 * g + 29 * b) >> 8); break;
+    case APXW_FILTER_DEUTERANOPIA: case APXW_FILTER_PROTANOPIA: case APXW_FILTER_TRITANOPIA: {
+        /* what that eye sees (Machado-style matrices, x1000), and the difference shifted into the channels it can see */
+        static const SHORT sim[3][9] = {
+            { 367, 861, -228, 280, 673, 47, -12, 43, 969 },          /* deuteranopia */
+            { 152, 1053, -205, 115, 786, 99, -4, -48, 1052 },        /* protanopia */
+            { 1256, -77, -179, -78, 931, 148, 5, 691, 304 } };       /* tritanopia */
+        const SHORT *m = sim[f - APXW_FILTER_DEUTERANOPIA];
+        LONG sr = (m[0] * r + m[1] * g + m[2] * b) / 1000, sg = (m[3] * r + m[4] * g + m[5] * b) / 1000, sb = (m[6] * r + m[7] * g + m[8] * b) / 1000;
+        LONG er = r - sr, eg = g - sg, eb = b - sb;
+        if (f == APXW_FILTER_TRITANOPIA) { r += (er * 7 + eg * 7) / 10; g += eb * 7 / 10 / 2; }
+        else { g += er * 7 / 10; b += er * 7 / 10 + eg * 7 / 10 / 2; }
+        r = CLAMP(r, 0, 255); g = CLAMP(g, 0, 255); b = CLAMP(b, 0, 255);
+        break;
+    }
+    }
+    return ((ULONG)r << 16) | ((ULONG)g << 8) | (ULONG)b;
+}
+
+static inline ULONG ShadeColor(ULONG c, BOOLEAN night, ULONG filter)
+{
+    if (filter) c = FilterPixel(c, filter);
+    if (night) c = (c & 0xFF0000) | ((((c >> 8) & 255) * 225 >> 8) << 8) | ((c & 255) * 150 >> 8);
+    return c;
+}
+
+/* display scaling (Milestone 27) and Magnifier (Milestone 37): the desktop is drawn at Width x Height
+   and enlarged to the screen as it's shown, F percent, from (OX, OY) - smoothly (bilinear) at in-between
+   sizes, pixel for pixel at whole multiples */
+static VOID PresentScaled(PSURFACE Src, RECT R, PUCHAR fb, ULONG pitch, BOOLEAN swap, ULONG F, LONG OX, LONG OY)
+{
     LONG pw = (LONG)Apxw.Video.Width, ph = (LONG)Apxw.Video.Height;
-    LONG x0 = MAX(0, (LONG)(R.left * sc / 100) - 1), y0 = MAX(0, (LONG)(R.top * sc / 100) - 1);
-    LONG x1 = MIN(pw, (LONG)((R.right * sc + 99) / 100) + 1), y1 = MIN(ph, (LONG)((R.bottom * sc + 99) / 100) + 1);
+    LONG x0 = MAX(0, (LONG)((R.left - OX) * (LONG)F / 100) - 1), y0 = MAX(0, (LONG)((R.top - OY) * (LONG)F / 100) - 1);
+    LONG x1 = MIN(pw, (LONG)(((R.right - OX) * (LONG)F + 99) / 100) + 1), y1 = MIN(ph, (LONG)(((R.bottom - OY) * (LONG)F + 99) / 100) + 1);
+    if (x0 >= x1 || y0 >= y1) return;
     LONG sw = Src->Width, sh = Src->Height;
-    BOOLEAN night = ShNightLight;
+    BOOLEAN night = ShNightLight, whole = F % 100 == 0;
+    ULONG filter = Apxw.Filter;
     for (LONG y = y0; y < y1; y++) {
         PULONG dst = (PULONG)(fb + y * pitch);
-        LONG fy = (LONG)((ULONGLONG)y * 100 * 256 / sc) - (sc == 200 ? 0 : 128);       /* 8.8 fixed point, pixel centres */
+        LONG fy = OY * 256 + (LONG)((ULONGLONG)y * 100 * 256 / F) - (whole ? 0 : 128);       /* 8.8 fixed point, pixel centres */
         if (fy < 0) fy = 0;
-        LONG sy = MIN(fy >> 8, sh - 1), sy1 = MIN(sy + 1, sh - 1), ty = sc == 200 ? 0 : fy & 255;
+        LONG sy = MIN(fy >> 8, sh - 1), sy1 = MIN(sy + 1, sh - 1), ty = whole ? 0 : fy & 255;
         PULONG r0 = Src->Bits + sy * Src->Stride, r1 = Src->Bits + sy1 * Src->Stride;
         for (LONG x = x0; x < x1; x++) {
-            LONG fx = (LONG)((ULONGLONG)x * 100 * 256 / sc) - (sc == 200 ? 0 : 128);
+            LONG fx = OX * 256 + (LONG)((ULONGLONG)x * 100 * 256 / F) - (whole ? 0 : 128);
             if (fx < 0) fx = 0;
-            LONG sx = MIN(fx >> 8, sw - 1), sx1 = MIN(sx + 1, sw - 1), tx = sc == 200 ? 0 : fx & 255;
+            LONG sx = MIN(fx >> 8, sw - 1), sx1 = MIN(sx + 1, sw - 1), tx = whole ? 0 : fx & 255;
             ULONG c;
             if (!tx && !ty) c = r0[sx];
             else {
@@ -41,7 +92,7 @@ static VOID PresentScaled(PSURFACE Src, RECT R, PUCHAR fb, ULONG pitch, BOOLEAN 
                 ULONG bb = ((a & 255) * wa + (b & 255) * wb + (cc & 255) * wc + (d & 255) * wd) >> 16;
                 c = (rr << 16) | (gg << 8) | bb;
             }
-            if (night) c = (c & 0xFF0000) | ((((c >> 8) & 255) * 225 >> 8) << 8) | ((c & 255) * 150 >> 8);
+            if (night || filter) c = ShadeColor(c, night, filter);
             dst[x] = swap ? (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16) : c;
         }
     }
@@ -64,17 +115,22 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
     PUCHAR fb = Apxw.Video.FrameBuffer;
     ULONG pitch = Apxw.Video.Pitch;
     BOOLEAN swap = Apxw.Video.RedPosition == 0 && Apxw.Video.BluePosition == 16;
-    if (Apxw.Scale > 100 && Apxw.Video.BitsPerPixel == 32) { PresentScaled(Src, R, fb, pitch, swap); return; }
+    if ((Apxw.Scale > 100 || Apxw.Zoom > 100) && Apxw.Video.BitsPerPixel == 32) {
+        ULONG z = Apxw.Zoom > 100 ? Apxw.Zoom : 100;
+        PresentScaled(Src, R, fb, pitch, swap, Apxw.Scale * z / 100, z > 100 ? Apxw.ViewX : 0, z > 100 ? Apxw.ViewY : 0);
+        return;
+    }
     LONG w = R.right - R.left;
     if (Apxw.Video.BitsPerPixel == 32) {
         for (LONG y = R.top; y < R.bottom; y++) {
             PULONG dst = (PULONG)(fb + y * pitch) + R.left;
             PULONG src = Src->Bits + y * Src->Stride + R.left;
-            if (ShNightLight) {                       /* Night light (Milestone 27): less blue, a little less green */
+            if (ShNightLight || Apxw.Filter) {        /* Night light (Milestone 27), colour filters (Milestone 37) */
+                BOOLEAN night = ShNightLight;
+                ULONG filter = Apxw.Filter;
                 for (LONG x = 0; x < w; x++) {
-                    ULONG c = src[x];
-                    ULONG r = (c >> 16) & 255, g = ((c >> 8) & 255) * 225 >> 8, b = (c & 255) * 150 >> 8;
-                    dst[x] = swap ? (b << 16) | (g << 8) | r : (r << 16) | (g << 8) | b;
+                    ULONG c = ShadeColor(src[x], night, filter);
+                    dst[x] = swap ? (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16) : c;
                 }
             } else if (!swap) memcpy(dst, src, w * 4);
             else for (LONG x = 0; x < w; x++) {
@@ -200,7 +256,7 @@ NTSTATUS ApxwSetMode(ULONG Width, ULONG Height)
 
 NTSTATUS ApxwSetScale(ULONG Percent)
 {
-    if (Percent != 100 && Percent != 125 && Percent != 150 && Percent != 200) return STATUS_INVALID_PARAMETER;
+    if (Percent < 100 || Percent > 300 || Percent % 25) return STATUS_INVALID_PARAMETER;      /* 100% to 300%, in 25% steps */
     if (Percent != 100 && Apxw.Video.BitsPerPixel != 32) return STATUS_NOT_SUPPORTED;
     ULONG lw = Apxw.Video.Width * 100 / Percent, lh = Apxw.Video.Height * 100 / Percent;
     if (Percent != 100 && (lw < 800 || lh < 600)) return STATUS_NOT_SUPPORTED;   /* like Windows: only scales that leave a usable desktop */
@@ -242,6 +298,7 @@ NTSTATUS ApxwInitialize(VOID)
     Apxw.Width = fb->Width;
     Apxw.Height = fb->Height;
     Apxw.Scale = 100;
+    Apxw.Zoom = 100;
 
     Apxw.Back = GdiCreateSurface(Apxw.Width, Apxw.Height);
     Apxw.Scratch = GdiCreateSurface(Apxw.Width, Apxw.Height);

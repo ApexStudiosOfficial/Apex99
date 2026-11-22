@@ -83,6 +83,7 @@ static const CPL_CATEGORY Categories[] = {
     { "Programs", &ShIcons.Setup, { "Programs and Features" } },
     { "User Accounts", &ShIcons.Users, { "User Accounts", "Login Screen" } },
     { "Clock and Region", &ShIcons.Clock, { "Date and Time" } },
+    { "Ease of Access", &ShIcons.Ease, { "Ease of Access Center" } },
     { "Appearance and Personalization", &ShIcons.CPanel,
       { "Personalization", "Desktop Background", "Window Color", "Screen Saver", "Taskbar and Start Menu" } },
 };

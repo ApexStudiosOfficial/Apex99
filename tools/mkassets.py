@@ -363,6 +363,24 @@ def icon_clock(N=256):
     return im
 
 
+def icon_ease(N=256):
+    """Ease of Access (Milestone 37): a person, arms and legs out, in a blue circle"""
+    s = N / 48
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    disc = Image.new('L', (N, N), 0)
+    ImageDraw.Draw(disc).ellipse([3*s, 3*s, 45*s, 45*s], fill=255)
+    im = Image.alpha_composite(im, _shadow(disc, N, (0, int(1.5*s)), int(2*s), 90))
+    im = Image.alpha_composite(im, _grad_fill(N, (3*s, 3*s, 45*s, 45*s), (60, 150, 240, 255), (16, 84, 176, 255), disc))
+    d = ImageDraw.Draw(im)
+    w = (255, 255, 255, 255)
+    d.ellipse([20.5*s, 8*s, 27.5*s, 15*s], fill=w)                                   # the head
+    d.line([(11*s, 19*s), (37*s, 19*s)], fill=w, width=int(3.2*s))                  # the arms
+    d.rectangle([21.4*s, 18*s, 26.6*s, 29*s], fill=w)                               # the body
+    d.line([(22.5*s, 28*s), (16.5*s, 39.5*s)], fill=w, width=int(3.4*s))            # the legs
+    d.line([(25.5*s, 28*s), (31.5*s, 39.5*s)], fill=w, width=int(3.4*s))
+    return im
+
+
 def icon_special_folder(kind, N=256):
     """a user folder: the folder with an emblem on its front (Desktop, Downloads, Documents...)"""
     im = icon_folder(N)
@@ -1224,7 +1242,7 @@ def make_icons(root):
                      (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
                      (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
                      (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16'),
-                     (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16')):
+                     (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16'), (icon_ease, 'EASE', 'EASE16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))

@@ -375,6 +375,13 @@ VOID ShMessageBox(PSHWINDOW Owner, PCSTR Title, PCSTR Text, SH_MB_ICON Icon, PCS
     MsgBoxWindow.Title = Mb.Title;
     CenterOn(&MsgBoxWindow, Owner, cw + 2 * FRAME, ch + TITLE_H + FRAME);
     OpenModal(&MsgBoxWindow, Owner);
+    if (ShNarratorOn) {                                  /* Narrator reads the whole message, and the buttons (Milestone 37) */
+        CHAR say[700];
+        ULONG n = (ULONG)_snprintf(say, sizeof(say), "%s. %s. Buttons:", Title, Text);
+        for (int i = 0; i < Mb.Count && n + 30 < sizeof(say); i++) n += (ULONG)_snprintf(say + n, sizeof(say) - n, " %s,", Mb.Buttons[i]);
+        ShSpeak(say);
+        ShNarratorSpoken(&MsgBoxWindow);
+    }
     /* each kind of message has its own system sound, like MessageBeep */
     if (Icon == MB_ICON_ERROR) ShPlaySound(SND_CRITICAL);
     else if (Icon == MB_ICON_WARNING) ShPlaySound(SND_EXCLAIM);

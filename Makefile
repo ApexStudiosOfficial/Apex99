@@ -61,7 +61,11 @@ LDRCFLAGS := $(subst $(ARCHC),-m32 -march=i686,$(COMMON_CFLAGS)) -Os
 
 W32_C      := $(wildcard apexwin/w32/*.c)
 ACPICA_C   := $(filter-out ext/acpica/components/resources/rsdump.c,$(wildcard ext/acpica/components/*/*.c))
-KERNEL_C   := $(ACPICA_C) $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
+# Narrator's voice (Milestone 37): Flite, its US English and the kal diphone voice (the _raw, _huff_table
+# and _num_bytes files are pieces cmu_lex.c includes)
+FLITE_C    := $(filter-out %_raw.c %_huff_table.c %_num_bytes.c,$(wildcard ext/flite/src/*/*.c) $(wildcard ext/flite/lang/*/*.c)) \
+              apexwin/narrator/flitefile.c apexwin/narrator/nfsynth.c
+KERNEL_C   := $(ACPICA_C) $(FLITE_C) apexwin/narrator/narrator.c $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
 W32_ASM    := $(if $(filter x86-64,$(ARCH)),$(wildcard apexwin/w32/amd64/*.asm),$(wildcard apexwin/w32/*.asm))
 KERNEL_ASM := kernel/ke/$(ASMDIR)/trap.asm $(if $(filter x86-64,$(ARCH)),kernel/px/amd64/pxentry.asm apexwin/amd64/wow64.asm,kernel/px/pxentry.asm) $(W32_ASM)
 SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet/port/*.cpp)
@@ -129,6 +133,17 @@ $(B)/APXHYB.BIN: boot/mbr/mbr.asm
 
 # ------------------------------------------------------------------ kernel
 # ACPICA (ext/acpica, Milestone 35) and its OS layer (kernel/acpi): ACPICA's headers, not ApexOS's
+FLCFLAGS := $(filter-out -mgeneral-regs-only -Wall -Wextra,$(KCFLAGS)) $(X87) -w -nostdinc \
+    -isystem $(shell $(CC) $(ARCHC) -print-file-name=include) -Iapexwin/narrator/libc -Iapexwin/qjs/libc -Iext/flite/include \
+    -Iext/flite/lang/usenglish -Iext/flite/lang/cmulex -include apexwin/narrator/flite_apex.h -D__APEXOS__ -DCST_NO_SOCKETS \
+    -U__linux__ -U__linux -Ulinux -U__unix__ -U__unix -Uunix -U__gnu_linux__
+$(B)/obj/ext/flite/%.o: ext/flite/%.c apexwin/narrator/flite_apex.h
+	@mkdir -p $(dir $@)
+	$(CC) $(FLCFLAGS) -c $< -o $@
+$(B)/obj/apexwin/narrator/flitefile.o $(B)/obj/apexwin/narrator/nfsynth.o: $(B)/obj/apexwin/narrator/%.o: apexwin/narrator/%.c apexwin/narrator/flite_apex.h
+	@mkdir -p $(dir $@)
+	$(CC) $(FLCFLAGS) -c $< -o $@
+
 ACPICA_FLAGS := -D__APEXOS__ -DACPI_USE_BUILTIN_STDARG -Iext/acpica/include -w -Dsnprintf=AcpiApxSnprintf -Dsprintf=AcpiApxSprintf -Dvsnprintf=AcpiApxVsnprintf -Dtoupper=AcpiApxToupper -Dtolower=AcpiApxTolower -Dstrtoul=AcpiApxStrtoul
 $(B)/obj/ext/acpica/%.o: ext/acpica/%.c $(wildcard ext/acpica/include/*.h) ext/acpica/include/platform/acapex.h
 	@mkdir -p $(dir $@)

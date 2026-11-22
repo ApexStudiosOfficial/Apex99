@@ -866,6 +866,7 @@ typedef struct _SH_ICONS {
     PAPXIMAGE Zip, Zip16;                        /* Milestone 33: compressed folders, ApexZIP */
     PAPXIMAGE Vpc, Vpc16;                        /* Milestone 34: Apex Internal PC */
     PAPXIMAGE Clock, Clock16;                    /* Milestone 36: Date and Time */
+    PAPXIMAGE Ease, Ease16;                      /* Milestone 37: Ease of Access */
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */

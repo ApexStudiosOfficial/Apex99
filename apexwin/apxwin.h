@@ -122,7 +122,12 @@ typedef struct _APXW_GLOBALS {
     PDEVICE_OBJECT WaveDevice;
     FAST_MUTEX ScreenLock;      /* serializes access to the framebuffer */
     ULONG Scale;                /* display scaling, percent (Milestone 27): Width/Height are Video's * 100 / Scale */
+    ULONG Zoom;                 /* Magnifier (Milestone 37): 100 off, 150..1600; the screen shows the back buffer from View* */
+    LONG ViewX, ViewY;
+    ULONG Filter;               /* colour filter (Milestone 37): APXW_FILTER_* */
 } APXW_GLOBALS;
+enum { APXW_FILTER_NONE, APXW_FILTER_HIGHCONTRAST, APXW_FILTER_INVERT, APXW_FILTER_GRAY, APXW_FILTER_GRAYINVERT,
+       APXW_FILTER_DEUTERANOPIA, APXW_FILTER_PROTANOPIA, APXW_FILTER_TRITANOPIA, APXW_FILTER_COUNT };
 extern APXW_GLOBALS Apxw;
 
 VOID ApxwPresent(PSURFACE Src, RECT R);     /* copy to the framebuffer (no cursor) */

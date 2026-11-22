@@ -380,7 +380,7 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.FDesktop, &ShIcons.FDesktop16, &ShIcons.FDownloads, &ShIcons.FDownloads16, &ShIcons.FDocuments, &ShIcons.FDocuments16,
                            &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16, &ShIcons.FVideos, &ShIcons.FVideos16,
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
-                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16 };
+                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16, &ShIcons.Ease, &ShIcons.Ease16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -392,7 +392,7 @@ static VOID ShLoadIcons(VOID)
                                     L"GARBAGE", L"GARB16", L"GARBFULL", L"GARBF16", L"PAINT", L"PAINT16", L"CARDS", L"CARDS16", L"MEDIA", L"MEDIA16", L"PINBALL", L"PINB16", L"PHOTOS", L"PHOT16", L"FLOPPY", L"FLOP16", L"USBDRV", L"USB16",
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
-                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16" };
+                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16", L"EASE", L"EASE16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
@@ -522,7 +522,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "DesktopIcons")) ShSettings.DeskIcons = v & 15;
         else if (!_stricmp(buf, "AutoHide")) ShTaskbar.AutoHide = v != 0;
         else if (!_stricmp(buf, "Width") && v >= 640 && v <= 4096) ShSavedResW = v;
-        else if (!_stricmp(buf, "Scale") && (v == 100 || v == 125 || v == 150 || v == 200)) ShDisplayScale = v;
+        else if (!_stricmp(buf, "Scale") && v >= 100 && v <= 300 && v % 25 == 0) ShDisplayScale = v;
         else if (!_stricmp(buf, "Height") && v >= 480 && v <= 4096) ShSavedResH = v;
         else if (!_stricmp(buf, "Accelerate3D")) ShAccelerate3d = v != 0;
         else if (!_stricmp(buf, "PointerSpeed") && v >= 1 && v <= 20) ShPointerSpeed = (LONG)v;
@@ -877,9 +877,10 @@ static PSHWINDOW BlockingDialog(PSHWINDOW w)
     return d;
 }
 
+PSHWINDOW ShFloatingWindow;          /* the On-Screen Keyboard (Milestone 37): always on top, never takes the keyboard */
 static PSHWINDOW TopWindow(VOID)
 {
-    for (int i = ZCount - 1; i >= 0; i--) if (IsVisible(ZOrder[i])) return ZOrder[i];
+    for (int i = ZCount - 1; i >= 0; i--) if (IsVisible(ZOrder[i]) && ZOrder[i] != ShFloatingWindow) return ZOrder[i];
     return NULL;
 }
 
@@ -1016,6 +1017,7 @@ VOID ShNotify(PCSTR Title, PCSTR Text)
     strncpy(Balloon.Text, Text ? Text : "", sizeof(Balloon.Text) - 1);
     Balloon.Open = TRUE;
     Balloon.Until = KeQueryTickCount() + 8000;
+    ShSpeakf("Notification: %s. %s", Balloon.Title, Balloon.Text);
     ShInvalidate(InflateRectR(BalloonRect(), 8));
     ShPlaySound(SND_NOTIFY);
 }
@@ -1142,6 +1144,9 @@ static VOID RaiseOne(PSHWINDOW w)
     PSHWINDOW oldTop = TopWindow();
     for (int i = pos; i < ZCount - 1; i++) ZOrder[i] = ZOrder[i + 1];
     ZOrder[ZCount - 1] = w;
+    if (ShFloatingWindow && w != ShFloatingWindow && ShFloatingWindow->Open)    /* it stays above */
+        for (int i = 0; i < ZCount - 1; i++)
+            if (ZOrder[i] == ShFloatingWindow) { memmove(&ZOrder[i], &ZOrder[i + 1], (ZCount - 1 - i) * sizeof(ZOrder[0])); ZOrder[ZCount - 1] = ShFloatingWindow; break; }
     ShInvalidateWindow(w);
     if (oldTop) ShInvalidateWindow(oldTop);
     InvalidateTaskbar();
@@ -1423,7 +1428,11 @@ static VOID HwCursorSync(VOID)
         VidDefineCursor(c->Bits, (ULONG)c->Width, (ULONG)c->Height, (ULONG)c->HotX, (ULONG)c->HotY);
         HwCursorImage = c;
     }
-    VidMoveCursor(ShMouseX * (LONG)Apxw.Scale / 100, ShMouseY * (LONG)Apxw.Scale / 100, CursorVisible);
+    if (Apxw.Zoom > 100) {                               /* Magnifier: where the pointer is on the enlarged picture */
+        LONG f = (LONG)(Apxw.Scale * Apxw.Zoom / 100);
+        VidMoveCursor((ShMouseX - Apxw.ViewX) * f / 100, (ShMouseY - Apxw.ViewY) * f / 100, CursorVisible);
+    } else
+        VidMoveCursor(ShMouseX * (LONG)Apxw.Scale / 100, ShMouseY * (LONG)Apxw.Scale / 100, CursorVisible);
 }
 
 /* a full-screen game drew straight to the screen: the back buffer is behind; the drawn pointer needs it */
@@ -1499,6 +1508,12 @@ static VOID MoveCursor(LONG x, LONG y)
     RECT old = CursorRect();
     ShMouseX = x;
     ShMouseY = y;
+    if (Apxw.Zoom > 100 && ShMagnifierFollow(x, y)) {   /* the enlarged view moved with the pointer: show it all again */
+        if (HwCursor) HwCursorSync();
+        FreshenBack();
+        PresentRect(MakeRect(0, 0, W, H));
+        return;
+    }
     if (HwCursor) { HwCursorSync(); return; }
     FreshenBack();
     ApxwPresent(Apxw.Back, old);
@@ -3507,6 +3522,14 @@ int ShEnumTaskWindows(PSHWINDOW *Out, int Max)
 }
 VOID ShDrawWindowTo(PSURFACE s, PSHWINDOW w) { DrawWindow(s, w); }
 
+static VOID HandleKey(PKEYBOARD_INPUT_DATA k);
+/* the On-Screen Keyboard presses keys as if they were typed (Milestone 37) */
+VOID ShInjectKey(USHORT Code, BOOLEAN E0, BOOLEAN Up)
+{
+    KEYBOARD_INPUT_DATA k = { 0, Code, (USHORT)((Up ? KEY_BREAK : 0) | (E0 ? KEY_E0 : 0)), 0, 0 };
+    HandleKey(&k);
+}
+
 static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
 {
     BOOLEAN up = (k->Flags & KEY_BREAK) != 0, e0 = (k->Flags & KEY_E0) != 0;
@@ -3560,6 +3583,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
 
     if (UacBack) { UacKey(&ev); return; }
     if (LogonActive) { LogonKey(&ev); return; }
+    if (!WinDown) ShNarratorKey(&ev);                    /* Narrator echoes typing (never on the login screen) */
     if (WinDown && !e0) {                                /* Win+L lock, Win+D desktop, Win+E Computer, Win+R Run */
         WinCombo = TRUE;
         if (code == 0x26) ShPowerCommand(SM_CMD_LOCK);
@@ -4638,6 +4662,50 @@ VOID ShAccountsChanged(VOID)
 }
 
 /* ------------------------------------------------------------ the thread */
+
+/* ------------------------------------------------------------ what Narrator reads (Milestone 37) */
+static PSHWINDOW NarrLastTop;
+VOID ShNarratorSpoken(PSHWINDOW w) { NarrLastTop = w; }
+
+static VOID SayMenuItem(const SH_MENU_ITEM *m)
+{
+    if (!m->Text) return;
+    CHAR t[96];
+    ULONG n = 0;
+    for (PCSTR p = m->Text; *p && n + 3 < sizeof(t); p++) {
+        if (*p == '\t') { t[n++] = ','; t[n++] = ' '; } else if (*p != '&') t[n++] = *p;
+    }
+    t[n] = 0;
+    ShSpeakf("%s%s%s%s", t, m->Sub ? ", submenu" : "", m->Checked ? ", checked" : "", m->Disabled ? ", unavailable" : "");
+}
+
+static VOID NarratorPoll(VOID)
+{
+    static int lastPopup = -2, lastSub = -2, lastTask = -2;
+    static BOOLEAN lastMenu;
+    if (!ShNarratorOn) return;
+    PSHWINDOW top = DesktopFocused ? NULL : TopWindow();
+    if (top != NarrLastTop) {
+        NarrLastTop = top;
+        if (top) ShSpeakf("%s, window", top->Title && *top->Title ? top->Title : "Untitled");
+        else if (!MenuOpen) ShSpeak("Desktop");
+    }
+    if (MenuOpen != lastMenu) { lastMenu = MenuOpen; if (MenuOpen) ShSpeak("Start menu. Type to search."); }
+    if (PopupOpen) {
+        if (PopupHot != lastPopup) { lastPopup = PopupHot; if (PopupHot >= 0 && (ULONG)PopupHot < PopupCount) SayMenuItem(&PopupItems[PopupHot]); }
+        if (SubHot != lastSub) { lastSub = SubHot; if (SubHot >= 0 && (ULONG)SubHot < SubCount) SayMenuItem(&SubItems[SubHot]); }
+    } else lastPopup = lastSub = -2;
+    int task = Hot.Part == HP_TASKBTN ? Hot.Element : -1;
+    if (task != lastTask) {
+        lastTask = task;
+        if (task >= 0 && task < TbItemCount) {
+            TB_ITEM *t = &TbItems[task];
+            if (t->N == 1 && t->Win[0]->Title) ShSpeakf("%s, taskbar button", t->Win[0]->Title);
+            else ShSpeakf("%s, %d window%s", t->Prog ? t->Prog->Name : "Program", t->N, t->N == 1 ? "" : "s");
+        }
+    }
+}
+
 /* ------------------------------------------------------------ a built-in program that faults (Milestone 35)
  * The desktop's programs run in the kernel, so a bad pointer in one of them used to stop the computer.
  * Now a fault in the Desktop thread jumps back to the top of its loop; the windows whose code was on
