@@ -47,8 +47,21 @@ VOID HalDisableSystemInterrupt(ULONG Irq)
     KiRestoreInterrupts(f);
 }
 
+/* Milestone 32: the clock from the local APIC timer, for PCs whose 8254 doesn't tick */
+static volatile PULONG HalpLapic;            /* xAPIC registers, or NULL in x2APIC mode */
+static BOOLEAN HalpLapicClock, HalpX2Apic;
+
+static ULONGLONG HalpRdMsr(ULONG Msr) { ULONG lo, hi; __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(Msr)); return ((ULONGLONG)hi << 32) | lo; }
+static VOID HalpWrMsr(ULONG Msr, ULONGLONG V) { __asm__ volatile("wrmsr" :: "c"(Msr), "a"((ULONG)V), "d"((ULONG)(V >> 32))); }
+static ULONG HalpApicRead(ULONG Reg) { return HalpX2Apic ? (ULONG)HalpRdMsr(0x800 + Reg / 16) : HalpLapic[Reg / 4]; }
+static VOID HalpApicWrite(ULONG Reg, ULONG V) { if (HalpX2Apic) HalpWrMsr(0x800 + Reg / 16, V); else HalpLapic[Reg / 4] = V; }
+
 VOID HalEndOfInterrupt(ULONG Irq)
 {
+    if (Irq == 0 && HalpLapicClock) {        /* the tick came from the local APIC, not the PIC */
+        HalpApicWrite(0x0B0, 0);
+        return;
+    }
     if (Irq >= 8)
         WRITE_PORT_UCHAR(PIC2_CMD, 0x20);
     WRITE_PORT_UCHAR(PIC1_CMD, 0x20);
@@ -76,6 +89,81 @@ VOID HalInitializeClock(ULONG HertzRate)
     WRITE_PORT_UCHAR(0x43, 0x34);            /* channel 0, lo/hi, rate generator */
     WRITE_PORT_UCHAR(0x40, divisor & 0xFF);
     WRITE_PORT_UCHAR(0x40, (divisor >> 8) & 0xFF);
+}
+
+/* is the 8254 counting? Many Intel PCs started through UEFI gate its clock off to save power,
+   so it never interrupts, and nothing that waits for the clock would ever go on */
+BOOLEAN HalIsPitCounting(VOID)
+{
+    USHORT c[2];
+    for (int i = 0; i < 2; i++) {
+        WRITE_PORT_UCHAR(0x43, 0x00);        /* latch channel 0 */
+        c[i] = READ_PORT_UCHAR(0x40);
+        c[i] |= (USHORT)(READ_PORT_UCHAR(0x40) << 8);
+        if (!i) for (int k = 0; k < 2000; k++) WRITE_PORT_UCHAR(0x80, 0);   /* a millisecond or more */
+    }
+    return c[0] != c[1];
+}
+
+static UCHAR HalpCmosRead(UCHAR Reg);
+
+/* the TSC's rate, without the 8254: CPUID leaf 0x15 when it names the crystal, else the time
+   between two ticks of the RTC's seconds (up to two seconds, only on PCs that need it) */
+ULONGLONG HalEstimateTscHz(VOID)
+{
+    ULONG r[4];
+    __cpuid(r, 0);
+    if (r[0] >= 0x15) {
+        __cpuid(r, 0x15);
+        if (r[0] && r[1] && r[2]) return (ULONGLONG)r[2] * r[1] / r[0];
+    }
+    UCHAR s0 = HalpCmosRead(0);
+    ULONGLONG c0 = 0, c1 = 0;
+    for (ULONG n = 0; n < 20000000; n++)
+        if (HalpCmosRead(0) != s0) { c0 = __rdtsc(); s0 = HalpCmosRead(0); break; }
+    for (ULONG n = 0; c0 && n < 20000000; n++)
+        if (HalpCmosRead(0) != s0) { c1 = __rdtsc(); break; }
+    if (c1 > c0) return c1 - c0;
+    __cpuid(r, 0);
+    if (r[0] >= 0x16) { __cpuid(r, 0x16); if (r[0]) return (ULONGLONG)r[0] * 1000000; }
+    return 2000000000ull;                    /* a guess: 2 GHz */
+}
+
+/* run the clock (IRQ 0's vector, HertzRate a second) from the boot processor's local APIC timer */
+BOOLEAN HalStartLapicClock(ULONG HertzRate, ULONGLONG TscPerMs)
+{
+    ULONG r[4];
+    __cpuid(r, 1);
+    if (!(r[3] & (1 << 9)) || !TscPerMs) return FALSE;
+    ULONGLONG base = HalpRdMsr(0x1B);
+    if (!(base & 0x800)) HalpWrMsr(0x1B, base |= 0x800);         /* globally enabled */
+    HalpX2Apic = (base & 0x400) != 0;
+    if (!HalpX2Apic) {
+        HalpLapic = MmMapIoSpace(base & 0xFFFFF000u, PAGE_SIZE, MmNonCached);
+        if (!HalpLapic) return FALSE;
+    }
+    ULONG f = KiDisableInterrupts();
+    HalpApicWrite(0x080, 0);                                       /* TPR: everything */
+    HalpApicWrite(0x0F0, 0x100 | 0xFF);                           /* enabled, spurious vector 0xFF */
+    if (HalpApicRead(0x350) & 0x10000) HalpApicWrite(0x350, 0x700);   /* LINT0: the PIC (ExtINT) */
+    if (HalpApicRead(0x360) & 0x10000) HalpApicWrite(0x360, 0x400);   /* LINT1: NMI */
+    HalpApicWrite(0x3E0, 0x3);                                     /* divide by 16 */
+    HalpApicWrite(0x320, 0x10000 | PRIMARY_VECTOR_BASE);           /* masked while measuring */
+    HalpApicWrite(0x380, 0xFFFFFFFF);
+    ULONG c0 = HalpApicRead(0x390);
+    ULONGLONG end = __rdtsc() + TscPerMs * 10;
+    while (__rdtsc() < end) YieldProcessor();
+    ULONG perMs = (c0 - HalpApicRead(0x390)) / 10;
+    if (!perMs) { KiRestoreInterrupts(f); return FALSE; }
+    HalpIrqMask |= 1;                                              /* not the 8254's IRQ 0 any more */
+    HalpWriteMask();
+    HalpLapicClock = TRUE;
+    HalpApicWrite(0x320, 0x20000 | PRIMARY_VECTOR_BASE);           /* periodic */
+    HalpApicWrite(0x380, perMs * 1000 / HertzRate);
+    KiRestoreInterrupts(f);
+    DbgPrint("Hal: no clock from the 8254: the clock is the local APIC timer (%u counts a ms%s)\n",
+             perMs, HalpX2Apic ? ", x2APIC" : "");
+    return TRUE;
 }
 
 VOID HalInitSystemPhase0(VOID)

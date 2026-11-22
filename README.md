@@ -182,6 +182,8 @@ Options menu. Use the arrow keys and Enter:
 | Start without sound drivers | without the sound card drivers |
 | Start without disk drivers | without hard disk, CD, floppy and USB drivers (no drives at all) |
 | Start without mouse integration | with the plain PS/2 mouse driver only |
+| Start with simulated Wi-Fi (test networks) | with a pretend Wi-Fi adapter and test networks |
+| Show boot messages (for troubleshooting) | showing its startup messages instead of the animation, until the desktop: if a PC stops while starting, the last lines say where |
 | Start ApexOS Normally | as usual |
 
 These switch off one part at a time, so if something misbehaves you can find out which part is

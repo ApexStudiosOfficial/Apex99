@@ -266,6 +266,7 @@ ULONG    KeGetInterruptCount(ULONG Irq);
 #define KMODE_EXCEPTION_NOT_HANDLED         0x0000001E
 #define PHASE0_INITIALIZATION_FAILED        0x00000031
 #define PHASE1_INITIALIZATION_FAILED        0x00000032
+#define HAL_INITIALIZATION_FAILED           0x0000005C
 #define NO_MORE_SYSTEM_PTES                 0x0000003F
 #define PAGE_FAULT_IN_NONPAGED_AREA         0x00000050
 #define BAD_POOL_HEADER                     0x00000019
@@ -322,6 +323,9 @@ VOID    HalDisableSystemInterrupt(ULONG Irq);
 VOID    HalEndOfInterrupt(ULONG Irq);
 BOOLEAN HalIsSpuriousInterrupt(ULONG Irq);
 VOID    HalInitializeClock(ULONG HertzRate);
+BOOLEAN HalIsPitCounting(VOID);
+ULONGLONG HalEstimateTscHz(VOID);
+BOOLEAN HalStartLapicClock(ULONG HertzRate, ULONGLONG TscPerMs);
 VOID    HalReturnToFirmware(int Routine) DECLSPEC_NORETURN;   /* 0 = reboot, 1 = power off */
 #define HalRebootRoutine    0
 #define HalPowerDownRoutine 1

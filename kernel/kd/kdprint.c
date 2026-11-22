@@ -78,10 +78,31 @@ VOID KdLogEvent(UCHAR Level, PCSTR Source, PCSTR Text)
     KiRestoreInterrupts(f);
 }
 
+/* Milestone 32: F8 "Show boot messages": every line on the screen too, until the desktop */
+BOOLEAN KdBootLogOn;
+static ULONG KdBootLogY;
+static VOID KdpBootLogLine(PCSTR Text)
+{
+    if (!InbvIsAvailable()) return;
+    ULONG scale = InbvScreenHeight() >= 1400 ? 2 : 1, h = 18 * scale;
+    if (KdBootLogY + h > InbvScreenHeight() || !KdBootLogY) {
+        InbvSolidColorFill(0, 0, InbvScreenWidth(), InbvScreenHeight(), 0x000000);
+        InbvDrawString(8, 4, "ApexOS boot messages (F8, Show boot messages)", 0x7FB2FF, scale);
+        KdBootLogY = 4 + h + 4;
+    }
+    CHAR line[160];
+    ULONG n = 0, max = (InbvScreenWidth() - 16) / (8 * scale);
+    for (; Text[n] && n < max && n < sizeof(line) - 1; n++) line[n] = Text[n];
+    line[n] = 0;
+    InbvDrawString(8, KdBootLogY, line, 0xC0C0C0, scale);
+    KdBootLogY += h;
+}
+
 /* a finished line of output: split "Source: text" */
 static VOID KdpLine(VOID)
 {
     KdLine[KdLineLen] = 0;
+    if (KdBootLogOn) KdpBootLogLine(KdLine);
     PCHAR text = KdLine;
     while (*text == ' ' || *text == '\t') text++;
     if (!*text) { KdLineLen = 0; return; }

@@ -77,8 +77,20 @@ static VOID KiDetectProcessor(VOID)
 static VOID KiCalibrateTsc(VOID)
 {
     if (!(KeProcessorInfo.FeatureEdx & (1 << 4))) return;    /* no TSC */
-    ULONGLONG t0 = KeQueryTickCount();
-    while (KeQueryTickCount() == t0) YieldProcessor();
+    /* Milestone 32: the first tick, but not for ever - on many Intel PCs started through UEFI the
+       8254 is gated off (or its IRQ 0 never arrives), and then the local APIC timer takes over */
+    ULONGLONG t0 = KeQueryTickCount(), limit = __rdtsc() + 0x80000000ull;   /* 0.5 - 1 s */
+    BOOLEAN pit = HalIsPitCounting();
+    while (KeQueryTickCount() == t0 && pit && __rdtsc() < limit) YieldProcessor();
+    if (KeQueryTickCount() == t0) {
+        ULONGLONG hz = HalEstimateTscHz();
+        DbgPrint("Ke: no clock tick (the 8254 %s); the TSC runs at about %u MHz\n",
+                 pit ? "counts, but its interrupt doesn't come" : "isn't counting", (ULONG)(hz / 1000000));
+        if (!HalStartLapicClock(1000, hz / 1000))
+            KeBugCheckEx(HAL_INITIALIZATION_FAILED, 0x434C4B, 0, 0, 0);    /* 'CLK': no clock at all */
+        t0 = KeQueryTickCount();
+        while (KeQueryTickCount() == t0) YieldProcessor();
+    }
     ULONGLONG c0 = __rdtsc();
     ULONGLONG start = KeQueryTickCount();
     while (KeQueryTickCount() < start + 50) YieldProcessor();
@@ -146,6 +158,7 @@ VOID KiInitializeKernel(PLOADER_PARAMETER_BLOCK LoaderBlock)
              fb->Width, fb->Height, fb->BitsPerPixel, fb->Pitch, fb->PhysicalBase, fb->VbeMode);
     if (fb->PhysicalBase)
         InbvInitialize(MmMapIoSpace(fb->PhysicalBase, fb->Pitch * fb->Height, MmWriteCombined));
+    { extern BOOLEAN KdBootLogOn; KdBootLogOn = KeHasBootOption("/BOOTLOG"); }
 
     ExInitializePool();
     KiInitializeScheduler();

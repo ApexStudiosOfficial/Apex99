@@ -615,6 +615,14 @@ static VOID SetupSplashThread(PVOID Context)
     KeSetEvent(&SplashStopped, 0, FALSE);
 }
 
+/* F8 "Show boot messages": the messages are the boot screen; this only answers "stopped" */
+static VOID BootLogSplashThread(PVOID Context)
+{
+    UNREFERENCED_PARAMETER(Context);
+    while (SplashRunning) KeSleepMs(50);
+    KeSetEvent(&SplashStopped, 0, FALSE);
+}
+
 VOID ApxwStartSplash(VOID)
 {
     SplashRunning = TRUE;
@@ -622,7 +630,8 @@ VOID ApxwStartSplash(VOID)
     KeInitializeEvent(&SplashStopped, NotificationEvent, FALSE);
     BOOLEAN setup = KeHasBootOption("/BOOTMEDIA=CD");          /* the disc starts into Setup */
     if (setup) strcpy(SplashText, "Starting ApexOS Setup");
-    PsCreateSystemThread(NULL, setup ? SetupSplashThread : SplashThread, NULL, 13, "Splash");
+    PsCreateSystemThread(NULL, KeHasBootOption("/BOOTLOG") ? BootLogSplashThread : setup ? SetupSplashThread : SplashThread,
+                         NULL, 13, "Splash");
 }
 
 VOID ApxwSplashStatus(PCSTR Text)
@@ -680,6 +689,7 @@ VOID ApxwStartDesktop(VOID)
 
     ULONGLONG elapsed = KeQueryTickCount() - SplashStartTick;
     if (elapsed < 3400) KeSleepMs((ULONG)(3400 - elapsed));      /* let the animation finish */
+    { extern BOOLEAN KdBootLogOn; KdBootLogOn = FALSE; }         /* the desktop takes the screen */
     SplashRunning = FALSE;
     KeWaitForSingleObject(&SplashStopped, Executive, KernelMode, FALSE, NULL);
     if (!KeHasBootOption("/BOOTMEDIA=CD")) {
