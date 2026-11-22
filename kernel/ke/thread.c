@@ -371,6 +371,7 @@ ULONG KeSnapshotThreads(THREAD_SNAPSHOT *Out, ULONG Max)
 }
 
 /* ------------------------------------------------------------ idle loop */
+extern volatile ULONG KiIdleMwait;          /* hal/cpupower.c (Milestone 36) */
 VOID KiIdleLoop(VOID)
 {
     for (;;) {
@@ -379,6 +380,12 @@ VOID KiIdleLoop(VOID)
             KiPcr.ReschedulePending = 1;
             KiDispatchPending();
         }
-        __asm__ volatile("sti; hlt");
+        ULONG hint = KiIdleMwait;
+        if (hint) {                              /* a deeper C-state: an interrupt (or work being queued) wakes it */
+            __asm__ volatile("monitor" :: "a"((PVOID)&KiReadySummary), "c"(0), "d"(0) : "memory");
+            if (!KiReadySummary && !KiPcr.DpcPending) __asm__ volatile("sti; mwait" :: "a"(hint - 1), "c"(0) : "memory");
+            else _enable();
+        } else
+            __asm__ volatile("sti; hlt");
     }
 }

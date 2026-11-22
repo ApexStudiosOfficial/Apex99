@@ -334,7 +334,9 @@ typedef struct _TIME_FIELDS {
     SHORT Year, Month, Day, Hour, Minute, Second, Milliseconds, Weekday;
 } TIME_FIELDS, *PTIME_FIELDS;
 BOOLEAN HalQueryRealTimeClock(PTIME_FIELDS Time);
-BOOLEAN HalSetRealTimeClock(PTIME_FIELDS Time);           /* local time, like Windows keeps it */
+BOOLEAN HalSetRealTimeClock(PTIME_FIELDS Time);
+VOID    HalCpuPowerInit(VOID);                          /* cpupower.c (Milestone 36) */
+PCSTR   HalCpuPowerDescribe(VOID);           /* local time, like Windows keeps it */
 
 /* PCI configuration space */
 typedef struct _PCI_DEVICE_INFO {

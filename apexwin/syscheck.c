@@ -235,6 +235,7 @@ static VOID Fill(int n)
         Item("System Model", "%s", OrNA(SysModel));
         Item("System Type", "%s", APEX_BITS == 64 ? "x64-based PC" : "X86-based PC");
         Item("Processor", "%s, %u Logical Processor(s), %u working", KeProcessorInfo.BrandString, KeProcessorInfo.ProcessorCount, KeProcessorInfo.ProcessorsOnline);
+        Item("Processor power", "%s", HalCpuPowerDescribe());
         if (BiosVendor[0]) Item("BIOS Version/Date", "%s %s, %s", BiosVendor, BiosVersion, OrNA(BiosDate));
         else Item("BIOS Version/Date", "Not Available");
         if (SmbiosMajor) Item("SMBIOS Version", "%u.%u", SmbiosMajor, SmbiosMinor);

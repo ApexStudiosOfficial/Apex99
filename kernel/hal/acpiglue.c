@@ -222,5 +222,7 @@ void ApxButtonPressed(unsigned long Bits) { HalpAcpiSignalButtons((ULONG)Bits); 
 NTSTATUS AcpiDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
 {
     UNREFERENCED_PARAMETER(Drv); UNREFERENCED_PARAMETER(Reg);
-    return AcpiMgrStart() ? STATUS_SUCCESS : STATUS_NOT_SUPPORTED;
+    BOOLEAN ok = AcpiMgrStart() != 0;
+    HalCpuPowerInit();                                   /* processor speed and idle states (Milestone 36) */
+    return ok ? STATUS_SUCCESS : STATUS_NOT_SUPPORTED;
 }

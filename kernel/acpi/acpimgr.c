@@ -498,6 +498,68 @@ int AcpiMgrStart(void)
 
 int AcpiMgrRunning(void) { return Running; }
 
+/* ------------------------------------------------------------ processor idle states (Milestone 36) */
+static ACPI_HANDLE FirstCpu;
+static ACPI_STATUS CpuFound(ACPI_HANDLE Obj, UINT32 Level, void *Ctx, void **Ret)
+{
+    (void)Level; (void)Ctx; (void)Ret;
+    if (!FirstCpu) FirstCpu = Obj;
+    return AE_CTRL_TERMINATE;
+}
+
+static void TellFirmware(ACPI_HANDLE Cpu, unsigned long Caps)
+{
+    /* _OSC with Intel's processor UUID, else the older _PDC: what ApexOS can do */
+    static const UINT8 uuid[16] = { 0x16, 0xA6, 0x77, 0x40, 0x0C, 0x29, 0xBE, 0x47, 0x9E, 0xBD, 0xD8, 0x70, 0x58, 0x71, 0x39, 0x53 };
+    UINT32 caps[2] = { 0, (UINT32)Caps };
+    ACPI_OBJECT a[4];
+    a[0].Type = ACPI_TYPE_BUFFER; a[0].Buffer.Length = 16; a[0].Buffer.Pointer = (UINT8 *)uuid;
+    a[1].Type = ACPI_TYPE_INTEGER; a[1].Integer.Value = 1;
+    a[2].Type = ACPI_TYPE_INTEGER; a[2].Integer.Value = 2;
+    a[3].Type = ACPI_TYPE_BUFFER; a[3].Buffer.Length = sizeof(caps); a[3].Buffer.Pointer = (UINT8 *)caps;
+    ACPI_OBJECT_LIST l = { 4, a };
+    ACPI_BUFFER out = { ACPI_ALLOCATE_BUFFER, NULL };
+    if (ACPI_SUCCESS(AcpiEvaluateObject(Cpu, (char *)"_OSC", &l, &out))) { ACPI_FREE(out.Pointer); return; }
+    UINT32 pdc[3] = { 1, 1, (UINT32)Caps };
+    ACPI_OBJECT b = { .Buffer = { ACPI_TYPE_BUFFER, sizeof(pdc), (UINT8 *)pdc } };
+    ACPI_OBJECT_LIST pl = { 1, &b };
+    AcpiEvaluateObject(Cpu, (char *)"_PDC", &pl, NULL);
+}
+
+int AcpiMgrIdleStates(APX_CSTATE *Out, int Max, unsigned long PdcCaps)
+{
+    if (!Running) return 0;
+    FirstCpu = NULL;
+    AcpiWalkNamespace(ACPI_TYPE_PROCESSOR, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, CpuFound, NULL, NULL, NULL);
+    if (!FirstCpu) AcpiGetDevices((char *)"ACPI0007", CpuFound, NULL, NULL);
+    if (!FirstCpu) return 0;
+    TellFirmware(FirstCpu, PdcCaps);
+    ACPI_BUFFER buf = { ACPI_ALLOCATE_BUFFER, NULL };
+    if (ACPI_FAILURE(AcpiEvaluateObject(FirstCpu, (char *)"_CST", NULL, &buf))) return 0;
+    ACPI_OBJECT *p = buf.Pointer;
+    int n = 0;
+    if (p && p->Type == ACPI_TYPE_PACKAGE && p->Package.Count >= 2) {
+        for (UINT32 i = 1; i < p->Package.Count && n < Max; i++) {
+            ACPI_OBJECT *e = &p->Package.Elements[i];
+            if (e->Type != ACPI_TYPE_PACKAGE || e->Package.Count < 4) continue;
+            ACPI_OBJECT *reg = &e->Package.Elements[0];
+            if (reg->Type != ACPI_TYPE_BUFFER || reg->Buffer.Length < 15) continue;
+            UINT8 *r = reg->Buffer.Pointer;
+            /* a Generic Register descriptor: 0x82, length, space id, bit width (vendor), bit offset (class), access size, address */
+            if (r[0] != 0x82 || r[3] != 0x7F) continue;              /* only FFixedHW: MWAIT */
+            UINT64 hint;
+            memcpy(&hint, r + 7, 8);
+            Out[n].Type = (unsigned char)e->Package.Elements[1].Integer.Value;
+            Out[n].Hint = (unsigned long)hint;
+            Out[n].LatencyUs = (unsigned long)e->Package.Elements[2].Integer.Value;
+            Out[n].PowerMw = (unsigned long)e->Package.Elements[3].Integer.Value;
+            n++;
+        }
+    }
+    ACPI_FREE(buf.Pointer);
+    return n;
+}
+
 void AcpiMgrPowerStatus(APX_POWER_STATUS *Out)
 {
     if (!Running) {

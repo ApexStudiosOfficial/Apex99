@@ -1134,6 +1134,7 @@ static VOID CmdSysteminfo(ARGS *A)
     Out("OS Build Type:             %s Free\n", KeProcessorInfo.ProcessorsOnline > 1 ? "Multiprocessor" : "Uniprocessor");
     Out("System Type:               %s\n", APEX_BITS == 64 ? "x64-based PC" : "x86-based PC");
     Out("Processor(s):              %u installed (%u working).\n", KeProcessorInfo.ProcessorCount, KeProcessorInfo.ProcessorsOnline);
+    Out("Processor power:           %s\n", HalCpuPowerDescribe());
     Out("                           %s\n", KeProcessorInfo.BrandString);
     Out("Total Physical Memory:     %u MB\n", MmStatistics.InstalledMegabytes);
     Out("Available Physical Memory: %u MB\n", MmStatistics.FreePages / 256);

@@ -69,5 +69,9 @@ void AcpiMgrDescribe(char *Out, unsigned long Size);   /* for System Information
 int  AcpiMgrBrightness(void);                   /* the built-in screen's brightness, 0-100; -1 none (ACPI _BCL/_BCM) */
 int  AcpiMgrSetBrightness(int Percent);         /* 0 ok */
 unsigned long AcpiMgrBrightnessEvents(void);    /* bumped when the brightness keys changed it */
+/* the processor's idle states (Milestone 36): from the first processor's _CST, after telling the
+   firmware (_OSC/_PDC) that ApexOS can use MWAIT. Only "FFixedHW" (MWAIT) states are listed. */
+typedef struct { unsigned char Type; unsigned long Hint; unsigned long LatencyUs; unsigned long PowerMw; } APX_CSTATE;
+int  AcpiMgrIdleStates(APX_CSTATE *Out, int Max, unsigned long PdcCaps);
 
 #endif
