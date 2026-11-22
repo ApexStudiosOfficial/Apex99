@@ -372,6 +372,18 @@ extern ULONG IoDriveGeneration;                 /* bumped whenever a drive lette
 WCHAR    IoFreeDriveLetter(WCHAR From);         /* first unused letter from From on, 0 if none */
 /* a removable disk is either one big volume ("superfloppy") or partitioned: where's the volume? */
 VOID     IoFindVolumeOnMedia(PUCHAR Sector0, ULONGLONG TotalSectors, PULONGLONG Start, PULONGLONG Count);
+/* partition tables (Milestone 23): MBR primary and logical partitions, and GPT */
+typedef NTSTATUS (*IO_READ_SECTORS)(PVOID Context, ULONGLONG Lba, ULONG Count, PVOID Buffer);   /* 512-byte sectors */
+typedef struct _IO_PARTITION {
+    ULONGLONG Start, Count;
+    ULONG Slot;                     /* MBR: 1-4 primary, 5.. logical; GPT: the entry's number + 1 */
+    UCHAR Type;                     /* the MBR type (GPT: 0x07 for basic data, 0x83 Linux) */
+    BOOLEAN Active, Gpt;
+} IO_PARTITION;
+#define IO_MAX_PARTITIONS 16
+ULONG    IoReadPartitions(IO_READ_SECTORS Read, PVOID Context, ULONGLONG TotalSectors, IO_PARTITION *Out, ULONG Max, PBOOLEAN Gpt);
+/* a removable medium's volume: the first data partition, or the whole medium */
+VOID     IoFindVolumeOnMediaEx(IO_READ_SECTORS Read, PVOID Context, ULONGLONG TotalSectors, PULONGLONG Start, PULONGLONG Count);
 /* the medium in a removable drive was taken out or changed: forget what was cached and mounted */
 VOID     IoMediaChanged(PDEVICE_OBJECT Device);
 NTSTATUS IoInitializeDisk(ULONG DiskNumber, PCSTR VolumeLabel);    /* MBR + FAT32 + drive letter */
@@ -389,7 +401,8 @@ typedef struct _DISK_LAYOUT {
     CHAR Model[44];
     BOOLEAN Initialized;            /* has a partition table */
     ULONG Count;
-    DISK_PARTITION Partitions[4];   /* in the order they lie on the disk */
+    DISK_PARTITION Partitions[16];  /* in the order they lie on the disk */
+    BOOLEAN Gpt;                    /* a GPT disk (Milestone 23): its partitions are shown, not changed */
 } DISK_LAYOUT;
 NTSTATUS IoQueryDiskLayout(ULONG DiskNumber, DISK_LAYOUT *Out);
 NTSTATUS IoCreatePartition(ULONG DiskNumber, ULONGLONG StartLba, ULONGLONG Sectors, PULONG Number);  /* gets a letter; not formatted */

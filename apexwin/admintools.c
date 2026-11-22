@@ -256,7 +256,7 @@ static VOID DiskEnabled(BOOLEAN *e)
     BOOLEAN sys = q && q->Letter == 'C';
     BOOLEAN freeSel = SelDisk >= 0 && SelBlock >= 0 && Blocks[SelDisk][SelBlock].Free;
     BOOLEAN uninit = SelDisk >= 0 && !Disks[SelDisk].Initialized;
-    e[DB_NEW] = !Busy && freeSel && Disks[SelDisk].Count < 4;
+    e[DB_NEW] = !Busy && freeSel && !Disks[SelDisk].Gpt && Disks[SelDisk].Count < 4;
     e[DB_FORMAT] = !Busy && q && !sys;
     e[DB_DELETE] = !Busy && q && !sys;
     e[DB_ACTIVE] = !Busy && q && !q->Active;

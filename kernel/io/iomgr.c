@@ -20,6 +20,9 @@ extern NTSTATUS Sb16DriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS NullDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS CdfsDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS FatDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
+extern NTSTATUS ExfatDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
+extern NTSTATUS NtfsDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
+extern NTSTATUS Ext4DriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS FloppyDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS UsbDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
@@ -47,8 +50,11 @@ static const struct {
     { L"\\Driver\\Ac97",      Ac97DriverEntry,      "Intel ICH AC'97 audio",          NULL, "/NOSOUND" },
     { L"\\Driver\\Sb16",      Sb16DriverEntry,      "Creative Sound Blaster 16",      NULL, "/NOSOUND" },
     { L"\\FileSystem\\Cdfs",  CdfsDriverEntry,      "CD-ROM file system",             "Loading file systems...", "/NODISK" },
-    { L"\\FileSystem\\Fastfat", FatDriverEntry,     "FAT32 file system",              NULL, "/NODISK" },
-    { L"\\Driver\\atapi",     AtapiDriverEntry,     "IDE/ATA disks and CD drives",    "Starting disk drives...", "/NODISK" },
+    { L"\\FileSystem\\Fastfat", FatDriverEntry,     "FAT file system",                NULL, "/NODISK" },
+    { L"\\FileSystem\\Exfat", ExfatDriverEntry,     "exFAT file system",              NULL, "/NODISK" },
+    { L"\\FileSystem\\Ntfs",  NtfsDriverEntry,      "NTFS file system",               NULL, "/NODISK" },
+    { L"\\FileSystem\\Ext4",  Ext4DriverEntry,      "ext4 file system",               NULL, "/NODISK" },
+    { L"\\Driver\\atapi",     AtapiDriverEntry,     "IDE and SATA (AHCI) disks and CD drives",    "Starting disk drives...", "/NODISK" },
     { L"\\Driver\\Flpydisk",  FloppyDriverEntry,    "Floppy disk drives",             NULL, "/NODISK" },
     { L"\\Driver\\Usbstor",   UsbDriverEntry,       "USB controllers and USB drives", NULL, "/NOUSB" },
     { L"\\Driver\\Tcpip",     TcpipDriverEntry,     "Network adapters and TCP/IP",     "Starting networking...", "/NONET" },

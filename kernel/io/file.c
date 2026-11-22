@@ -463,6 +463,98 @@ VOID IoFindVolumeOnMedia(PUCHAR S, ULONGLONG Total, PULONGLONG Start, PULONGLONG
     }
 }
 
+/* ------------------------------------------------------------ partition tables (Milestone 23)
+   MBR: the four primary entries, and the logical drives in an extended partition's chain.
+   GPT (a protective 0xEE entry in the MBR): the entries of the header at sector 1; basic data
+   (Windows) and Linux file system partitions, not the EFI system, reserved or recovery ones. */
+static const UCHAR GuidBasicData[16] = { 0xA2,0xA0,0xD0,0xEB, 0xE5,0xB9, 0x33,0x44, 0x87,0xC0, 0x68,0xB6,0xB7,0x26,0x99,0xC7 };
+static const UCHAR GuidLinuxData[16] = { 0xAF,0x3D,0xC6,0x0F, 0x83,0x84, 0x72,0x47, 0x8E,0x79, 0x3D,0x69,0xD8,0x47,0x7D,0xE4 };
+
+static BOOLEAN IopIsBootSector(const UCHAR *S)
+{
+    USHORT bps = S[11] | (S[12] << 8);
+    UCHAR spc = S[13];
+    if (!memcmp(S + 3, "EXFAT   ", 8) || !memcmp(S + 3, "NTFS    ", 8)) return TRUE;
+    return (S[0] == 0xEB || S[0] == 0xE9) && (bps == 512 || bps == 1024 || bps == 2048 || bps == 4096) &&
+           spc && !(spc & (spc - 1)) && (S[21] == 0xF0 || S[21] >= 0xF8);
+}
+
+static BOOLEAN IopMbrData(UCHAR t) { return t && t != 0x05 && t != 0x0F && t != 0x85 && t != 0xEE && t != 0xEF; }
+
+ULONG IoReadPartitions(IO_READ_SECTORS Read, PVOID Ctx, ULONGLONG Total, IO_PARTITION *Out, ULONG Max, PBOOLEAN Gpt)
+{
+    UCHAR *s = ExAllocatePoolWithTag(NonPagedPool, 2048, 'trPI');
+    ULONG n = 0;
+    if (Gpt) *Gpt = FALSE;
+    if (!s) return 0;
+    if (!NT_SUCCESS(Read(Ctx, 0, 1, s)) || s[510] != 0x55 || s[511] != 0xAA || IopIsBootSector(s)) goto out;
+    BOOLEAN protective = FALSE;
+    for (ULONG p = 0; p < 4; p++) if (s[446 + p * 16 + 4] == 0xEE) protective = TRUE;
+    if (protective && NT_SUCCESS(Read(Ctx, 1, 1, s + 512)) && !memcmp(s + 512, "EFI PART", 8)) {
+        PUCHAR h = s + 512;
+        ULONGLONG entLba = *(ULONGLONG *)(h + 72);
+        ULONG count = *(PULONG)(h + 80), size = *(PULONG)(h + 84);
+        if (Gpt) *Gpt = TRUE;
+        if (size < 128 || size > 512 || count > 256) goto out;
+        for (ULONG i = 0; i < count && n < Max; i++) {
+            ULONGLONG byte = (ULONGLONG)i * size;
+            if (!NT_SUCCESS(Read(Ctx, entLba + byte / 512, 1, s + 1024))) break;
+            PUCHAR e = s + 1024 + byte % 512;
+            BOOLEAN data = !memcmp(e, GuidBasicData, 16), isLinux = !memcmp(e, GuidLinuxData, 16);
+            ULONGLONG first = *(ULONGLONG *)(e + 32), last = *(ULONGLONG *)(e + 40);
+            if ((!data && !isLinux) || !first || last < first || last >= Total) continue;
+            ULONGLONG attrs = *(ULONGLONG *)(e + 48);
+            if (attrs & (1ull << 62)) continue;                  /* hidden */
+            IO_PARTITION *o = &Out[n++];
+            memset(o, 0, sizeof(*o));
+            o->Start = first;
+            o->Count = last - first + 1;
+            o->Slot = i + 1;
+            o->Type = isLinux ? 0x83 : 0x07;
+            o->Gpt = TRUE;
+        }
+        goto out;
+    }
+    UCHAR mbr[64];
+    memcpy(mbr, s + 446, 64);
+    ULONGLONG ext = 0;
+    for (ULONG p = 0; p < 4; p++) {
+        PUCHAR e = mbr + p * 16;
+        ULONG st = *(PULONG)(e + 8), cnt = *(PULONG)(e + 12);
+        if ((e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85) && cnt) { if (!ext) ext = st; continue; }
+        if (!IopMbrData(e[4]) || !cnt || st + (ULONGLONG)cnt > Total || n >= Max) continue;
+        IO_PARTITION *o = &Out[n++];
+        memset(o, 0, sizeof(*o));
+        o->Start = st; o->Count = cnt; o->Slot = p + 1; o->Type = e[4]; o->Active = e[0] == 0x80;
+    }
+    /* the logical drives: each EBR has one, and a link to the next EBR (relative to the extended partition) */
+    ULONGLONG ebr = ext;
+    for (ULONG slot = 5, guard = 0; ext && guard < 64 && n < Max; guard++) {
+        if (!NT_SUCCESS(Read(Ctx, ebr, 1, s)) || s[510] != 0x55 || s[511] != 0xAA) break;
+        PUCHAR e = s + 446, l = s + 462;
+        ULONG st = *(PULONG)(e + 8), cnt = *(PULONG)(e + 12);
+        if (IopMbrData(e[4]) && cnt && ebr + st + cnt <= Total) {
+            IO_PARTITION *o = &Out[n++];
+            memset(o, 0, sizeof(*o));
+            o->Start = ebr + st; o->Count = cnt; o->Slot = slot++; o->Type = e[4];
+        }
+        ULONG next = *(PULONG)(l + 8);
+        if (!(l[4] == 0x05 || l[4] == 0x0F || l[4] == 0x85) || !next) break;
+        ebr = ext + next;
+    }
+out:
+    ExFreePool(s);
+    return n;
+}
+
+VOID IoFindVolumeOnMediaEx(IO_READ_SECTORS Read, PVOID Ctx, ULONGLONG Total, PULONGLONG Start, PULONGLONG Count)
+{
+    IO_PARTITION p[4];
+    *Start = 0;
+    *Count = Total;
+    if (IoReadPartitions(Read, Ctx, Total, p, 4, NULL)) { *Start = p[0].Start; *Count = p[0].Count; }
+}
+
 VOID IoMediaChanged(PDEVICE_OBJECT Device)
 {
     CcPurgeDevice(Device);

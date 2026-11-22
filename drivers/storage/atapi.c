@@ -43,6 +43,10 @@
 typedef struct _ATA_CHANNEL {
     USHORT Base, Ctrl;
     FAST_MUTEX Lock;
+    /* a disk or CD drive behind another controller (AHCI, NVMe: Milestones 23, 37): its transfers */
+    PVOID Port;
+    NTSTATUS (*Transfer)(PVOID Port, BOOLEAN Write, ULONGLONG Lba, ULONG Count, PUCHAR Buf);
+    NTSTATUS (*Packet)(PVOID Port, UCHAR *Cdb, PUCHAR Buf, ULONG MaxBytes, PULONG Got, BOOLEAN Write);
 } ATA_CHANNEL;
 
 typedef enum { AtaDisk, AtaCdRom, AtaVolume, AtaRemovable } ATA_KIND;
@@ -66,12 +70,10 @@ typedef struct _ATA_EXTENSION {
     BOOLEAN DiscChanged;            /* CD-ROM: the drive said UNIT ATTENTION (a new disc) since the last check */
     BOOLEAN DiscEmpty;              /* CD-ROM: the last check found no disc */
     PUCHAR RamImage;                /* CD-ROM: the disc image the boot manager read into memory (a USB boot) */
-    /* a disk or CD drive behind another controller (AHCI, NVMe: Milestone 23 / 37): its transfers */
-    PVOID Port;
-    NTSTATUS (*Transfer)(PVOID Port, BOOLEAN Write, ULONGLONG Lba, ULONG Count, PUCHAR Buf);
-    NTSTATUS (*Packet)(PVOID Port, UCHAR *Cdb, PUCHAR Buf, ULONG MaxBytes, PULONG Got, BOOLEAN Write);
 } ATA_EXTENSION, *PATA_EXTENSION;
 
+VOID AhciScan(VOID);
+VOID NvmeScan(VOID);
 static ATA_CHANNEL AtaChannels[2] = { { 0x1F0, 0x3F6 }, { 0x170, 0x376 } };
 static ATA_CHANNEL AtaRamChannel;    /* the RAM disc's lock (it has no ports) */
 static PDRIVER_OBJECT AtaDriver;
@@ -163,6 +165,7 @@ static int AtaIdentify(ATA_CHANNEL *c, UCHAR Slave, USHORT *Id)
 static NTSTATUS AtaPioTransfer(PATA_EXTENSION x, BOOLEAN Write, ULONGLONG Lba, ULONG Count, PUCHAR Buf)
 {
     ATA_CHANNEL *c = x->Channel;
+    if (c->Transfer) return c->Transfer(c->Port, Write, Lba, Count, Buf);      /* AHCI, NVMe */
     while (Count) {
         ULONG n = MIN(Count, x->Lba48 ? 256u : 256u);
         BOOLEAN ext = x->Lba48 && (Lba + n > 0x0FFFFFFF);
@@ -219,6 +222,11 @@ static NTSTATUS AtapiPacketEx(PATA_EXTENSION x, UCHAR *Packet, PUCHAR Buf, ULONG
 {
     ATA_CHANNEL *c = x->Channel;
     if (Got) *Got = 0;
+    if (c->Packet) {                                       /* a SATA DVD drive (AHCI) */
+        NTSTATUS st = c->Packet(c->Port, Packet, Buf, MaxBytes, Got, Write);
+        if (st == STATUS_VERIFY_REQUIRED) x->DiscChanged = TRUE;
+        return st;
+    }
     if (!AtaWaitNotBusy(c, 5000)) return STATUS_IO_DEVICE_ERROR;
     AtaOut(c, ATA_REG_DRIVE, 0xA0 | (x->Slave << 4));
     AtaDelay(c);
@@ -537,7 +545,7 @@ static WCHAR AtaVolumeLetter(PDEVICE_OBJECT Vol)
     return 0;
 }
 
-static PDEVICE_OBJECT AtaCreateVolume(PDEVICE_OBJECT Disk, ULONG Slot, ULONG Start, ULONG Count, UCHAR Type)
+static PDEVICE_OBJECT AtaCreateVolume(PDEVICE_OBJECT Disk, ULONG Slot, ULONGLONG Start, ULONGLONG Count, UCHAR Type)
 {
     PATA_EXTENSION dx = Disk->DeviceExtension;
     if (AtaVolumeCount >= ATA_MAX_VOLUMES) return NULL;
@@ -560,7 +568,7 @@ static PDEVICE_OBJECT AtaCreateVolume(PDEVICE_OBJECT Disk, ULONG Slot, ULONG Sta
     strcpy(vx->Model, dx->Model);
     vol->SectorSize = 512;
     IoAllocateVpb(vol);
-    _snprintf(vol->Description, sizeof(vol->Description), "Disk %u partition %u (%u MB)", dx->Number, Slot, Count / 2048);
+    _snprintf(vol->Description, sizeof(vol->Description), "Disk %u partition %u (%u MB)", dx->Number, Slot, (ULONG)(Count / 2048));
     _snprintf(a, sizeof(a), "\\Device\\Harddisk%u\\Partition%u", dx->Number, Slot);
     RtlAnsiToUnicode(link, ARRAYSIZE(link), a);
     ObDeleteObjectName(link);
@@ -569,19 +577,22 @@ static PDEVICE_OBJECT AtaCreateVolume(PDEVICE_OBJECT Disk, ULONG Slot, ULONG Sta
     return vol;
 }
 
+static NTSTATUS AtaReadSector(PVOID Ctx, ULONGLONG Lba, ULONG Count, PVOID Buf)
+{
+    return AtaDoIo((PDEVICE_OBJECT)Ctx, FALSE, Lba * 512, Count * 512, Buf);
+}
+
+/* MBR (primary and logical) and GPT partitions (Milestone 23) */
 static VOID AtaScanPartitions(PDEVICE_OBJECT Disk)
 {
     PATA_EXTENSION dx = Disk->DeviceExtension;
-    UCHAR mbr[512];
-    if (!NT_SUCCESS(AtaDoIo(Disk, FALSE, 0, 512, mbr)) || mbr[510] != 0x55 || mbr[511] != 0xAA) {
-        DbgPrint("atapi: disk %u has no partition table\n", dx->Number);
-        return;
-    }
-    for (ULONG p = 0; p < 4; p++) {
-        PUCHAR e = mbr + 446 + p * 16;
-        ULONG start = *(PULONG)(e + 8), count = *(PULONG)(e + 12);
-        if (!AtaIsDataPartition(e[4]) || !count || start + (ULONGLONG)count > dx->Sectors) continue;
-        PDEVICE_OBJECT vol = AtaCreateVolume(Disk, p + 1, start, count, e[4]);
+    IO_PARTITION p[IO_MAX_PARTITIONS];
+    BOOLEAN gpt;
+    ULONG n = IoReadPartitions(AtaReadSector, Disk, dx->Sectors, p, IO_MAX_PARTITIONS, &gpt);
+    if (!n) { DbgPrint("atapi: disk %u has no partition table\n", dx->Number); return; }
+    if (gpt) DbgPrint("atapi: disk %u is a GPT disk\n", dx->Number);
+    for (ULONG i = 0; i < n; i++) {
+        PDEVICE_OBJECT vol = AtaCreateVolume(Disk, p[i].Slot, p[i].Start, p[i].Count, p[i].Type);
         /* volumes that appear after startup get a letter straight away */
         if (vol && AtaLettersAssigned) {
             WCHAR name[48], l = IoFreeDriveLetter('C');
@@ -629,17 +640,18 @@ NTSTATUS IoQueryDiskLayout(ULONG DiskNumber, DISK_LAYOUT *Out)
     if (!NT_SUCCESS(st)) return st;
     if (mbr[510] != 0x55 || mbr[511] != 0xAA) return STATUS_SUCCESS;
     Out->Initialized = TRUE;
-    for (ULONG p = 0; p < 4; p++) {
-        PUCHAR e = mbr + 446 + p * 16;
-        ULONG start = *(PULONG)(e + 8), count = *(PULONG)(e + 12);
-        if (!e[4] || !count) continue;
+    IO_PARTITION p[IO_MAX_PARTITIONS];
+    BOOLEAN gpt;
+    ULONG n = IoReadPartitions(AtaReadSector, disk, dx->Sectors, p, IO_MAX_PARTITIONS, &gpt);
+    Out->Gpt = gpt;
+    for (ULONG i = 0; i < n && Out->Count < ARRAYSIZE(Out->Partitions); i++) {
         DISK_PARTITION *d = &Out->Partitions[Out->Count++];
-        d->Number = p + 1;
-        d->Type = e[4];
-        d->Active = e[0] == 0x80;
-        d->StartLba = start;
-        d->Sectors = count;
-        PDEVICE_OBJECT vol = AtaFindVolume(DiskNumber, p + 1);
+        d->Number = p[i].Slot;
+        d->Type = p[i].Type;
+        d->Active = p[i].Active;
+        d->StartLba = p[i].Start;
+        d->Sectors = p[i].Count;
+        PDEVICE_OBJECT vol = AtaFindVolume(DiskNumber, p[i].Slot);
         if (vol) {
             AtaVolumeName(vol, d->DeviceName, ARRAYSIZE(d->DeviceName));
             d->Letter = AtaVolumeLetter(vol);
@@ -681,6 +693,7 @@ NTSTATUS IoCreatePartition(ULONG DiskNumber, ULONGLONG StartLba, ULONGLONG Secto
     NTSTATUS st = AtaDoIo(disk, FALSE, 0, 512, mbr);
     if (!NT_SUCCESS(st)) return st;
     if (mbr[510] != 0x55 || mbr[511] != 0xAA) AtaNewMbr(mbr);
+    for (int p = 0; p < 4; p++) if (mbr[446 + p * 16 + 4] == 0xEE) return STATUS_NOT_SUPPORTED;   /* GPT: left as it is */
     int slot = -1;
     for (int p = 0; p < 4; p++) {
         PUCHAR e = mbr + 446 + p * 16;
@@ -845,6 +858,20 @@ static VOID AtaCreateDevice(ATA_CHANNEL *c, UCHAR Slave, int Kind, USHORT *Id)
     }
 }
 
+/* a SATA disk or DVD drive (ahci.c), or an NVMe drive (nvme.c): the same disk class as IDE's */
+VOID AtaAhciFound(PVOID Port, BOOLEAN Atapi, USHORT *Id,
+                  NTSTATUS (*Transfer)(PVOID, BOOLEAN, ULONGLONG, ULONG, PUCHAR),
+                  NTSTATUS (*Packet)(PVOID, UCHAR *, PUCHAR, ULONG, PULONG, BOOLEAN))
+{
+    ATA_CHANNEL *c = ExAllocatePoolZero(NonPagedPool, sizeof(ATA_CHANNEL), 'hcaA');
+    if (!c) return;
+    ExInitializeFastMutex(&c->Lock);
+    c->Port = Port;
+    c->Transfer = Transfer;
+    c->Packet = Packet;
+    AtaCreateDevice(c, 0, Atapi ? 2 : 1, Id);
+}
+
 ULONG IoQueryStorageDevices(STORAGE_DEVICE_SUMMARY *Out, ULONG Max)
 {
     ULONG n = 0;
@@ -938,8 +965,7 @@ NTSTATUS IoWriteCrashRecord(const CRASH_RECORD *Record)
 {
     if (!AtaCrashLba || !AtaDiskCount) return STATUS_NOT_FOUND;
     PATA_EXTENSION x = AtaDisks[0]->DeviceExtension;
-    if (x->Transfer) return x->Transfer(x->Port, TRUE, AtaCrashLba, sizeof(*Record) / 512, (PUCHAR)Record);
-    return AtaPioTransfer(x, TRUE, AtaCrashLba, sizeof(*Record) / 512, (PUCHAR)Record);
+    return AtaPioTransfer(x, TRUE, AtaCrashLba, sizeof(*Record) / 512, (PUCHAR)Record);     /* polled, no lock */
 }
 
 NTSTATUS IoReadCrashRecord(CRASH_RECORD *Record)
@@ -1007,6 +1033,8 @@ NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
         }
     }
     ExFreePool(id);
+    AhciScan();                                            /* SATA (Milestone 23) */
+    NvmeScan();                                            /* NVMe (Milestone 37) */
 
     for (ULONG i = 0; i < AtaDiskCount; i++)
         AtaScanPartitions(AtaDisks[i]);
