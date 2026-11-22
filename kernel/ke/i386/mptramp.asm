@@ -82,7 +82,20 @@ hi:
 h_timer:
     push eax
     mov eax, [KVA + d_eoi]
+    test eax, eax
+    jz .x2
     mov dword [eax], 0
+    pop eax
+    iretd
+.x2:                            ; x2APIC: the EOI is an MSR (Milestone 32)
+    push ecx
+    push edx
+    mov ecx, 0x80B
+    xor eax, eax
+    xor edx, edx
+    wrmsr
+    pop edx
+    pop ecx
     pop eax
     iretd
 h_iret:

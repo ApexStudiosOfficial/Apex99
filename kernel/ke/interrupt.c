@@ -311,10 +311,26 @@ static VOID KiDispatchIrq(ULONG Irq)
 
     if (Irq == 0)
         KiClockInterrupt();
+    BOOLEAN claimed = FALSE;
     for (PLIST_ENTRY e = KiIrqListHead[Irq].Flink; e != &KiIrqListHead[Irq]; e = e->Flink) {
         PKINTERRUPT intr = CONTAINING_RECORD(e, KINTERRUPT, InterruptListEntry);
         intr->Count++;
-        intr->ServiceRoutine(intr, intr->ServiceContext);
+        if (intr->ServiceRoutine(intr, intr->ServiceContext)) claimed = TRUE;
+    }
+    /* Milestone 32: an interrupt storm - a level-triggered line that stays asserted with nobody
+       answering it fires again as soon as it's acknowledged, and nothing else ever runs. Thousands
+       unclaimed within a few clock ticks: the line is switched off, and the computer goes on. */
+    if (Irq) {
+        static ULONG unclaimed[16];
+        static ULONGLONG since[16];
+        ULONGLONG now = KeTickCount;
+        if (claimed || now - since[Irq] > 50) { unclaimed[Irq] = 0; since[Irq] = now; }
+        if (!claimed && ++unclaimed[Irq] >= 20000) {
+            HalDisableSystemInterrupt(Irq);
+            DbgPrint("Ke: IRQ %u fired %u times in %u ms with no driver answering: switched off\n",
+                     Irq, unclaimed[Irq], (ULONG)(now - since[Irq]));
+            unclaimed[Irq] = 0;
+        }
     }
     HalEndOfInterrupt(Irq);
     KiPcr.Irql = old;

@@ -59,15 +59,20 @@ static volatile LONG HelperOnline[MAX_HELPERS];
 static ULONG HelperCount;                  /* started */
 static volatile BOOLEAN MpDisabled;
 
-static inline ULONG ApicRead(ULONG Reg) { return Lapic[Reg / 4]; }
-static inline VOID ApicWrite(ULONG Reg, ULONG V) { Lapic[Reg / 4] = V; }
-
 static ULONGLONG ReadMsr(ULONG Msr)
 {
     ULONG lo, hi;
     __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(Msr));
     return ((ULONGLONG)hi << 32) | lo;
 }
+static VOID WriteMsr(ULONG Msr, ULONGLONG V) { __asm__ volatile("wrmsr" :: "c"(Msr), "a"((ULONG)V), "d"((ULONG)(V >> 32))); }
+
+/* Milestone 32: firmware may hand over with the local APICs in x2APIC mode, where the registers
+   are MSRs and writes to the memory-mapped page do nothing (no processor would ever start) */
+static BOOLEAN X2Apic;
+static inline ULONG ApicRead(ULONG Reg) { return X2Apic ? (ULONG)ReadMsr(0x800 + Reg / 16) : Lapic[Reg / 4]; }
+static inline VOID ApicWrite(ULONG Reg, ULONG V) { if (X2Apic) WriteMsr(0x800 + Reg / 16, V); else Lapic[Reg / 4] = V; }
+static inline ULONG MyApicId(VOID) { return X2Apic ? ApicRead(LAPIC_ID) : ApicRead(LAPIC_ID) >> 24; }
 
 /* ------------------------------------------------------------ the work */
 static struct {
@@ -108,7 +113,7 @@ static ULONG SlotOfApicId(ULONG Id)
 ULONG KeCurrentProcessorSlot(VOID)
 {
     if (!Lapic || !HelperCount) return 0;
-    return SlotOfApicId(ApicRead(LAPIC_ID) >> 24);
+    return SlotOfApicId(MyApicId());
 }
 
 VOID KeParallelFor(ULONG Count, KPARALLEL_ROUTINE Routine, PVOID Context)
@@ -229,6 +234,7 @@ static VOID BuildHelperIdt(VOID)
 
 static VOID Ipi(ULONG ApicId, ULONG Command)
 {
+    if (X2Apic) { WriteMsr(0x830, ((ULONGLONG)ApicId << 32) | Command); return; }   /* one 64-bit ICR */
     ApicWrite(LAPIC_ICR_HI, ApicId << 24);
     ApicWrite(LAPIC_ICR_LO, Command);
     for (ULONG i = 0; i < 100000 && (ApicRead(LAPIC_ICR_LO) & 0x1000); i++) __builtin_ia32_pause();   /* delivered */
@@ -245,7 +251,9 @@ VOID KeStartProcessors(VOID)
     ULONG apicBase = (ULONG)(ReadMsr(0x1B) & 0xFFFFF000u);
     Lapic = MmMapIoSpace(apicBase, PAGE_SIZE, MmNonCached);
     if (!Lapic) return;
-    ULONG me = ApicRead(LAPIC_ID) >> 24;
+    X2Apic = (ReadMsr(0x1B) & 0x400) != 0;
+    X2Apic = (ReadMsr(0x1B) & 0x400) != 0;
+    ULONG me = MyApicId();
 
     ULONG ids[64], n = 0, total = 0;
     for (ULONG o = 44; o + 2 <= len; o += madt[o + 1] ? madt[o + 1] : 2) {
@@ -256,8 +264,9 @@ VOID KeStartProcessors(VOID)
         if (madt[o + 3] != me && n < ARRAYSIZE(ids)) ids[n++] = madt[o + 3];
     }
     KeProcessorInfo.ProcessorCount = MAX(total, 1u);
-    DbgPrint("Mp: %u processor%s in the MADT (this one is APIC %u), local APIC at %08x\n",
-             KeProcessorInfo.ProcessorCount, KeProcessorInfo.ProcessorCount == 1 ? "" : "s", me, apicBase);
+    DbgPrint("Mp: %u processor%s in the MADT (this one is APIC %u), local APIC at %08x%s\n",
+             KeProcessorInfo.ProcessorCount, KeProcessorInfo.ProcessorCount == 1 ? "" : "s", me, apicBase,
+             X2Apic ? " (x2APIC mode)" : "");
     if (!n) return;
     if (KeHasBootOption("/ONECPU") || KeHasBootOption("/SAFEMODE")) { DbgPrint("Mp: /ONECPU or Safe Mode: the others stay off\n"); return; }
 
@@ -267,13 +276,15 @@ VOID KeStartProcessors(VOID)
     if (!HelperIdt) return;
     BuildHelperIdt();
     *(PULONG)(Tramp + T_CR3) = MmKernelCr3;
-    *(PULONG)(Tramp + T_CR4) = (ULONG)__readcr4();
+    /* not PCIDE or CET, which can't be set before long mode and CR0.WP (the firmware may have left
+       them on): the helper would fault in the trampoline and never answer */
+    *(PULONG)(Tramp + T_CR4) = (ULONG)__readcr4() & ~((1u << 17) | (1u << 23));
     *(PULONG)(Tramp + T_CR0) = (ULONG)__readcr0() & ~8u;                 /* TS off */
 #ifdef __x86_64__
     *(ULONGLONG *)(Tramp + T_EFER) = ReadMsr(0xC0000080);
 #endif
     *(ULONGLONG *)(Tramp + T_ENTRY) = (ULONG_PTR)KiApMain;
-    *(ULONGLONG *)(Tramp + T_EOI) = (ULONG_PTR)Lapic + LAPIC_EOI;
+    *(ULONGLONG *)(Tramp + T_EOI) = X2Apic ? 0 : (ULONG_PTR)Lapic + LAPIC_EOI;   /* 0: the EOI MSR */
     *(PULONG)(Tramp + T_FAULT) = 0;
 
     MmSetLowIdentity(TRUE);
@@ -297,7 +308,8 @@ VOID KeStartProcessors(VOID)
             HelperCount++;
             KeProcessorInfo.ProcessorsOnline++;
         } else {
-            DbgPrint("Mp: the processor with APIC %u didn't start\n", ids[i]);
+            DbgPrint("Mp: the processor with APIC %u didn't start (APIC error %x%s%s)\n", ids[i], ApicRead(LAPIC_ESR),
+                     *(volatile ULONG *)(Tramp + T_FAULT) ? ", faulted" : "", X2Apic ? ", x2APIC" : "");
             MiFreePages(stack, HELPER_STACK / PAGE_SIZE);
         }
     }
