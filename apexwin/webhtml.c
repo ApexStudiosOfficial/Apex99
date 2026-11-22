@@ -300,6 +300,9 @@ typedef struct {
     int Overflow;                               /* elements opened past MAX_DEPTH (not pushed) */
     BOOLEAN InBody, InSvg;
     WNODE *Form;
+    WNODE *SvgNode;                             /* Milestone 31: the outermost <svg> open, and where its source starts */
+    ULONG SvgStart;
+    PCSTR Src;
 } PARSER;
 
 static WNODE *Cur(PARSER *P) { return P->Stack[P->Top]; }
@@ -625,7 +628,17 @@ static VOID Parse(PARSER *P, PCSTR S, ULONG Len)
             while (j < Len && !isspace((UCHAR)S[j]) && S[j] != '>' && S[j] != '/') j++;
             ULONG nl = j - ns;
             while (j < Len && S[j] != '>') j++;
-            if (nl) EndTag(P, S + ns, nl);
+            if (nl) {
+                WNODE *svg = P->SvgNode;
+                EndTag(P, S + ns, nl);
+                if (svg && !P->InSvg) {
+                    /* inline SVG (Milestone 31): its source, to draw as a picture */
+                    ULONG e = MIN(j + 1, Len);
+                    svg->Value = WebStrDup(&D->Arena, S + P->SvgStart, e - P->SvgStart);
+                    svg->ValueLen = svg->Value ? e - P->SvgStart : 0;
+                    P->SvgNode = NULL;
+                }
+            }
             i = text = MIN(j + 1, Len);
             continue;
         }
@@ -644,8 +657,11 @@ static VOID Parse(PARSER *P, PCSTR S, ULONG Len)
         n->Name = tag ? TagNames[tag] : WebStrDup(&D->Arena, name, nl);
         n->Order = D->NodeCount++;
         BOOLEAN self;
+        ULONG tagStart = i;
+        BOOLEAN wasSvg = P->InSvg;
         i = text = ParseTag(P, S, Len, j, n, &self);
         StartTag(P, n, self);
+        if (tag == TAG_SVG && !wasSvg && P->InSvg) { P->SvgNode = n; P->SvgStart = tagStart; }
         /* raw text */
         if (!P->InSvg && (tag == TAG_SCRIPT || tag == TAG_STYLE || tag == TAG_TEXTAREA || tag == TAG_TITLE || tag == TAG_TEMPLATE)) {
             ULONG e = FindRawEnd(S, Len, i, n->Name);
@@ -767,6 +783,23 @@ static VOID CollectImg(WDOC *D, WNODE *n)
         } else if (n->Tag == TAG_INPUT) {
             PCSTR t = WebAttr(n, "type");
             if (t && !_stricmp(t, "image")) src = WebAttr(n, "src");
+        } else if (n->Tag == TAG_SVG && n->Value && n->ValueLen && !n->Img && D->ImageCount < 120) {
+            /* inline SVG (Milestone 31): a picture whose file is already here */
+            WIMG *m = ExAllocatePoolZero(NonPagedPool, sizeof(WIMG), 'gmIW');
+            if (m) m->Data = ExAllocatePoolWithTag(NonPagedPool, n->ValueLen + 1, 'gmIW');
+            if (m && m->Data) {
+                memcpy(m->Data, n->Value, n->ValueLen);
+                m->Data[n->ValueLen] = 0;
+                m->DataLen = n->ValueLen;
+                strcpy(m->Url, "inline:svg");
+                m->State = IMG_LOADING;
+                WIMG **pp = &D->Images;
+                while (*pp) pp = &(*pp)->Next;
+                *pp = m;
+                D->ImageCount++;
+                n->Img = m;
+            } else if (m) ExFreePool(m);
+            continue;
         }
         if (src && *src && D->ImageCount < 120) {
             CHAR url[HTTP_URL_MAX];

@@ -3,6 +3,9 @@ double sqrt(double), sin(double), cos(double), tan(double), asin(double), acos(d
 double pow(double, double), exp(double), log(double), log10(double), log2(double), floor(double), ceil(double), fabs(double);
 double fmod(double, double), trunc(double), round(double), cbrt(double), ldexp(double, int), frexp(double, int *);
 double sinh(double), cosh(double), tanh(double), asinh(double), acosh(double), atanh(double), expm1(double), log1p(double), hypot(double, double);
+double nearbyint(double), rint(double), scalbn(double, int), copysign(double, double), fmin(double, double), fmax(double, double);
+long lrint(double);
+float fabsf(float);
 #define NAN (__builtin_nan(""))
 #define INFINITY (__builtin_inf())
 #define HUGE_VAL (__builtin_huge_val())

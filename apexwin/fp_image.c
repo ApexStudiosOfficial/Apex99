@@ -44,6 +44,7 @@ int ApxDecodeImage(const unsigned char *Data, int Size, ApxImageInfo *Out)
 {
     Out->Pixels = 0; Out->Delays = 0; Out->Frames = 0;
     int w, h, comp;
+    if (ApxIsWebp(Data, Size)) return ApxDecodeWebp(Data, Size, Out);
     if (Size > 6 && !memcmp(Data, "GIF", 3)) {
         int *delays = 0, z = 0;
         stbi_uc *px = stbi_load_gif_from_memory(Data, Size, &delays, &w, &h, &z, &comp, 4);
@@ -55,7 +56,7 @@ int ApxDecodeImage(const unsigned char *Data, int Size, ApxImageInfo *Out)
         return 1;
     }
     stbi_uc *px = stbi_load_from_memory(Data, Size, &w, &h, &comp, 4);
-    if (!px) return 0;
+    if (!px) return ApxIsSvg(Data, Size) ? ApxDecodeSvg(Data, Size, 0, 0, Out) : 0;
     ToArgb(px, w * h);
     Out->Width = w; Out->Height = h; Out->Frames = 1;
     Out->Pixels = (unsigned int *)px;

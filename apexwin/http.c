@@ -7,6 +7,7 @@
 #include "shell.h"
 extern BOOLEAN NetTrace;
 #include "http.h"
+#include "inflate.h"
 
 #define MAX_BODY   (16u << 20)
 #define TIMEOUT    20000
@@ -277,7 +278,7 @@ static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const 
     int n = _snprintf(req, 4096,
         "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: " HTTP_USER_AGENT "\r\n"
         "Accept: text/html,application/xhtml+xml,image/png,image/jpeg,image/gif,*/*;q=0.5\r\n"
-        "Accept-Language: en-US,en;q=0.8\r\nAccept-Encoding: identity\r\nConnection: close\r\n%s",
+        "Accept-Language: en-US,en;q=0.8\r\nAccept-Encoding: gzip, deflate\r\nConnection: close\r\n%s",
         Method, U->Path, hostHdr, cookie);
     if (Post) n += _snprintf(req + n, 4096 - n, "Content-Type: %s\r\nContent-Length: %u\r\n",
                              ContentType ? ContentType : "application/x-www-form-urlencoded", PostLen);
@@ -319,6 +320,8 @@ static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const 
     for (PCHAR s = strchr(hdr, ' ') + 1; *s >= '0' && *s <= '9'; s++) R->Status = R->Status * 10 + (ULONG)(*s - '0');
     LONG contentLength = -1;
     BOOLEAN chunked = FALSE;
+    ULONG encoding = 0;                         /* Milestone 31: INFLATE_GZIP or INFLATE_AUTO when compressed */
+    BOOLEAN packed = FALSE;
     for (PCHAR line = strstr(hdr, "\r\n"); line; line = strstr(line, "\r\n")) {
         line += 2;
         PCHAR eol = strstr(line, "\r\n");
@@ -333,6 +336,10 @@ static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const 
         while (*v == ' ') v++;
         if (!_stricmp(l, "Content-Length")) { contentLength = 0; for (PCHAR d = v; *d >= '0' && *d <= '9'; d++) contentLength = contentLength * 10 + (*d - '0'); }
         else if (!_stricmp(l, "Transfer-Encoding") && strstr(v, "chunked")) chunked = TRUE;
+        else if (!_stricmp(l, "Content-Encoding")) {
+            if (strstr(v, "gzip")) { encoding = INFLATE_GZIP; packed = TRUE; }
+            else if (strstr(v, "deflate")) { encoding = INFLATE_AUTO; packed = TRUE; }       /* zlib-wrapped, or raw from old servers */
+        }
         else if (!_stricmp(l, "Content-Type")) { strncpy(R->ContentType, v, sizeof(R->ContentType) - 1); }
         else if (!_stricmp(l, "Location")) { strncpy(Location, v, LocSize - 1); Location[LocSize - 1] = 0; }
         else if (!_stricmp(l, "Set-Cookie")) JarSet(U->Host, v);
@@ -411,6 +418,18 @@ static NTSTATUS Fetch(const HTTP_URL *U, PCSTR Method, PCSTR ContentType, const 
     }
     ExFreePool(buf);
     ConnClose(&c);
+    /* Content-Encoding: gzip or deflate (Milestone 31) */
+    if (packed && R->Body && R->BodyLen) {
+        ULONG n2;
+        PUCHAR plain = ApxInflate(R->Body, R->BodyLen, encoding, MAX_BODY, &n2);
+        if (plain) {
+            if (NetTrace) DbgPrint("http: inflated %u bytes to %u\n", R->BodyLen, n2);
+            ExFreePool(R->Body);
+            R->Body = plain;
+            R->BodyLen = n2;
+            R->BodyCap = n2 + 1;
+        } else DbgPrint("http: %s: the compressed body couldn't be unpacked\n", U->Host);
+    }
     if (st == STATUS_CANCELLED) { strcpy(R->Error, NetMessage(st)); return st; }
     if (st == STATUS_BUFFER_TOO_SMALL) { strcpy(R->Error, "The page is too big."); return st; }
     return STATUS_SUCCESS;              /* a cut-off body still shows what came */

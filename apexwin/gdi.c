@@ -558,3 +558,124 @@ LONG GdiSin(LONG Angle)
 }
 
 LONG GdiCos(LONG Angle) { return GdiSin(Angle + 256); }
+
+/* ------------------------------------------------------------ gradients (Milestone 31) */
+static const USHORT GradSin[91] = {
+    0, 71, 143, 214, 286, 357, 428, 499, 570, 641, 711, 782, 852, 921, 991, 1060, 1129, 1198, 1266, 1334,
+    1401, 1468, 1534, 1600, 1666, 1731, 1796, 1860, 1923, 1986, 2048, 2110, 2171, 2231, 2290, 2349, 2408,
+    2465, 2522, 2578, 2633, 2687, 2741, 2793, 2845, 2896, 2946, 2996, 3044, 3091, 3138, 3183, 3228, 3271,
+    3314, 3355, 3396, 3435, 3474, 3511, 3547, 3582, 3617, 3650, 3681, 3712, 3742, 3770, 3798, 3824, 3849,
+    3873, 3896, 3917, 3937, 3956, 3974, 3991, 4006, 4021, 4034, 4046, 4056, 4065, 4074, 4080, 4086, 4090,
+    4094, 4095, 4096 };
+
+static LONG GradSine(LONG d)
+{
+    d %= 360;
+    if (d < 0) d += 360;
+    if (d <= 90) return GradSin[d];
+    if (d <= 180) return GradSin[180 - d];
+    if (d <= 270) return -(LONG)GradSin[d - 180];
+    return -(LONG)GradSin[360 - d];
+}
+
+static ULONG GradSqrt(ULONGLONG v)
+{
+    ULONGLONG r = 0, bit = 1ULL << 62;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; } else r >>= 1;
+        bit >>= 2;
+    }
+    return (ULONG)r;
+}
+
+/* colour at t (in 1/4096ths of the gradient line), from resolved stop positions */
+static ULONG GradAt(const GDI_GRADIENT *G, const LONG *P, LONG t)
+{
+    ULONG n = G->Count;
+    if (t <= P[0]) return G->Color[0];
+    for (ULONG i = 1; i < n; i++) {
+        if (t <= P[i]) {
+            LONG span = P[i] - P[i - 1];
+            if (span <= 0) return G->Color[i];
+            ULONG f = (ULONG)((t - P[i - 1]) * 255 / span);
+            return LerpColor(G->Color[i - 1], G->Color[i], f);
+        }
+    }
+    return G->Color[n - 1];
+}
+
+VOID GdiGradient(PSURFACE S, RECT R, LONG Radius, const GDI_GRADIENT *G)
+{
+    RECT c = R;
+    if (!G || !G->Count || !ClipRect(S, &c)) return;
+    LONG W = R.right - R.left, H = R.bottom - R.top;
+    if (W <= 0 || H <= 0) return;
+    if (G->Count == 1) { GdiRoundRect(S, R, Radius, G->Color[0], G->Color[0]); return; }
+    LONG sn = GradSine(G->Angle), cs = GradSine(G->Angle + 90);
+    /* the gradient line's length in pixels */
+    LONG len;
+    LONG rx = W / 2, ry = H / 2;
+    if (!G->Radial) {
+        len = (LONG)(((LONGLONG)W * (sn < 0 ? -sn : sn) + (LONGLONG)H * (cs < 0 ? -cs : cs)) / 4096);
+    } else {
+        /* farthest-corner ellipse: the corner sits at radius sqrt(2) times the half sizes */
+        if (G->Radial == 2) rx = ry = (LONG)GradSqrt((ULONGLONG)rx * rx + (ULONGLONG)ry * ry);
+        else { rx = rx * 1448 / 1024; ry = ry * 1448 / 1024; }
+        if (rx < 1) rx = 1;
+        if (ry < 1) ry = 1;
+        len = rx;
+    }
+    if (len < 1) len = 1;
+
+    /* stop positions, in 1/4096ths of the line; automatic ones are spread evenly */
+    LONG P[GDI_GRAD_STOPS];
+    ULONG n = G->Count;
+    for (ULONG i = 0; i < n; i++) {
+        if (G->Pos[i] < 0) P[i] = i == 0 ? 0 : i == n - 1 ? 4096 : -100000;
+        else if (G->PosPx & (1u << i)) P[i] = (LONG)G->Pos[i] * 4096 / len;
+        else P[i] = (LONG)G->Pos[i] * 4096 / 1000;
+    }
+    for (ULONG i = 1; i < n - 1; i++) {
+        if (P[i] != -100000) continue;
+        ULONG j = i;
+        while (j < n && P[j] == -100000) j++;
+        for (ULONG k = i; k < j; k++) P[k] = P[i - 1] + (P[j] - P[i - 1]) * (LONG)(k - i + 1) / (LONG)(j - i + 1);
+    }
+    for (ULONG i = 1; i < n; i++) if (P[i] < P[i - 1]) P[i] = P[i - 1];
+    LONG first = P[0], period = P[n - 1] - P[0];
+    BOOLEAN rep = G->Repeat && period > 8;
+
+    /* a table of 512 colours over the line (or one period of it) */
+    ULONG lut[513];
+    LONG lo = rep ? first : MIN(P[0], 0), hi = rep ? P[n - 1] : MAX(P[n - 1], 4096);
+    LONG range = MAX(hi - lo, 1);
+    for (int k = 0; k <= 512; k++) lut[k] = GradAt(G, P, lo + (LONG)((LONGLONG)range * k / 512));
+
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        BOOLEAN cornerRow = Radius && (y < R.top + Radius || y >= R.bottom - Radius);
+        LONG dy2 = 2 * (y - R.top) + 1 - H;              /* half pixels from the centre */
+        for (LONG x = c.left; x < c.right; x++) {
+            LONG dx2 = 2 * (x - R.left) + 1 - W;
+            LONG t;
+            if (!G->Radial) {
+                LONGLONG proj = (LONGLONG)dx2 * sn - (LONGLONG)dy2 * cs;   /* half px x 4096 */
+                t = 2048 + (LONG)(proj / (2 * len));
+            } else {
+                LONGLONG ex = (LONGLONG)dx2 * 2048 / rx, ey = (LONGLONG)dy2 * 2048 / ry;
+                t = (LONG)GradSqrt((ULONGLONG)(ex * ex + ey * ey));
+            }
+            if (rep) {
+                LONG m = (t - first) % period;
+                if (m < 0) m += period;
+                t = first + m;
+            }
+            LONG k = (LONG)((LONGLONG)(t - lo) * 512 / range);
+            ULONG col = lut[k < 0 ? 0 : k > 512 ? 512 : k];
+            ULONG a = GetA(col);
+            if (cornerRow) a = Mul255(a, RrCoverage(x, y, &R, Radius));
+            if (a) row[x] = Blend(row[x], col, a);
+        }
+    }
+}

@@ -822,7 +822,9 @@ static VOID SaveAsDone(PVOID Ctx, PCWSTR P)
     WCHAR p[260];
     wcsncpy(p, P, 250);
     p[250] = 0;
-    if (!ShIsPictureFileName(p)) wcscat(p, L".png");          /* no known extension: PNG, like Windows 7 Paint */
+    SIZE_T pl = wcslen(p);
+    BOOLEAN readOnlyType = (pl > 5 && !_wcsicmp(p + pl - 5, L".webp")) || (pl > 4 && !_wcsicmp(p + pl - 4, L".svg"));
+    if (!ShIsPictureFileName(p) || readOnlyType) wcscat(p, L".png");   /* no known extension (or one Paint only reads): PNG */
     if (WritePicture(p) && ContinueAfterSave) RunPending();
     else Pending = PA_NONE;
 }

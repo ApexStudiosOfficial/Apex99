@@ -51,7 +51,7 @@ BOOLEAN ShIsAudioFileName(PCWSTR Name)
 
 BOOLEAN ShIsPictureFileName(PCWSTR Name)
 {
-    static const PCWSTR ext[] = { L".bmp", L".png", L".jpg", L".jpeg", L".jpe", L".gif" };
+    static const PCWSTR ext[] = { L".bmp", L".png", L".jpg", L".jpeg", L".jpe", L".gif", L".webp", L".svg" };   /* WebP, SVG: Milestone 31 */
     SIZE_T n = wcslen(Name);
     for (ULONG i = 0; i < ARRAYSIZE(ext); i++) {
         SIZE_T e = wcslen(ext[i]);

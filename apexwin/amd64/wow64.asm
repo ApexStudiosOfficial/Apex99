@@ -31,17 +31,20 @@ WowCall32:
         mov     rbx, rsp
         sub     rbx, rax
         and     rbx, -16                ; the 32-bit stack: [return][args...]
+        ; claim it before writing to it: an interrupt pushes its frame just below RSP, and before
+        ; Milestone 31 the arguments were written there first, so a timer interrupt landing
+        ; between the two could wipe them (32-bit programs on x86-64 stopping with 0x50 now and then)
+        mov     rsp, rbx
         mov     eax, [WowReturnStub]
-        mov     [rbx], eax
+        mov     [rsp], eax
         xor     ecx, ecx
 .copy:  cmp     ecx, edx
         jae     .go
         mov     eax, [rsi + rcx * 4]
-        mov     [rbx + 4 + rcx * 4], eax
+        mov     [rsp + 4 + rcx * 4], eax
         inc     ecx
         jmp     .copy
-.go:    mov     rsp, rbx
-        mov     ebx, r12d
+.go:    mov     ebx, r12d
         mov     eax, edi
         push    qword 0x18
         push    rax

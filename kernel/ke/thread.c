@@ -8,7 +8,7 @@
 #include "ki.h"
 
 #define KERNEL_STACK_SIZE   (16 * 1024)
-#define DESKTOP_STACK_SIZE  (128 * 1024)
+#define DESKTOP_STACK_SIZE  (256 * 1024)     /* Milestone 31: QuickJS wants more than Duktape did */
 #define THREAD_QUANTUM      10              /* clock ticks (ms) */
 
 static LIST_ENTRY KiReadyQueue[32];

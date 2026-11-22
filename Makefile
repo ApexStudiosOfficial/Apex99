@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 30
+MILESTONE    := 31
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -60,7 +60,7 @@ KCFLAGS   := $(COMMON_CFLAGS) -O2 -fno-omit-frame-pointer -I$(B)/gen -DAPEX_BUIL
 LDRCFLAGS := $(subst $(ARCHC),-m32 -march=i686,$(COMMON_CFLAGS)) -Os
 
 W32_C      := $(wildcard apexwin/w32/*.c)
-KERNEL_C   := $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/js/*.c) $(W32_C)
+KERNEL_C   := $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
 W32_ASM    := $(if $(filter x86-64,$(ARCH)),$(wildcard apexwin/w32/amd64/*.asm),$(wildcard apexwin/w32/*.asm))
 KERNEL_ASM := kernel/ke/$(ASMDIR)/trap.asm $(if $(filter x86-64,$(ARCH)),kernel/px/amd64/pxentry.asm apexwin/amd64/wow64.asm,kernel/px/pxentry.asm) $(W32_ASM)
 SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet/port/*.cpp)
@@ -144,13 +144,14 @@ $(B)/obj/apexwin/w32/fp_%.o: apexwin/w32/fp_%.c $(KERNEL_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -w,$(FPCFLAGS)) -Wno-unused-parameter -c $< -o $@
 
-# Apex Browser's JavaScript (Duktape): x87 doubles everywhere, its own small libc shims, no host platform
-JSCFLAGS := $(filter-out -mgeneral-regs-only -Wall -Wextra,$(KCFLAGS)) $(X87) -w -nostdinc \
-    -isystem $(shell $(CC) $(ARCHC) -print-file-name=include) -Iapexwin/js/libc \
+# Apex Thundershock's JavaScript (QuickJS, Milestone 31): doubles everywhere (x87 on x86, SSE on x86-64),
+# its own small libc shims (apexwin/qjs/libc), no host platform and no Atomics
+QJSCFLAGS := $(filter-out -mgeneral-regs-only -Wall -Wextra,$(KCFLAGS)) $(X87) -w -nostdinc \
+    -isystem $(shell $(CC) $(ARCHC) -print-file-name=include) -Iapexwin/qjs/libc -D__APEXOS__ -DCONFIG_VERSION=\"2026-06-04\" \
     -U__linux__ -U__linux -Ulinux -U__unix__ -U__unix -Uunix -U__gnu_linux__
-$(B)/obj/apexwin/js/%.o: apexwin/js/%.c apexwin/js/duk_config.h apexwin/js/duktape.h apexwin/web.h $(KERNEL_HDR)
+$(B)/obj/apexwin/qjs/%.o: apexwin/qjs/%.c $(wildcard apexwin/qjs/*.h) $(wildcard apexwin/qjs/libc/*.h) apexwin/web.h $(KERNEL_HDR)
 	@mkdir -p $(dir $@)
-	$(CC) $(JSCFLAGS) -c $< -o $@
+	$(CC) $(QJSCFLAGS) -c $< -o $@
 
 $(B)/obj/apexwin/fp_%.o: apexwin/fp_%.c apexwin/fp_codec.h $(wildcard apexwin/ext/*.h)
 	@mkdir -p $(dir $@)
@@ -277,10 +278,10 @@ WOW_KOBJ :=
 endif
 
 KERNEL_LINK := $(filter-out $(B)/obj/kernel/net/tls.o,$(KERNEL_OBJ)) $(B)/obj/tlsfull.o $(B)/obj/gen/exports.o $(B)/obj/gen/w32exports.o $(WOW_KOBJ)
-$(B)/APEXKRNL.EXE: $(KERNEL_LINK)
+$(B)/APEXKRNL.EXE: $(KERNEL_LINK) tools/kmerge.ld
 	$(LD) -m $(PEEMU) --subsystem native --image-base $(KBASE) \
 	    --section-alignment 0x1000 --file-alignment 0x200 \
-	    -e KiSystemStartup -nostdlib -Map $(B)/apexkrnl.map -o $(B)/apexkrnl.dbg $(KERNEL_LINK)
+	    -e KiSystemStartup -nostdlib -T tools/kmerge.ld -Map $(B)/apexkrnl.map -o $(B)/apexkrnl.dbg $(KERNEL_LINK)
 	nm -n $(B)/apexkrnl.dbg > $(B)/apexkrnl.sym
 	$(OBJCOPY) --strip-all $(B)/apexkrnl.dbg $@
 	@echo "APEXKRNL.EXE: $$(stat -c %s $@) bytes"

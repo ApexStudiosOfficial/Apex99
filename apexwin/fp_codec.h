@@ -16,7 +16,12 @@ typedef struct {
     unsigned int *Pixels;           /* 0xAARRGGBB, straight alpha */
     int *Delays;                    /* ms per frame (animated GIFs), or 0 */
 } ApxImageInfo;
-int  ApxDecodeImage(const unsigned char *Data, int Size, ApxImageInfo *Out);
+int  ApxDecodeImage(const unsigned char *Data, int Size, ApxImageInfo *Out);   /* PNG, JPEG, GIF, BMP, WebP, SVG */
+/* Milestone 31: WebP (fp_webp.c) and SVG (fp_vector.c); an SVG at Width x Height (0 = its own size) */
+int  ApxIsWebp(const unsigned char *Data, int Size);
+int  ApxDecodeWebp(const unsigned char *Data, int Size, ApxImageInfo *Out);
+int  ApxIsSvg(const unsigned char *Data, int Size);
+int  ApxDecodeSvg(const unsigned char *Data, int Size, int Width, int Height, ApxImageInfo *Out);
 void ApxFreeImage(ApxImageInfo *I);
 const char *ApxImageError(void);
 unsigned char *ApxEncodePng(const unsigned int *Argb, int W, int H, int *Len);     /* free with ShCodecFree */

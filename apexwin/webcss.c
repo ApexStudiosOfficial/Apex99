@@ -45,7 +45,8 @@ typedef struct { UCHAR Prop; BOOLEAN Important; PCSTR Name; PCSTR Value; } WDECL
 #define MAX_CLASSES 4
 #define MAX_ATTRS 2
 #define MAX_PARTS 8
-enum { PS_FIRST_CHILD = 1, PS_LAST_CHILD = 2, PS_LINK = 4, PS_ROOT = 8, PS_NEVER = 16, PS_EMPTY = 32, PS_ONLY_CHILD = 64, PS_CHECKED = 128 };
+enum { PS_FIRST_CHILD = 1, PS_LAST_CHILD = 2, PS_LINK = 4, PS_ROOT = 8, PS_NEVER = 16, PS_EMPTY = 32, PS_ONLY_CHILD = 64, PS_CHECKED = 128,
+       PS_HOVER = 0x100, PS_FOCUS = 0x200, PS_FOCUS_WITHIN = 0x400 };   /* the last three: Milestone 31 */
 enum { AO_HAS, AO_EQ, AO_WORD, AO_PREFIX, AO_SUFFIX, AO_SUBSTR, AO_DASH };
 typedef struct {
     PCSTR Tag;                  /* NULL = any */
@@ -54,7 +55,7 @@ typedef struct {
     UCHAR ClassCount;
     struct { PCSTR Name, Value; UCHAR Op; } Attrs[MAX_ATTRS];
     UCHAR AttrCount;
-    UCHAR Pseudo;
+    USHORT Pseudo;
     UCHAR Comb;                 /* how this part relates to the one on its left */
     struct _WCOMPOUND *Not;     /* :not(one simple compound) */
     /* :nth-child(An+B) and its family (Milestone 30): which, and A and B */
@@ -353,6 +354,11 @@ static BOOLEAN ParsePseudo(CSSCTX *C, PCSTR *S, PCSTR E, WCOMPOUND *P, ULONG *Sp
     else if (!_stricmp(name, "root")) P->Pseudo |= PS_ROOT;
     else if (!_stricmp(name, "empty")) P->Pseudo |= PS_EMPTY;
     else if (!_stricmp(name, "checked")) P->Pseudo |= PS_CHECKED;
+    else if (!_stricmp(name, "hover")) P->Pseudo |= PS_HOVER;
+    else if (!_stricmp(name, "focus") || !_stricmp(name, "focus-visible")) P->Pseudo |= PS_FOCUS;
+    else if (!_stricmp(name, "focus-within")) P->Pseudo |= PS_FOCUS_WITHIN;
+    else if (!_stricmp(name, "visited") || !_stricmp(name, "active") || !_stricmp(name, "disabled")) P->Pseudo |= PS_NEVER;
+    else if (!_stricmp(name, "enabled") || !_stricmp(name, "scope")) { }
     else if (!_stricmp(name, "not") && arg) {
         WCOMPOUND *n = WebAlloc(&C->D->Arena, sizeof(WCOMPOUND));
         PCSTR a = SkipWs(arg, argEnd);
@@ -641,6 +647,12 @@ static VOID ParseSheet(CSSCTX *C, PCSTR s, PCSTR e, int Depth)
                 r->DeclCount = (USHORT)n;
                 r->Order = C->Order++;
                 AddRule(C->Sheet, r);
+                /* rules that depend on the mouse or the focus: the browser restyles when those change */
+                for (int k = 0; k < r->PartCount; k++) {
+                    if ((r->Parts[k].Pseudo & PS_HOVER) && C->D->HoverCount < WEB_MAX_HOVER)
+                        C->D->HoverParts[C->D->HoverCount++] = &r->Parts[k];
+                    if (r->Parts[k].Pseudo & (PS_FOCUS | PS_FOCUS_WITHIN)) C->D->UsesFocus = TRUE;
+                }
             }
             p = q + 1;
         }
@@ -686,8 +698,9 @@ static const char UaSheet[] =
     "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,dl,dt,dd,pre,blockquote,form,fieldset,address,center,hr,"
     "nav,header,footer,section,article,aside,main,figure,figcaption,details,summary,menu,legend,table,caption,"
     "noscript,dir,listing,xmp,plaintext,hgroup,search,optgroup{display:block}"
-    "head,script,style,title,meta,link,template,base,param,datalist,area,map,svg,iframe,embed,object,video,audio,canvas,"
+    "head,script,style,title,meta,link,template,base,param,datalist,area,map,svg *,iframe,embed,object,video,audio,canvas,"
     "source,track,select option,dialog,noembed,noframes,rp,frame,frameset{display:none}"
+    "svg{display:inline-block}"
     "li{display:list-item}"
     "table{display:table;border-spacing:2px}tr{display:table-row}td,th{display:table-cell;padding:1px}"
     "thead,tbody,tfoot{display:table-row-group}caption{display:table-caption;text-align:center}col,colgroup{display:none}"
@@ -753,6 +766,13 @@ static BOOLEAN NthMatches(LONG A, LONG B, LONG I)
     return d % A == 0 && d / A >= 0;
 }
 
+/* is Inner the node At or inside it? */
+static BOOLEAN IsWithin(WNODE *Inner, WNODE *At)
+{
+    for (; Inner; Inner = Inner->Parent) if (Inner == At) return TRUE;
+    return FALSE;
+}
+
 static BOOLEAN MatchCompound(WDOC *D, WNODE *n, WCOMPOUND *c)
 {
     if (c->Tag && strcmp(c->Tag, n->Name)) return FALSE;
@@ -779,6 +799,9 @@ static BOOLEAN MatchCompound(WDOC *D, WNODE *n, WCOMPOUND *c)
         if ((c->Pseudo & PS_ROOT) && n != D->Root) return FALSE;
         if ((c->Pseudo & PS_EMPTY) && n->First) return FALSE;
         if ((c->Pseudo & PS_CHECKED) && !n->Checked) return FALSE;
+        if ((c->Pseudo & PS_HOVER) && !IsWithin(D->Hover, n)) return FALSE;
+        if ((c->Pseudo & PS_FOCUS) && (!D->Focus || n != D->Focus)) return FALSE;
+        if ((c->Pseudo & PS_FOCUS_WITHIN) && !IsWithin(D->Focus, n)) return FALSE;
     }
     if (c->Nth && !NthMatches(c->NthA, c->NthB, NthIndex(n, c->Nth))) return FALSE;
     if (c->Not && MatchCompound(D, n, (WCOMPOUND *)c->Not)) return FALSE;
@@ -1348,6 +1371,109 @@ static VOID ApplyBox(WSTYLE *St, UCHAR p, PCSTR s, PCSTR e, PCSTR val)
 }
 
 /* apply one declaration */
+/*
+ * linear-gradient(), radial-gradient() and their repeating- and -webkit- forms (Milestone 31): any number
+ * of colour stops with positions in % or px, a direction as an angle or "to <side> [<side>]", and for
+ * radial ones "circle" or an ellipse.
+ */
+static BOOLEAN Gradient(WDOC *D, WSTYLE *St, PCSTR s, PCSTR e)
+{
+    BOOLEAN rep = FALSE, webkit = FALSE;
+    if (e - s > 10 && !_strnicmp(s, "repeating-", 10)) { rep = TRUE; s += 10; }
+    if (e - s > 8 && !_strnicmp(s, "-webkit-", 8)) { webkit = TRUE; s += 8; }
+    else if (e - s > 5 && !_strnicmp(s, "-moz-", 5)) { webkit = TRUE; s += 5; }
+    UCHAR radial;
+    if (e - s > 16 && !_strnicmp(s, "linear-gradient(", 16)) { radial = 0; s += 16; }
+    else if (e - s > 16 && !_strnicmp(s, "radial-gradient(", 16)) { radial = 1; s += 16; }
+    else return FALSE;
+    if (e > s && e[-1] == ')') e--;
+    GDI_GRADIENT g;
+    memset(&g, 0, sizeof(g));
+    g.Radial = radial;
+    g.Repeat = rep;
+    g.Angle = 180;
+    /* split on the top-level commas */
+    PCSTR seg = s;
+    BOOLEAN firstSeg = TRUE;
+    while (seg <= e) {
+        PCSTR q = seg;
+        int depth = 0;
+        while (q < e && (depth || *q != ',')) { if (*q == '(') depth++; else if (*q == ')') depth--; q++; }
+        PCSTR ts[6], te[6];
+        ULONG n = Tokens(seg, q, ts, te, 6);
+        BOOLEAN ok;
+        ULONG col = n ? WebParseColor(ts[0], (ULONG)(te[0] - ts[0]), &ok) : 0;
+        if (n && !ok && n >= 2) {                     /* "50% red" (old order) */
+            ULONG c2 = WebParseColor(ts[n - 1], (ULONG)(te[n - 1] - ts[n - 1]), &ok);
+            if (ok) {
+                PCSTR t0 = ts[0], t1 = te[0];
+                ts[0] = ts[n - 1]; te[0] = te[n - 1]; ts[n - 1] = t0; te[n - 1] = t1;
+                col = c2;
+            }
+        }
+        if (n && ok) {
+            /* a colour stop, with up to two positions (the second makes a hard stop) */
+            for (ULONG k = 0; k < (n > 1 ? n - 1 : 1) && g.Count < GDI_GRAD_STOPS; k++) {
+                g.Color[g.Count] = col;
+                g.Pos[g.Count] = -1;
+                if (n > 1) {
+                    PCSTR p = ts[k + 1];
+                    LONG v = ParseNum(&p, te[k + 1], &ok);
+                    if (ok) {
+                        if (p < te[k + 1] && *p == '%') g.Pos[g.Count] = (SHORT)CLAMP(v * 10 / 256, -4000, 4000);
+                        else {
+                            WLEN l;
+                            if (ParseLen(ts[k + 1], te[k + 1], St->FontSize, &l) && l.U == U_PX) {
+                                g.Pos[g.Count] = (SHORT)CLAMP(l.V, 0, 30000);
+                                g.PosPx |= (USHORT)(1u << g.Count);
+                            }
+                        }
+                    }
+                }
+                g.Count++;
+            }
+        } else if (n && firstSeg) {
+            /* the direction or shape */
+            LONG dx = 0, dy = 0;
+            BOOLEAN to = FALSE, any = FALSE;
+            for (ULONG k = 0; k < n; k++) {
+                if (Is(ts[k], te[k], "to")) to = TRUE;
+                else if (Is(ts[k], te[k], "right")) { dx = 1; any = TRUE; }
+                else if (Is(ts[k], te[k], "left")) { dx = -1; any = TRUE; }
+                else if (Is(ts[k], te[k], "top")) { dy = -1; any = TRUE; }
+                else if (Is(ts[k], te[k], "bottom")) { dy = 1; any = TRUE; }
+                else if (Is(ts[k], te[k], "circle")) g.Radial = 2;
+                else {
+                    PCSTR p = ts[k];
+                    LONG v = ParseNum(&p, te[k], &ok);
+                    if (ok && te[k] - p >= 3 && !_strnicmp(p, "deg", 3)) g.Angle = (SHORT)((v / 256) % 360);
+                    else if (ok && te[k] - p >= 4 && !_strnicmp(p, "turn", 4)) g.Angle = (SHORT)((v * 360 / 256) % 360);
+                    else if (ok && te[k] - p >= 3 && !_strnicmp(p, "rad", 3)) g.Angle = (SHORT)((v * 57 / 256) % 360);
+                }
+            }
+            if (any) {
+                /* the old -webkit- syntax names where it starts, not where it goes */
+                if (webkit && !to) { dx = -dx; dy = -dy; }
+                g.Angle = (SHORT)(dx == 0 ? (dy < 0 ? 0 : 180)
+                        : dy == 0 ? (dx > 0 ? 90 : 270)
+                        : dx > 0 ? (dy < 0 ? 45 : 135) : (dy < 0 ? 315 : 225));
+            } else if (webkit && !radial) {
+                g.Angle = (SHORT)(90 - g.Angle);        /* -webkit- angles: 0deg pointed right */
+            }
+        }
+        firstSeg = FALSE;
+        seg = q + 1;
+    }
+    if (!g.Count) return FALSE;
+    while (g.Angle < 0) g.Angle += 360;
+    GDI_GRADIENT *out = WebAlloc(&D->Arena, sizeof(GDI_GRADIENT));
+    if (!out) return FALSE;
+    *out = g;
+    St->Grad = g.Count >= 2 ? out : NULL;
+    if (g.Count == 1) St->Background = g.Color[0];
+    return TRUE;
+}
+
 static VOID Apply(WDOC *D, WNODE *N, WSTYLE *St, WSTYLE *Parent, WDECL *Dc, int Pass)
 {
     UCHAR p = Dc->Prop;
@@ -1421,45 +1547,16 @@ static VOID Apply(WDOC *D, WNODE *N, WSTYLE *St, WSTYLE *Parent, WDECL *Dc, int 
         if (ok && GetA(c)) St->Color = c | 0xFF000000u;
         break;
     case P_BACKGROUND: case P_BACKGROUND_COLOR: case P_BACKGROUND_IMAGE: {
-        if (Is(s, e, "none")) { if (p != P_BACKGROUND_IMAGE) St->Background = 0; St->GradDir = 0; break; }
+        if (Is(s, e, "none")) { if (p != P_BACKGROUND_IMAGE) St->Background = 0; St->Grad = NULL; break; }
         PCSTR ts[8], te[8];
         ULONG n = Tokens(s, e, ts, te, 8);
+        BOOLEAN grad = FALSE;
+        if (p == P_BACKGROUND) St->Grad = NULL;
         for (ULONG i = 0; i < n; i++) {
-            if (!_strnicmp(ts[i], "url(", 4) || !_strnicmp(ts[i], "linear-gradient", 15) || !_strnicmp(ts[i], "radial-gradient", 15) ||
-                !_strnicmp(ts[i], "-webkit-linear-gradient", 23) || !_strnicmp(ts[i], "repeating-linear-gradient", 25)) {
-                /* a linear gradient (Milestone 30): its first and last colours and its direction; a radial one
-                   or a picture behind: its first colour */
-                PCSTR g = ts[i];
-                while (g < te[i] && *g != '(') g++;
-                if (g < te[i] && _strnicmp(ts[i], "url(", 4)) {
-                    PCSTR gs[16], ge[16];
-                    ULONG gn = Tokens(g + 1, te[i] - 1, gs, ge, 16), colours = 0;
-                    UCHAR dir = GD_DOWN;
-                    for (ULONG k = 0; k < gn; k++) {
-                        if (Is(gs[k], ge[k], "right")) dir = GD_RIGHT;
-                        else if (Is(gs[k], ge[k], "left")) dir = GD_LEFT;
-                        else if (Is(gs[k], ge[k], "top")) dir = GD_UP;
-                        else if (Is(gs[k], ge[k], "bottom")) dir = GD_DOWN;
-                        else if (ge[k] - gs[k] > 3 && !_strnicmp(ge[k] - 3, "deg", 3)) {
-                            LONG deg = 0;
-                            for (PCSTR d = gs[k] + (*gs[k] == '-'); d < ge[k] && *d >= '0' && *d <= '9'; d++) deg = deg * 10 + (*d - '0');
-                            if (*gs[k] == '-') deg = -deg;
-                            deg %= 360;
-                            if (deg < 0) deg += 360;
-                            dir = deg >= 45 && deg < 135 ? GD_RIGHT : deg >= 135 && deg < 225 ? GD_DOWN : deg >= 225 && deg < 315 ? GD_LEFT : GD_UP;
-                        }
-                        c = WebParseColor(gs[k], (ULONG)(ge[k] - gs[k]), &ok);
-                        if (!ok) continue;
-                        if (!colours++) St->Background = c;
-                        St->Background2 = c;
-                    }
-                    if (colours >= 2 && !_strnicmp(ts[i], "linear", 6)) St->GradDir = dir;
-                    else if (colours >= 2 && !_strnicmp(ts[i], "-webkit-linear", 14)) St->GradDir = dir;
-                }
-                continue;
-            }
+            if (!_strnicmp(ts[i], "url(", 4)) continue;
+            if (!grad && Gradient(D, St, ts[i], te[i])) { grad = TRUE; continue; }
             c = WebParseColor(ts[i], (ULONG)(te[i] - ts[i]), &ok);
-            if (ok) { St->Background = c; St->GradDir = GD_NONE; }
+            if (ok) St->Background = c;
         }
         break;
     }
@@ -1644,7 +1741,7 @@ static VOID Presentational(WNODE *N, WSTYLE *St)
         if (WebAttr(N, "nowrap")) St->WhiteSpace = WS_NOWRAP;
     }
     if (N->Tag == TAG_TABLE || N->Tag == TAG_TD || N->Tag == TAG_TH || N->Tag == TAG_IMG || N->Tag == TAG_HR || N->Tag == TAG_COL ||
-        N->Tag == TAG_IFRAME || N->Tag == TAG_INPUT || N->Tag == TAG_CANVAS || N->Tag == TAG_VIDEO) {
+        N->Tag == TAG_IFRAME || N->Tag == TAG_INPUT || N->Tag == TAG_CANVAS || N->Tag == TAG_VIDEO || N->Tag == TAG_SVG) {
         AttrLen(WebAttr(N, "width"), &St->Width);
         AttrLen(WebAttr(N, "height"), &St->Height);
     }
@@ -1882,4 +1979,25 @@ VOID WebComputeStyles(WDOC *D)
     StyleNode(&c, D->Root, NULL);
     ExFreePool(c.M);
     /* text nodes take their parent's style */
+}
+
+/*
+ * Milestone 31: does moving the mouse from Old to New (the innermost elements under it) change which
+ * :hover rules apply? Only the elements entered or left can start or stop matching.
+ */
+BOOLEAN WebHoverMatters(WDOC *D, WNODE *Old, WNODE *New)
+{
+    if (!D || !D->HoverCount) return FALSE;
+    for (int pass = 0; pass < 2; pass++) {
+        for (WNODE *n = pass ? New : Old; n; n = n->Parent) {
+            if (n->Type != N_ELEMENT) continue;
+            if (IsWithin(pass ? Old : New, n)) break;     /* the rest of the chain is shared */
+            for (ULONG k = 0; k < D->HoverCount; k++) {
+                WCOMPOUND c = *(WCOMPOUND *)D->HoverParts[k];
+                c.Pseudo &= (USHORT)~PS_HOVER;
+                if (MatchCompound(D, n, &c)) return TRUE;
+            }
+        }
+    }
+    return FALSE;
 }

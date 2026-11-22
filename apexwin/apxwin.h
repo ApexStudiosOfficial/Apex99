@@ -50,6 +50,19 @@ VOID     GdiRoundRect(PSURFACE S, RECT R, LONG Radius, ULONG Top, ULONG Bottom);
 VOID     GdiRoundFrame(PSURFACE S, RECT R, LONG Radius, ULONG Color);
 VOID     GdiGlass(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, ULONG Gloss);
 VOID     GdiLiquidGlass(PSURFACE S, PSURFACE Sharp, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, LONG Band);   /* Milestone 28 */
+/* Milestone 31: CSS-style gradients - linear at any angle or radial, any number of stops, repeating,
+   clipped to a rounded rectangle */
+#define GDI_GRAD_STOPS 12
+typedef struct _GDI_GRADIENT {
+    UCHAR Radial;                 /* 0 linear, 1 ellipse, 2 circle */
+    UCHAR Repeat;
+    UCHAR Count;
+    SHORT Angle;                  /* linear: degrees, CSS (0 = to top, 90 = to right) */
+    ULONG Color[GDI_GRAD_STOPS];
+    SHORT Pos[GDI_GRAD_STOPS];    /* -1 = automatic; else per mille, or px when the PosPx bit is set */
+    USHORT PosPx;                 /* bit i: Pos[i] is in pixels */
+} GDI_GRADIENT;
+VOID     GdiGradient(PSURFACE S, RECT R, LONG Radius, const GDI_GRADIENT *G);
 VOID     GdiCopySurface(PSURFACE Dst, PSURFACE Src, RECT R);
 VOID     GdiBlit(PSURFACE Dst, LONG X, LONG Y, PSURFACE Src);
 VOID     GdiCrossfade(PSURFACE Dst, PSURFACE A, PSURFACE B, ULONG T);   /* T 0..256 */

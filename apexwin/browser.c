@@ -83,8 +83,8 @@ static const char StartPage[] =
     ".top{background:linear-gradient(to bottom,#2a2f6e,var(--storm));color:#fff;padding:40px 20px 34px;text-align:center}"
     ".top h1{margin:0 0 4px;font-size:34px;font-weight:bold}.top h1 b{color:var(--bolt)}"
     ".top p{margin:0;color:#c9cfee;font-size:14px}"
-    "form{margin:22px auto 0;width:calc(100% - 40px);max-width:560px}"
-    "input[type=text]{width:calc(100% - 110px);padding:6px 10px}"
+    "form{display:flex;gap:8px;margin:22px auto 0;max-width:560px}"
+    "input[type=text]{flex:1;padding:6px 10px}"
     "input[type=submit]{border-radius:18px;padding:8px 18px;background:var(--bolt);border:0;font-weight:bold}"
     ".wrap{max-width:820px;margin:0 auto;padding:12px 20px 30px}"
     "h2{font-size:17px;margin:26px 0 10px;color:#3a3f8c}"
@@ -221,7 +221,8 @@ static VOID PageWorker(PVOID Context)
             if (R) { R->Body = d; R->BodyLen = n; }
             ULONG ul = (ULONG)strlen(url);
             if (ul > 4 && (!_stricmp(url + ul - 4, ".txt") || !_stricmp(url + ul - 4, ".ini") || !_stricmp(url + ul - 4, ".log"))) strcpy(type, "text/plain");
-            else if (ul > 4 && (!_stricmp(url + ul - 4, ".png") || !_stricmp(url + ul - 4, ".jpg") || !_stricmp(url + ul - 4, ".gif") || !_stricmp(url + ul - 5, ".jpeg"))) strcpy(type, "image/");
+            else if (ul > 4 && (!_stricmp(url + ul - 4, ".png") || !_stricmp(url + ul - 4, ".jpg") || !_stricmp(url + ul - 4, ".gif") || !_stricmp(url + ul - 5, ".jpeg") ||
+                                !_stricmp(url + ul - 5, ".webp") || !_stricmp(url + ul - 4, ".svg"))) strcpy(type, "image/");
         } else {
             body = (PUCHAR)BuildPage("Can't find the file", APP_NAME " can't find this file", "Check the name and try again.", url, &len);
             ownBody = 2;
@@ -239,8 +240,7 @@ static VOID PageWorker(PVOID Context)
                                          "The page wasn't opened, because someone could be pretending to be the site.", &len);
             else
                 body = (PUCHAR)BuildPage("Can't reach this page", APP_NAME " can't reach this page", why,
-                                         "Check the address, and that this computer is connected to a network (Control Panel, Network). "
-                                         "Some sites need encryption " APP_NAME " doesn't have yet (TLS 1.3 only).", &len);
+                                         "Check the address, and that this computer is connected to a network (Control Panel, Network).", &len);
             ownBody = 2;
         } else {
             body = R->Body;
@@ -1496,6 +1496,21 @@ static VOID Tick(PSHWINDOW w)
             if (it) { hl = it->Link; if (it->Kind == DI_BUTTON) hn = it->Node; }
         }
         if (hl != HotLink || hn != HotNode) { HotLink = hl; HotNode = hn; dirty = TRUE; }
+        /* :hover (Milestone 31): restyle when the element under the mouse changes and a rule cares */
+        WNODE *he = PtInRect(&pr, ShMouseX, ShMouseY) ? WebHitElement(&Lay, ShMouseX - pr.left, ShMouseY - pr.top + ScrollY) : NULL;
+        if (he != Doc->Hover) {
+            WNODE *old = Doc->Hover;
+            Doc->Hover = he;
+            if (WebHoverMatters(Doc, old, he)) {
+                WebComputeStyles(Doc);
+                DoLayout(TRUE);
+                dirty = TRUE;
+            }
+        }
+    }
+    if (Doc && Doc->Focus != Focus) {                /* :focus and :focus-within */
+        Doc->Focus = Focus;
+        if (Doc->UsesFocus) { WebComputeStyles(Doc); DoLayout(TRUE); dirty = TRUE; }
     }
     /* the caret */
     if ((AddressFocus || Focus) && ShTicks() - CaretAt > 530) {

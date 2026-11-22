@@ -62,6 +62,7 @@ typedef struct {
     WNODE *Elem;                /* the element whose content this is (for scripts' events) */
     ULONG Back;                 /* an inline background we're inside */
     LONG LastBg;                /* LayoutBlock: the index of its background item, or -1 */
+    LONG ForceW;                /* a flex item that is a form control: the width flex gave it (Milestone 31) */
     LONG Escape;                /* LayoutBlock: a bottom margin that collapses through it */
     struct { WNODE *N; LONG X, Y; } Abs[256], Fixed[64];   /* positioned boxes waiting for their containing block */
     ULONG AbsCount, FixedCount;
@@ -130,7 +131,7 @@ static BOOLEAN BlockLevel(WSTYLE *St)
 static BOOLEAN Replaced(WNODE *n)
 {
     return n->Type == N_ELEMENT && (n->Tag == TAG_IMG || n->Tag == TAG_INPUT || n->Tag == TAG_BUTTON || n->Tag == TAG_SELECT ||
-                                    n->Tag == TAG_TEXTAREA);
+                                    n->Tag == TAG_TEXTAREA || n->Tag == TAG_SVG);
 }
 
 /* ------------------------------------------------------------ floats */
@@ -478,8 +479,8 @@ static LONG EmitReplaced(LCTX *C, WNODE *n, LONG x, LONG y, LONG Avail, LONG *W,
     LONG w = 0, h = 0;
     UCHAR kind = DI_INPUT, style = 0;
     PCSTR text = NULL;
-    PAPXFONT f = WebFont(FF_SANS, FALSE, FALSE, 13);
-    if (n->Tag == TAG_IMG || (n->Tag == TAG_INPUT && !_stricmp(InputType(n), "image"))) {
+    PAPXFONT f = n->Tag == TAG_IMG ? WebFont(FF_SANS, FALSE, FALSE, 13) : FontOf(St);
+    if (n->Tag == TAG_IMG || n->Tag == TAG_SVG || (n->Tag == TAG_INPUT && !_stricmp(InputType(n), "image"))) {
         ImgSize(C, n, Avail, &w, &h);
         if (!w || !h) {
             /* nothing to show yet: the alt text if the picture failed */
@@ -543,8 +544,17 @@ static LONG EmitReplaced(LCTX *C, WNODE *n, LONG x, LONG y, LONG Avail, LONG *W,
         kind = DI_INPUT;
         style = 1;
     }
-    if (St->Width.U != U_AUTO && kind != DI_IMAGE && kind != DI_CHECK) w = Res(St->Width, Avail);
+    if (kind == DI_BUTTON || kind == DI_INPUT) {
+        /* padding and borders count (Milestone 31) */
+        LONG ph = Res(St->Padding[1], Avail) + Res(St->Padding[3], Avail) + St->Border[1] + St->Border[3];
+        LONG pv = Res(St->Padding[0], Avail) + Res(St->Padding[2], Avail) + St->Border[0] + St->Border[2];
+        if (kind == DI_BUTTON && text && ph > 0) w = FontMeasure(f, text) + MAX(ph, 8) + (style ? 22 : 0);
+        if (n->Tag != TAG_TEXTAREA && pv > 0) h = MAX(h, f->LineHeight + pv);
+        if (St->Width.U != U_AUTO) w = Res(St->Width, Avail) + (St->BorderBox ? 0 : ph);
+    } else if (St->Width.U != U_AUTO && kind != DI_IMAGE && kind != DI_CHECK) w = Res(St->Width, Avail);
     if (St->Height.U == U_PX && kind != DI_IMAGE && kind != DI_CHECK && n->Tag != TAG_TEXTAREA) h = MAX(St->Height.V, 16);
+    if (C->ForceW > 0 && kind != DI_IMAGE && kind != DI_CHECK) w = C->ForceW;
+    C->ForceW = 0;
     w = CLAMP(w, 1, MAX(Avail, 13));
 emit:
     if (Emit) {
@@ -559,6 +569,15 @@ emit:
             it->Len = text ? (ULONG)strlen(text) : 0;
             it->Color = St->Color;
             if (kind == DI_TEXT) { it->Y = y + f->Ascent; it->Color = RGB(110, 110, 110); }
+            if ((kind == DI_BUTTON || kind == DI_INPUT) && (GetA(St->Background) || St->Grad || St->Radius)) {
+                it->Styled = TRUE;
+                it->Back = St->Background;
+                it->Grad = St->Grad;
+                it->Radius = St->Radius;
+                it->EdgeW = St->Border[0];
+                it->Edge = St->BorderColor;
+                it->Shadow = St->Shadow; it->ShadowX = St->ShadowX; it->ShadowY = St->ShadowY; it->ShadowBlur = St->ShadowBlur;
+            }
         }
     }
     *W = w;
@@ -1075,7 +1094,9 @@ static LONG PlaceItem(LCTX *C, WNODE *Parent, FITEM *f, LONG X, LONG Y, LONG W)
     f->From = C->L->Count;
     LONG h;
     if (f->N) {
+        if (Replaced(f->N)) C->ForceW = W;
         h = LayoutBlock(C, f->N, X, Y, W);
+        C->ForceW = 0;
         f->Bg = C->LastBg;
     } else {
         FLOW fl;
@@ -1500,14 +1521,14 @@ static LONG LayoutBlock(LCTX *C, WNODE *n, LONG x, LONG y, LONG W)
     BOOLEAN cb = St->Position != POS_STATIC || n == C->D->Root;      /* a containing block for positioned boxes inside */
     LONG bg = -1;
     BOOLEAN border = St->Border[0] || St->Border[1] || St->Border[2] || St->Border[3];
-    if (GetA(St->Background) || border || GetA(St->Shadow)) {
+    if (GetA(St->Background) || St->Grad || border || GetA(St->Shadow)) {
         bg = ItemAdd(C, DI_RECT);
         if (bg >= 0) {
             DITEM *it = &C->L->Items[bg];
+            it->Elem = n;
             it->X = x; it->Y = y; it->W = W;
             it->Back = St->Background;
-            it->Back2 = St->Background2;
-            it->GradDir = St->GradDir;
+            it->Grad = St->Grad;
             it->Shadow = St->Shadow;
             it->ShadowX = St->ShadowX;
             it->ShadowY = St->ShadowY;
@@ -1596,6 +1617,24 @@ static LONG LayoutBlock(LCTX *C, WNODE *n, LONG x, LONG y, LONG W)
     dx += St->TransXPct ? W * St->TransX / 100 : St->TransX;
     dy += St->TransYPct ? h * St->TransY / 100 : St->TransY;
     if (dx || dy) Shift(C, first, dx, dy);
+    /* position: sticky (Milestone 31): remember the box; painting moves it as the page scrolls */
+    if (St->Position == POS_STICKY && St->Inset[0].U != U_AUTO && first < C->L->Count && C->L->PinCount < WEB_MAX_PINS) {
+        WPIN *p = &C->L->Pins[C->L->PinCount++];
+        memset(p, 0, sizeof(*p));
+        p->From = first; p->To = C->L->Count;
+        p->Kind = PIN_STICKY;
+        p->Top = Res(St->Inset[0], C->ViewH);
+        p->Y0d = y + dy - C->L->Items[first].Y;
+        p->H = h;
+        p->Parent = n->Parent;
+    }
+    for (ULONG i = 0; i < C->L->PinCount; i++) {
+        WPIN *p = &C->L->Pins[i];
+        if (p->Kind == PIN_STICKY && !p->HaveCb && p->Parent == n && p->From < C->L->Count) {
+            p->CbD = y + dy + h - St->Border[2] - pb - C->L->Items[p->From].Y;
+            p->HaveCb = TRUE;
+        }
+    }
     C->Depth--;
     C->LastBg = bg;
     C->Escape = escape;
@@ -1805,6 +1844,7 @@ VOID WebLayout(WDOC *D, WLAYOUT *L, LONG Width)
     LCTX *C = ExAllocatePoolZero(NonPagedPool, sizeof(LCTX), 'tyLW');
     if (!C) return;
     L->Count = 0;
+    L->PinCount = 0;
     C->D = D;
     C->L = L;
     L->Width = Width;
@@ -1813,7 +1853,16 @@ VOID WebLayout(WDOC *D, WLAYOUT *L, LONG Width)
     LONG h = 0;
     if (D->Root && D->Root->Style) h = LayoutBlock(C, D->Root, 0, 0, Width);
     /* fixed boxes: placed against the window at the top of the page */
-    for (ULONG i = 0; i < C->FixedCount; i++) PlaceAbs(C, C->Fixed[i].N, C->Fixed[i].X, C->Fixed[i].Y, 0, 0, Width, C->ViewH);
+    for (ULONG i = 0; i < C->FixedCount; i++) {
+        ULONG from = L->Count;
+        PlaceAbs(C, C->Fixed[i].N, C->Fixed[i].X, C->Fixed[i].Y, 0, 0, Width, C->ViewH);
+        if (L->Count > from && L->PinCount < WEB_MAX_PINS) {     /* Milestone 31: they stay put as the page scrolls */
+            WPIN *p = &L->Pins[L->PinCount++];
+            memset(p, 0, sizeof(*p));
+            p->From = from; p->To = L->Count;
+            p->Kind = PIN_FIXED;
+        }
+    }
     LONG fb = FloatsBottom(C, 3);
     L->Height = MAX(h + C->Escape, fb) + 8;
     L->Background = GetA(D->BodyBackground) ? D->BodyBackground | 0xFF000000u : RGB(255, 255, 255);
@@ -1849,6 +1898,24 @@ static PAPXIMAGE ScaleImage(WIMG *im, LONG DW, LONG DH)
     return o;
 }
 
+static VOID DrawBox(PSURFACE S, RECT r, ULONG Fill, ULONG Edge);
+
+/* a form control the page gave its own background, corners or border (Milestone 31) */
+static VOID StyledBox(PSURFACE S, DITEM *it, RECT r, BOOLEAN Hot, BOOLEAN Focus)
+{
+    LONG rad = MIN((LONG)it->Radius, MIN(it->W, it->H) / 2);
+    if (GetA(it->Shadow)) {
+        RECT sr = { r.left + it->ShadowX, r.top + it->ShadowY + 1, r.right + it->ShadowX, r.bottom + it->ShadowY + 1 };
+        GdiRoundRect(S, sr, rad, (it->Shadow & 0xFFFFFF) | 0x50000000u, (it->Shadow & 0xFFFFFF) | 0x50000000u);
+    }
+    if (GetA(it->Back)) GdiRoundRect(S, r, rad, it->Back, it->Back);
+    else if (!it->Grad) GdiRoundRect(S, r, rad, RGB(255, 255, 255), RGB(255, 255, 255));
+    if (it->Grad) GdiGradient(S, r, rad, it->Grad);
+    if (Hot) GdiRoundRect(S, r, rad, ARGB(40, 255, 255, 255), ARGB(40, 255, 255, 255));
+    if (Focus) { GdiRoundFrame(S, r, rad, RGB(0, 120, 215)); GdiRoundFrame(S, InflateRectR(r, -1), MAX(rad - 1, 0), ARGB(120, 0, 120, 215)); }
+    else if (it->EdgeW) GdiRoundFrame(S, r, rad, it->Edge | 0xFF000000u);
+}
+
 static VOID DrawBox(PSURFACE S, RECT r, ULONG Fill, ULONG Edge)
 {
     GdiFillRect(S, r, Fill);
@@ -1858,15 +1925,48 @@ static VOID DrawBox(PSURFACE S, RECT r, ULONG Fill, ULONG Edge)
     GdiFillRect(S, MakeRect(r.right - 1, r.top, 1, r.bottom - r.top), Edge);
 }
 
-VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOOLEAN CaretOn, WNODE *Hot)
+/* ------------------------------------------------------------ fixed and sticky boxes (Milestone 31) */
+/* the innermost pinned range an item is in, or -1 */
+static int PinOwner(WLAYOUT *L, ULONG k)
 {
-    GdiFillRect(S, View, L->Background);
+    int best = -1;
+    for (ULONG p = 0; p < L->PinCount; p++)
+        if (k >= L->Pins[p].From && k < L->Pins[p].To && (best < 0 || L->Pins[p].From >= L->Pins[best].From)) best = (int)p;
+    return best;
+}
+
+static LONG PinShift(WLAYOUT *L, WPIN *P, LONG ScrollY)
+{
+    if (P->Kind == PIN_FIXED) return ScrollY;
+    if (P->From >= L->Count) return 0;
+    LONG anchor = L->Items[P->From].Y;
+    LONG y0 = anchor + P->Y0d;
+    LONG cb = P->HaveCb ? anchor + P->CbD : L->Height;
+    LONG off = ScrollY + P->Top - y0;
+    off = MIN(off, cb - y0 - P->H);
+    return MAX(off, 0);
+}
+
+/* how far an item is moved down the page by the fixed and sticky boxes it is in */
+LONG WebItemShift(WLAYOUT *L, ULONG k, LONG ScrollY)
+{
+    LONG d = 0;
+    for (ULONG p = 0; p < L->PinCount; p++)
+        if (k >= L->Pins[p].From && k < L->Pins[p].To) d += PinShift(L, &L->Pins[p], ScrollY);
+    return d;
+}
+
+static VOID PaintRange(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY0, WNODE *Focus, BOOLEAN CaretOn, WNODE *Hot, int Pin)
+{
     LONG vh = View.bottom - View.top;
     RECT clips[32];
     int depth = 0;
     RECT outer = S->Clip;
-    for (ULONG k = 0; k < L->Count; k++) {
+    ULONG from = Pin >= 0 ? L->Pins[Pin].From : 0, to = Pin >= 0 ? MIN(L->Pins[Pin].To, L->Count) : L->Count;
+    for (ULONG k = from; k < to; k++) {
         DITEM *it = &L->Items[k];
+        if (L->PinCount && PinOwner(L, k) != Pin) continue;
+        LONG ScrollY = L->PinCount ? ScrollY0 - WebItemShift(L, k, ScrollY0) : ScrollY0;
         if (it->Kind == DI_CLIP) {                         /* overflow: hidden */
             if (depth < 32) clips[depth] = S->Clip;
             depth++;
@@ -1900,19 +2000,9 @@ VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOO
                     GdiRoundRect(S, sr, rad + grow, (it->Shadow & 0xFFFFFF) | (la << 24), (it->Shadow & 0xFFFFFF) | (la << 24));
                 }
             }
-            if (it->GradDir && GetA(it->Back)) {                  /* linear-gradient() */
-                ULONG a = it->Back, b = it->Back2;
-                if (it->GradDir == GD_UP || it->GradDir == GD_LEFT) { ULONG t = a; a = b; b = t; }
-                if (it->GradDir == GD_DOWN || it->GradDir == GD_UP) {
-                    if (rad) GdiRoundRect(S, r, rad, a, b); else GdiGradientRect(S, r, a, b);
-                } else {
-                    for (LONG k = 0; k < it->W; k++) {           /* across: a column at a time */
-                        ULONG f = (ULONG)(k * 255 / MAX(it->W - 1, 1));
-                        ULONG col = 0;
-                        for (int ch = 0; ch < 32; ch += 8) col |= ((((a >> ch) & 255) * (255 - f) + ((b >> ch) & 255) * f) / 255) << ch;
-                        GdiFillRect(S, MakeRect(r.left + k, r.top, 1, it->H), col);
-                    }
-                }
+            if (it->Grad) {                                       /* linear-/radial-gradient() */
+                if (GetA(it->Back)) GdiRoundRect(S, r, rad, it->Back, it->Back);
+                GdiGradient(S, r, rad, it->Grad);
                 if (bt || br || bb || bl) GdiRoundFrame(S, r, rad, c);
                 break;
             }
@@ -1955,18 +2045,21 @@ VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOO
         case DI_INPUT: {
             WNODE *n = it->Node;
             BOOLEAN focus = n == Focus;
-            DrawBox(S, r, RGB(255, 255, 255), focus ? RGB(0, 120, 215) : RGB(122, 122, 122));
+            if (it->Styled) StyledBox(S, it, r, FALSE, focus);
+            else DrawBox(S, r, RGB(255, 255, 255), focus ? RGB(0, 120, 215) : RGB(122, 122, 122));
             PCSTR v = n->Value ? n->Value : n->Tag == TAG_TEXTAREA ? "" : WebAttr(n, "value");
             ULONG vl = n->Value ? n->ValueLen : v ? (ULONG)strlen(v) : 0;
-            ULONG col = RGB(0, 0, 0);
+            ULONG col = it->Styled ? it->Color | 0xFF000000u : RGB(0, 0, 0);
+            ULONG ink = col;
             if (!vl && !focus) { v = WebAttr(n, "placeholder"); vl = v ? (ULONG)strlen(v) : 0; col = RGB(130, 130, 130); }
-            RECT clip = S->Clip, inner = MakeRect(r.left + 3, r.top + 2, it->W - 6, it->H - 4), ic;
+            LONG ipad = it->Styled ? MAX((LONG)it->Radius / 2, 3) + 3 : 3;
+            RECT clip = S->Clip, inner = MakeRect(r.left + ipad, r.top + 2, it->W - 2 * ipad, it->H - 4), ic;
             if (!IntersectRect(&ic, &clip, &inner)) break;
             GdiSetClip(S, &ic);
             PAPXFONT f = it->Font;
             BOOLEAN pw = n->Tag == TAG_INPUT && !_stricmp(InputType(n), "password");
             CHAR dots[128];
-            if (pw && col == RGB(0, 0, 0)) { ULONG m = MIN(vl, 127u); memset(dots, '*', m); dots[m] = 0; v = dots; vl = m; }
+            if (pw && col == ink) { ULONG m = MIN(vl, 127u); memset(dots, '*', m); dots[m] = 0; v = dots; vl = m; }
             if (it->Style == 1) {
                 /* a text area: simple wrapping by lines */
                 LONG y = r.top + 3 + f->Ascent;
@@ -1988,29 +2081,33 @@ VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOO
                     GdiFillRect(S, MakeRect(r.left + 4, y - f->Ascent - (vl ? 0 : 0), 1, f->Ascent + f->Descent), RGB(0, 0, 0));
             } else {
                 LONG tw = v ? FontMeasureN(f, v, vl) : 0;
-                LONG x = r.left + 4;
-                if (tw > it->W - 10 && focus) x -= tw - (it->W - 10);
+                LONG x = r.left + ipad + 1;
+                if (tw > it->W - 2 * ipad - 4 && focus) x -= tw - (it->W - 2 * ipad - 4);
                 LONG base = r.top + (it->H + f->Ascent - f->Descent) / 2;
                 if (v) FontDrawN(S, f, x, base, v, vl, col);
-                if (focus && CaretOn) GdiFillRect(S, MakeRect(x + (col == RGB(0, 0, 0) ? tw : 0), base - f->Ascent, 1, f->Ascent + f->Descent), RGB(0, 0, 0));
+                if (focus && CaretOn) GdiFillRect(S, MakeRect(x + (col == ink ? tw : 0), base - f->Ascent, 1, f->Ascent + f->Descent), ink);
             }
             GdiSetClip(S, &clip);
             break;
         }
         case DI_BUTTON: {
             BOOLEAN hot = it->Node == Hot;
-            GdiGradientRect(S, r, hot ? RGB(236, 244, 252) : RGB(242, 242, 242), hot ? RGB(220, 236, 252) : RGB(222, 222, 222));
-            DrawBox(S, r, 0, hot ? RGB(60, 127, 177) : RGB(160, 160, 160));
+            ULONG ink = RGB(0, 0, 0);
+            if (it->Styled) { StyledBox(S, it, r, hot, FALSE); ink = it->Color | 0xFF000000u; }
+            else {
+                GdiGradientRect(S, r, hot ? RGB(236, 244, 252) : RGB(242, 242, 242), hot ? RGB(220, 236, 252) : RGB(222, 222, 222));
+                DrawBox(S, r, 0, hot ? RGB(60, 127, 177) : RGB(160, 160, 160));
+            }
             PAPXFONT f = it->Font;
             LONG base = r.top + (it->H + f->Ascent - f->Descent) / 2;
             if (it->Style == 1) {
                 RECT clip = S->Clip, inner = MakeRect(r.left + 2, r.top, it->W - 22, it->H), ic;
-                if (IntersectRect(&ic, &clip, &inner)) { GdiSetClip(S, &ic); FontDrawN(S, f, r.left + 6, base, it->Text, it->Len, RGB(0, 0, 0)); GdiSetClip(S, &clip); }
+                if (IntersectRect(&ic, &clip, &inner)) { GdiSetClip(S, &ic); FontDrawN(S, f, r.left + 6, base, it->Text, it->Len, ink); GdiSetClip(S, &clip); }
                 LONG ax = r.right - 15, ay = r.top + it->H / 2 - 2;
                 for (LONG i = 0; i < 4; i++) GdiFillRect(S, MakeRect(ax + i, ay + i, 7 - 2 * i, 1), RGB(60, 60, 60));
             } else {
                 LONG tw = FontMeasureN(f, it->Text, it->Len);
-                FontDrawN(S, f, r.left + (it->W - tw) / 2, base, it->Text, it->Len, RGB(0, 0, 0));
+                FontDrawN(S, f, r.left + (it->W - tw) / 2, base, it->Text, it->Len, ink);
             }
             break;
         }
@@ -2038,15 +2135,64 @@ VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOO
     GdiSetClip(S, &outer);
 }
 
-DITEM *WebHitTest(WLAYOUT *L, LONG X, LONG Y)
+VOID WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOOLEAN CaretOn, WNODE *Hot)
 {
-    for (ULONG k = L->Count; k-- > 0;) {
+    GdiFillRect(S, View, L->Background);
+    L->PaintScroll = ScrollY;
+    PaintRange(L, S, View, ScrollY, Focus, CaretOn, Hot, -1);
+    /* sticky boxes over the page, then fixed ones over everything */
+    for (int kind = PIN_STICKY; kind <= PIN_FIXED; kind++)
+        for (ULONG p = 0; p < L->PinCount; p++)
+            if (L->Pins[p].Kind == kind) PaintRange(L, S, View, ScrollY, Focus, CaretOn, Hot, (int)p);
+}
+
+/* the order to test items in for the mouse: fixed boxes, then sticky ones, then the page, each topmost first */
+static BOOLEAN HitOrder(WLAYOUT *L, ULONG *Pos, ULONG *K)
+{
+    ULONG n = L->Count, passes = L->PinCount ? 3 : 1;
+    while (*Pos < passes * n) {
+        ULONG pass = *Pos / n, k = n - 1 - *Pos % n;
+        (*Pos)++;
+        if (!L->PinCount) { *K = k; return TRUE; }
+        int owner = PinOwner(L, k);
+        int kind = owner >= 0 ? L->Pins[owner].Kind : 0;
+        if (kind == (pass == 0 ? PIN_FIXED : pass == 1 ? PIN_STICKY : 0)) { *K = k; return TRUE; }
+    }
+    return FALSE;
+}
+
+DITEM *WebHitTest(WLAYOUT *L, LONG X, LONG Y0)
+{
+    ULONG pos = 0, k;
+    while (HitOrder(L, &pos, &k)) {
         DITEM *it = &L->Items[k];
+        LONG Y = Y0 - (L->PinCount ? WebItemShift(L, k, L->PaintScroll) : 0);
         BOOLEAN control = it->Node && ((it->Kind != DI_IMAGE && it->Kind != DI_TEXT) || it->Node->Tag == TAG_INPUT);
         if (!it->Link && !control) continue;
         LONG top = it->Y, bottom = it->Y + it->H;
         if (it->Kind == DI_TEXT && it->Font) { top = it->Y - it->Font->Ascent - 1; bottom = it->Y + it->Font->Descent + 1; }
         if (X >= it->X && X < it->X + it->W && Y >= top && Y < bottom) return it;
+    }
+    return NULL;
+}
+
+/* Milestone 31: the innermost element at a point, for :hover */
+WNODE *WebHitElement(WLAYOUT *L, LONG X, LONG Y0)
+{
+    ULONG pos = 0, k;
+    while (HitOrder(L, &pos, &k)) {
+        DITEM *it = &L->Items[k];
+        LONG Y = Y0 - (L->PinCount ? WebItemShift(L, k, L->PaintScroll) : 0);
+        if (it->Kind == DI_CLIP || it->Kind == DI_UNCLIP) continue;
+        WNODE *e = it->Elem ? it->Elem : it->Node;
+        if (!e) continue;
+        LONG top = it->Y, bottom = it->Y + it->H;
+        if (it->Kind == DI_TEXT && it->Font) { top = it->Y - it->Font->Ascent - 1; bottom = it->Y + it->Font->Descent + 1; }
+        if (X >= it->X && X < it->X + it->W && Y >= top && Y < bottom) {
+            /* a control's own node is deeper than the element its box was laid out in */
+            if (it->Node && it->Kind != DI_TEXT) return it->Node;
+            return e;
+        }
     }
     return NULL;
 }

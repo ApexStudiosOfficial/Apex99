@@ -36,7 +36,6 @@ enum { WS_NORMAL, WS_PRE, WS_NOWRAP, WS_PRE_WRAP };
 enum { TA_LEFT, TA_CENTER, TA_RIGHT };
 enum { FF_SANS, FF_SERIF, FF_MONO };
 enum { LS_NONE, LS_DISC, LS_CIRCLE, LS_SQUARE, LS_DECIMAL, LS_ALPHA, LS_ROMAN };
-enum { GD_NONE, GD_DOWN, GD_RIGHT, GD_UP, GD_LEFT };
 enum { U_AUTO, U_PX, U_PCT, U_FR, U_MINMAX };     /* U_FR: grid fractions; U_MINMAX: minmax(V px, 1fr) */
 enum { IN_FLOW, IN_FLEX, IN_GRID };              /* how a box lays out its children */
 enum { POS_STATIC, POS_RELATIVE, POS_ABSOLUTE, POS_FIXED, POS_STICKY };
@@ -84,8 +83,7 @@ typedef struct _WSTYLE {
     BOOLEAN BorderBox;                           /* box-sizing: border-box */
     UCHAR Radius;                                /* border-radius, px */
     /* Milestone 30: linear-gradient() backgrounds and box-shadow */
-    UCHAR GradDir;                               /* GD_*: 0 = a plain colour */
-    ULONG Background2;                           /* the gradient's last colour */
+    GDI_GRADIENT *Grad;                          /* Milestone 31: a gradient background (NULL = plain) */
     ULONG Shadow;                                /* box-shadow's colour (alpha 0 = none) */
     CHAR ShadowX, ShadowY;
     UCHAR ShadowBlur;
@@ -151,6 +149,7 @@ struct _WIMG {
 typedef struct _WSHEET WSHEET;
 
 /* ------------------------------------------------------------ the document */
+#define WEB_MAX_HOVER 96
 typedef struct _WDOC {
     WARENA Arena;
     WNODE *Root, *Head, *Body;
@@ -169,6 +168,12 @@ typedef struct _WDOC {
     BOOLEAN Quirks;                              /* no <!DOCTYPE html>: old-page rules */
     BOOLEAN Styled;                              /* the sheets are in: restyling only runs the cascade */
     struct _WEBJS *Js;                           /* the page's scripts (js/webjs.c), or NULL */
+    /* Milestone 31: :hover and :focus */
+    WNODE *Hover;                                /* the innermost element under the mouse */
+    WNODE *Focus;                                /* the focused form control */
+    PVOID HoverParts[WEB_MAX_HOVER];             /* the selector parts that use :hover */
+    ULONG HoverCount;
+    BOOLEAN UsesFocus;
 } WDOC;
 
 /* js/webjs.c: the page's scripts */
@@ -194,6 +199,7 @@ VOID    WebCollectImages(WDOC *D);
 VOID    WebSheetAdd(WDOC *D, PCSTR Css, ULONG Length, PCSTR BaseUrl);
 VOID    WebComputeStyles(WDOC *D);
 ULONG   WebParseColor(PCSTR S, ULONG Len, BOOLEAN *Ok);
+BOOLEAN WebHoverMatters(WDOC *D, WNODE *Old, WNODE *New);
 /* <link rel=stylesheet> nodes, so the worker can fetch them into Node->Value before WebComputeStyles */
 ULONG   WebStyleLinks(WDOC *D, WNODE **Out, ULONG Max);
 
@@ -209,21 +215,44 @@ typedef struct _DITEM {
     WNODE *Link;                                 /* the <a> (or NULL) */
     WNODE *Node;                                 /* pictures and form controls */
     WNODE *Elem;                                 /* the element it belongs to */
-    /* DI_RECT (Milestone 30): a gradient's second colour and direction, and a shadow */
-    ULONG Back2, Shadow;
-    UCHAR GradDir, ShadowBlur;
+    /* DI_RECT (Milestone 30): a gradient and a shadow */
+    GDI_GRADIENT *Grad;
+    ULONG Shadow;
+    UCHAR ShadowBlur;
+    /* Milestone 31: form controls the page styled itself (Styled), with their corners and edge */
+    BOOLEAN Styled;
+    UCHAR Radius, EdgeW;
+    ULONG Edge;
     CHAR ShadowX, ShadowY;
 } DITEM;
+
+/* Milestone 31: runs of items that stay put while the page scrolls (fixed) or until their box ends (sticky) */
+enum { PIN_STICKY = 1, PIN_FIXED = 2 };
+typedef struct _WPIN {
+    ULONG From, To;                              /* items */
+    UCHAR Kind;                                  /* PIN_* */
+    BOOLEAN HaveCb;
+    LONG Top;                                    /* sticky: top: */
+    LONG Y0d, H;                                 /* the box's top (from Items[From].Y) and height */
+    LONG CbD;                                    /* the bottom of the box it sticks within (from Items[From].Y) */
+    WNODE *Parent;
+} WPIN;
+#define WEB_MAX_PINS 48
 
 typedef struct _WLAYOUT {
     DITEM *Items;
     ULONG Count, Cap;
     LONG Width, Height;
     ULONG Background;
+    WPIN Pins[WEB_MAX_PINS];
+    ULONG PinCount;
+    LONG PaintScroll;                            /* the scroll position last painted, for hit tests */
 } WLAYOUT;
 
 VOID     WebLayout(WDOC *D, WLAYOUT *L, LONG Width);
 VOID     WebFreeLayout(WLAYOUT *L);
 VOID     WebPaint(WLAYOUT *L, PSURFACE S, RECT View, LONG ScrollY, WNODE *Focus, BOOLEAN CaretOn, WNODE *Hot);
 DITEM   *WebHitTest(WLAYOUT *L, LONG X, LONG Y);   /* document coordinates */
+WNODE   *WebHitElement(WLAYOUT *L, LONG X, LONG Y); /* the innermost element there (Milestone 31) */
+LONG     WebItemShift(WLAYOUT *L, ULONG Item, LONG ScrollY);
 PAPXFONT WebFont(UCHAR Family, BOOLEAN Bold, BOOLEAN Italic, LONG Size);
