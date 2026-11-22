@@ -122,7 +122,12 @@ static RECT ShutRect(VOID)
     if (Modern()) return MakeRect(SW - 64, SH - 64, 40, 40);
     return MakeRect(SW - 116, SH - 52, 100, 30);
 }
-static BOOLEAN ShowSwitch(VOID) { return !ListAlways() && !ListView() && (ShAccountCount > 1 || Mode != LOGON_WELCOME); }
+static BOOLEAN ShowSwitch(VOID)
+{
+    if (ListAlways() || ListView()) return FALSE;
+    if (LStyle == SCREEN_METRO8) return ShAccountCount > 1;      /* the back arrow leads to the other accounts: none, no arrow */
+    return ShAccountCount > 1 || Mode != LOGON_WELCOME;
+}
 
 /* ------------------------------------------------------------ painting */
 /* The Welcome screen's own picture (\SystemRoot\WEB\LOGON.JPG, like Windows 7's logon background):
@@ -460,7 +465,8 @@ static VOID PaintMetro8(PSURFACE s)
         if (ShAccountHasPassword(Chosen)) {
             RECT pw = PwRect();
             GdiFillRect(s, pw, RGB(255, 255, 255));
-            ShEditPaint(s, InflateRectR(pw, -2), &Pw, TRUE, TRUE);
+            GdiRoundFrame(s, pw, 0, RGB(255, 255, 255));
+            ShEditPaintBare(s, InflateRectR(pw, -2), &Pw, TRUE, TRUE);
             if (!Pw.Len) FontDraw(s, Apxw.FontUi, pw.left + 8, pw.top + 21, "Password", RGB(130, 130, 130));
             GdiFillRect(s, g, Hot == LG_GO ? RGB(70, 70, 70) : RGB(40, 40, 40));
             Arrow(s, g, RGB(255, 255, 255));
@@ -507,7 +513,7 @@ static VOID PaintRounded(PSURFACE s)
                 GdiRoundRect(s, all, 5, RGB(250, 250, 250), RGB(244, 244, 244));
                 GdiFillRect(s, MakeRect(all.left + 4, all.bottom - 2, all.right - all.left - 8, 2), ShColors.Accent);
             } else GdiFillRect(s, all, RGB(255, 255, 255));
-            ShEditPaint(s, InflateRectR(pw, -3), &Pw, TRUE, TRUE);
+            ShEditPaintBare(s, InflateRectR(pw, -3), &Pw, TRUE, TRUE);
             if (!Pw.Len) FontDraw(s, Apxw.FontUi, pw.left + 10, pw.top + 22, w11 ? "PIN or password" : "Password", RGB(120, 120, 120));
             if (w11) {
                 if (Hot == LG_GO) GdiRoundRect(s, InflateRectR(g, -4), 4, RGB(225, 225, 225), RGB(225, 225, 225));

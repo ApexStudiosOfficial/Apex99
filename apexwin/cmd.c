@@ -1274,8 +1274,14 @@ static VOID PrintIpConfig(BOOLEAN All)
     NetQueryConfig(&c);
     Out("\nApexOS IP Configuration\n\n");
     if (All) Out("   Host Name . . . . . . . . . . . . : %s\n\n", ShComputerName);
-    if (!c.Present) { Out("No network adapter was found.\n"); return; }
-    Out("Ethernet adapter Ethernet:\n\n");
+    if (c.Wireless) {
+        if (c.Present) Out("Ethernet adapter Ethernet:\n\n   Media State . . . . . . . . . . . : %s\n\n", c.LinkUp ? "Not in use (Wi-Fi has the connection)" : "Media disconnected");
+        Out("Wireless LAN adapter Wi-Fi:\n\n");
+        c.LinkUp = TRUE;
+        if (All) Out("   DHCP Enabled. . . . . . . . . . . : Yes\n");
+        All = FALSE;
+    } else if (!c.Present) { Out("No network adapter was found.\n"); return; }
+    else Out("Ethernet adapter Ethernet:\n\n");
     if (!c.LinkUp) { Out("   Media State . . . . . . . . . . . : Media disconnected\n"); }
     if (All) {
         Out("   Description . . . . . . . . . . . : %s\n", c.AdapterName);

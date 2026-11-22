@@ -514,7 +514,6 @@ static BOOLEAN Apply(VOID)
     return TRUE;
 }
 
-static VOID SetDirty(PSHWINDOW w) { Fp.Dirty = TRUE; ShInvalidateWindow(w); }
 
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {

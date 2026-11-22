@@ -40,6 +40,8 @@ enum { UWOP_PUSH_NONVOL, UWOP_ALLOC_LARGE, UWOP_ALLOC_SMALL, UWOP_SET_FPREG, UWO
        UWOP_EPILOG, UWOP_SPARE, UWOP_SAVE_XMM128, UWOP_SAVE_XMM128_FAR, UWOP_PUSH_MACHFRAME };
 
 typedef struct { BYTE VersionFlags, SizeOfProlog, CountOfCodes, FrameRegOff; USHORT Codes[1]; } UNWIND_INFO;
+/* a 32-bit operand kept in two unwind code slots, low half first */
+static ULONG Codes32(const UNWIND_INFO *u, int i) { return u->Codes[i] | ((ULONG)u->Codes[i + 1] << 16); }
 
 /* asm (amd64/w32entry.asm) */
 VOID W32Continue(PCONTEXT Ctx) DECLSPEC_NORETURN;

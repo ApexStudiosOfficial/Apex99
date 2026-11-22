@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 26
+MILESTONE    := 27
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -108,7 +108,7 @@ $(B)/obj/boot/osloader.o: boot/apxldr/osloader.c boot/inc/arc.h
 	$(CC) $(LDRCFLAGS) -c $< -o $@
 
 $(B)/APXLDR.BIN: $(B)/obj/boot/stub.o $(B)/obj/boot/osloader.o boot/apxldr/apxldr.ld
-	$(LD) -m elf_i386 -T boot/apxldr/apxldr.ld -o $(B)/apxldr.elf $(B)/obj/boot/stub.o $(B)/obj/boot/osloader.o
+	$(LD) -m elf_i386 -z noexecstack --no-warn-rwx-segments -T boot/apxldr/apxldr.ld -o $(B)/apxldr.elf $(B)/obj/boot/stub.o $(B)/obj/boot/osloader.o
 	$(OBJCOPY) -O binary $(B)/apxldr.elf $@
 	@echo "APXLDR.BIN: $$(stat -c %s $@) bytes"
 
@@ -409,7 +409,7 @@ $(B)/pxobj/%.o: %.c $(PX_LIBC) $(wildcard sdk/px/*.h)
 	$(PXCC) $(PXCFLAGS) $(PXEXTRA) -c $< -o $@
 
 # POSIX programs are static-PIE ELF images; the loader relocates them and binds their apexos.dll imports
-PXLDFLAGS := -m elf_i386 -pie --no-dynamic-linker -z noexecstack -z norelro --hash-style=sysv -e _start_apex -s
+PXLDFLAGS := -m elf_i386 -pie --no-dynamic-linker -z notext -z noexecstack -z norelro --hash-style=sysv -e _start_apex -s
 # $(call PXPROGRAM,output,objects,libraries)
 define PXPROGRAM
 $(1): $(B)/pxobj/sdk/px/crt0.o $(2) $(PX_LIBC) $(PX_RT) $(B)/sdk/px/libapexos.so

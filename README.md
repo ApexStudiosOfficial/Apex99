@@ -287,6 +287,38 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
 
+### Milestone 27 — Blue (bug fixes)
+
+Milestone 27 comes in three colours, like Copland's plan: **Blue** is fixes, **Pink** is under the
+hood, **Red** is what you see. This is Blue.
+
+1. **The pointer lands where you aim.** The old acceleration jumped straight to 1.5× once a move
+   was quick enough, so clicks drifted off small targets. It's now a smooth curve that keeps the
+   fractions it would otherwise round away. A new **Mouse** applet (Control Panel → Hardware and
+   Sound) sets the pointer speed, *Enhance pointer precision*, swapped buttons, and the
+   double-click speed, with a folder to try it on.
+2. **One outline on the password box** on the Windows 10 and 11 style login screens (it was drawn
+   twice), and the Windows 8 style box has the rounded frame it should.
+3. **No back arrow** on the Windows 8 style login screen when there's only one account to go
+   back to.
+4. **Security definitions have a real version**: 1.<milestone>.<signatures>, now 1.27.32, with
+   nine new signatures (Petya, Locky, CryptoLocker, Sasser, Conficker, and more).
+5. **Performance Monitor's thread count** no longer counts the idle thread, so it matches
+   Services and Task Manager.
+6. **Simulated Wi-Fi gets an address.** Its access point now runs a DHCP server (it lends
+   192.168.77.50). When Wi-Fi joins and the cable has no address, Wi-Fi takes the traffic: the
+   flyout says *Internet access*, the Local Area Connection line says Wi-Fi has the connection,
+   and `ipconfig` shows a *Wireless LAN adapter Wi-Fi* section. Leaving Wi-Fi gives the cable
+   back.
+7. **No empty gap in Personalize on Server**: the window is shorter there, since Server has no
+   boot or login screen choices.
+8. **Theme Creator, tested end to end**: palette clicks, the custom colour box, the glass slider,
+   Save As, Open, and Save and Install (with the replace prompt). The Open box now says
+   *ApexOS themes (\*.apxtheme)* instead of *All files*.
+9. **No compiler warnings** in either architecture: 64-bit pointer casts made explicit, unused
+   code removed, the xHCI port registers properly `volatile` (they weren't — the pointer was),
+   and the x64 unwinder reads its 32-bit operands without type-punning.
+
 ### Milestone 26
 
 **Boot and login screens.** Personalize has a new "Boot and login screens" section with a choice

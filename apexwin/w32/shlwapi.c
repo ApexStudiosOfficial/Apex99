@@ -510,7 +510,9 @@ VOID WINAPI shlwapi_ColorRGBToHLS(COLORREF c, WORD *H, WORD *L, WORD *S)
         if (h < 0) h += HLSMAX;
         if (h > HLSMAX) h -= HLSMAX;
     }
-    if (H) *H = (WORD)h; if (L) *L = (WORD)l; if (S) *S = (WORD)s;
+    if (H) *H = (WORD)h;
+    if (L) *L = (WORD)l;
+    if (S) *S = (WORD)s;
 }
 static int HueToRgb(int n1, int n2, int h)
 {

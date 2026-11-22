@@ -313,7 +313,7 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.FDesktop, &ShIcons.FDesktop16, &ShIcons.FDownloads, &ShIcons.FDownloads16, &ShIcons.FDocuments, &ShIcons.FDocuments16,
                            &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16, &ShIcons.FVideos, &ShIcons.FVideos16,
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
-                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16 };
+                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -325,7 +325,7 @@ static VOID ShLoadIcons(VOID)
                                     L"GARBAGE", L"GARB16", L"GARBFULL", L"GARBF16", L"PAINT", L"PAINT16", L"CARDS", L"CARDS16", L"MEDIA", L"MEDIA16", L"PINBALL", L"PINB16", L"PHOTOS", L"PHOT16", L"FLOPPY", L"FLOP16", L"USBDRV", L"USB16",
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
-                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16" };
+                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
@@ -406,6 +406,10 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "Width") && v >= 640 && v <= 4096) ShSavedResW = v;
         else if (!_stricmp(buf, "Height") && v >= 480 && v <= 4096) ShSavedResH = v;
         else if (!_stricmp(buf, "Accelerate3D")) ShAccelerate3d = v != 0;
+        else if (!_stricmp(buf, "PointerSpeed") && v >= 1 && v <= 20) ShPointerSpeed = (LONG)v;
+        else if (!_stricmp(buf, "PointerPrecision")) ShPointerPrecision = v != 0;
+        else if (!_stricmp(buf, "SwapButtons")) ShSwapButtons = v != 0;
+        else if (!_stricmp(buf, "DoubleClickMs") && v >= 200 && v <= 900) ShDoubleClickMs = v;
         else if (!_stricmp(buf, "Animations")) ShAnimations = v != 0;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
         else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
@@ -439,6 +443,8 @@ NTSTATUS ShSaveSettings(VOID)
         if (ShSavedResW) n += _snprintf(text + n, sizeof(text) - n, "Width=%u\r\nHeight=%u\r\n", ShSavedResW, ShSavedResH);
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
+        n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\n",
+                       ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs);
         n += _snprintf(text + n, sizeof(text) - n, "[Taskbar]\r\nAutoHide=%u\r\nSmallButtons=%u\r\nLocation=%u\r\nClock=%u\r\n"
                        "VolumeIcon=%u\r\nShowDesktopButton=%u\r\nStartMenu=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
                        ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop, ShTaskbar.MenuStyle);
@@ -702,6 +708,9 @@ static VOID AnimStart(PSHWINDOW w, int Kind);
 static PSHWINDOW AnimHide;                   /* the window the animation draws instead */
 BOOLEAN ShAnimations = TRUE;                 /* "Animate windows when opening, closing and minimizing" */
 BOOLEAN ShAccelerate3d;                      /* the desktop on the host's GPU (experimental) */
+LONG ShPointerSpeed = 10;                     /* Mouse settings: 1-20 */
+BOOLEAN ShPointerPrecision = TRUE, ShSwapButtons;
+ULONG ShDoubleClickMs = 500;
 BOOLEAN ShAutoResize = TRUE;                 /* follow the VirtualBox window's size */
 
 static BOOLEAN IsVisible(PSHWINDOW w)
@@ -3457,6 +3466,14 @@ BOOLEAN WowShellMouse(PMOUSE_INPUT_DATA m, LONG X, LONG Y, BOOLEAN Free);   /* a
 
 static VOID HandleMouse(PMOUSE_INPUT_DATA m)
 {
+    if (ShSwapButtons) {                              /* for the left-handed: the buttons trade places */
+        USHORT f = m->ButtonFlags, out = f & ~0x000Fu;
+        if (f & 0x1) out |= 0x4;
+        if (f & 0x4) out |= 0x1;
+        if (f & 0x2) out |= 0x8;
+        if (f & 0x8) out |= 0x2;
+        m->ButtonFlags = out;
+    }
     LONG nx = ShMouseX, ny = ShMouseY, rdx = 0, rdy = 0;
     static LONG absX = -1, absY = -1;
     if (m->Flags & MOUSE_MOVE_ABSOLUTE) {
@@ -3475,12 +3492,18 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
     if (m->Flags & MOUSE_MOVE_ABSOLUTE) {
     } else if ((m->LastX || m->LastY) &&
                (!LastAbsoluteTick || KeQueryTickCount() - LastAbsoluteTick > 1000)) {
+        /* the pointer's speed and "Enhance pointer precision" (Mouse settings, Milestone 27): a smooth
+           curve instead of the old jumps to x1.5 and x3, with the fractions of a pixel carried over,
+           so a slow move lands where it's aimed and a quick one still crosses the screen */
+        static LONG fracX, fracY;
         LONG dx = m->LastX, dy = m->LastY;
         LONG speed = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
-        if (speed > 6) { dx = dx * 3 / 2; dy = dy * 3 / 2; }
-        if (speed > 14) { dx *= 2; dy *= 2; }
-        nx += dx;
-        ny += dy;
+        LONG gain = 256 * ShPointerSpeed / 10;           /* x1 at the middle speed (10 of 20) */
+        if (ShPointerPrecision && speed > 3) gain = gain * (256 + MIN(speed - 3, 20) * 13) / 256;   /* up to about x2 */
+        LONG ax = dx * gain + fracX, ay = dy * gain + fracY;
+        fracX = ax % 256; fracY = ay % 256;
+        nx += ax / 256;
+        ny += ay / 256;
     }
     MoveCursor(nx, ny);
     if (UacBack) { UacMouse(ShMouseX, ShMouseY, (m->ButtonFlags & MOUSE_LEFT_BUTTON_DOWN) != 0); return; }
@@ -3554,7 +3577,7 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
         InvalidateHit(was);
         if (SameHit(h, was) && h.Part != HP_NONE && !(wasMoving && moved)) {
             ULONGLONG now = KeQueryTickCount();
-            BOOLEAN dbl = SameHit(h, LastClick) && now - LastClickTime < 500;
+            BOOLEAN dbl = SameHit(h, LastClick) && now - LastClickTime < ShDoubleClickMs;
             LastClick = dbl ? (HIT){ HP_NONE, NULL, 0 } : h;
             LastClickTime = now;
             ActivateHit(h, dbl, ShMouseX, ShMouseY);
@@ -4063,6 +4086,7 @@ VOID DesktopThread(PVOID Context)
     AudStreamInitialize();
     DisplayInitialize();
     TaskbarPropsInitialize();
+    MousePropsInitialize();
     ThemeCreatorInitialize();
     AppearanceInitialize();
     ScreenSaverInitialize();
@@ -4107,6 +4131,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&AppWizWindow);
     ShRegisterWindow(&DisplayWindow);
     ShRegisterWindow(&TaskbarPropsWindow);
+    ShRegisterWindow(&MousePropsWindow);
     ShRegisterWindow(&ThemeCreatorWindow);
     ShRegisterWindow(&BackgroundWindow);
     ShRegisterWindow(&WindowColorWindow);

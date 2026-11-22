@@ -1289,8 +1289,8 @@ BOOL WINAPI kernel32_VerifyVersionInfoW(OSVERSIONINFOEXW *v, DWORD Mask, DWORDLO
 {
     UNREFERENCED_PARAMETER(Cond);
     /* "at least" comparisons: major, then minor, then service pack, then build */
-    LONGLONG want[4] = { (Mask & 2) ? v->dwMajorVersion : -1, (Mask & 1) ? v->dwMinorVersion : -1,
-                         (Mask & 0x20) ? v->wServicePackMajor : -1, (Mask & 4) ? v->dwBuildNumber : -1 };
+    LONGLONG want[4] = { (Mask & 2) ? (LONGLONG)v->dwMajorVersion : -1, (Mask & 1) ? (LONGLONG)v->dwMinorVersion : -1,
+                         (Mask & 0x20) ? (LONGLONG)v->wServicePackMajor : -1, (Mask & 4) ? (LONGLONG)v->dwBuildNumber : -1 };
     const LONGLONG have[4] = { VER_MAJOR, VER_MINOR, VER_SP, VER_BUILD };
     for (int i = 0; i < 4; i++) {
         if (want[i] < 0) continue;

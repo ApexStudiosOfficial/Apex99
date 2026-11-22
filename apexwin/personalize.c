@@ -332,9 +332,12 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 
 static VOID OpenedP(PSHWINDOW w)
 {
-    UNREFERENCED_PARAMETER(w);
     Family = ShStyle;                           /* start on the current theme's family */
     ReadScreens();
+    /* Server has no boot and login screen section: the window is that much shorter */
+    LONG h = ShEffectiveEdition() == ED_SERVER ? 632 : 712;
+    w->MinH = h;
+    w->Rect.bottom = w->Rect.top + h;
     ScreenNote[0] = 0;
 }
 

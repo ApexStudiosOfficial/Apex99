@@ -463,6 +463,7 @@ VOID    ShEditSet(PSH_EDIT e, PCSTR Text, BOOLEAN SelectAll);
 BOOLEAN ShEditKey(PSH_EDIT e, PKEY_EVENT k);                /* TRUE = changed or moved */
 VOID    ShEditClick(PSH_EDIT e, RECT r, LONG x);
 VOID    ShEditPaint(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN CaretOn);
+VOID    ShEditPaintBare(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN CaretOn);
 
 typedef enum { MB_ICON_NONE, MB_ICON_INFO, MB_ICON_QUESTION, MB_ICON_WARNING, MB_ICON_ERROR } SH_MB_ICON;
 /* Buttons: up to 3 labels. The callback gets the button index, or Cancel when closed with X/Esc. */
@@ -483,6 +484,11 @@ VOID ComDlgInitialize(VOID);
 
 /* shell-wide input state the windows can read */
 extern LONG ShMouseX, ShMouseY;
+extern LONG ShPointerSpeed;                       /* Mouse settings (mouseprops.c): 1-20, 10 is x1 */
+extern BOOLEAN ShPointerPrecision, ShSwapButtons;
+extern ULONG ShDoubleClickMs;
+extern SHWINDOW MousePropsWindow;
+VOID MousePropsInitialize(VOID);
 extern ULONG ShClicks, ShKeysPressed;
 extern CHAR ShLastKey[64];
 extern CHAR ShSettingsStatus[96];
@@ -683,7 +689,7 @@ typedef struct _SH_ICONS {
               Admin, Admin16, Events, Events16, Security, Security16,
               FDesktop, FDesktop16, FDownloads, FDownloads16, FDocuments, FDocuments16, FMusic, FMusic16,
               FPictures, FPictures16, FVideos, FVideos16,
-              Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16;
+              Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16, Mouse, Mouse16;
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 

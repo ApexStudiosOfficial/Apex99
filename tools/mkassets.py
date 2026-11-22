@@ -817,6 +817,22 @@ def icon_usb(N=256):
     return Image.alpha_composite(im, body.rotate(-30, resample=Image.BICUBIC, center=(24*s, 24*s)))
 
 
+def icon_mouse(N=256):
+    """a two-button mouse with its cable (Milestone 27's Mouse settings)"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    s = N / 48
+    m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([13*s, 12*s, 35*s, 44*s], radius=11*s, fill=255)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 90))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 12*s, N, 44*s), (250, 251, 253, 255), (190, 196, 208, 255), m))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([13*s, 12*s, 35*s, 44*s], radius=11*s, outline=(90, 98, 115, 255), width=max(1, int(0.8*s)))
+    d.line([(13*s, 25*s), (35*s, 25*s)], fill=(120, 128, 145, 255), width=max(1, int(0.7*s)))
+    d.line([(24*s, 12*s), (24*s, 25*s)], fill=(120, 128, 145, 255), width=max(1, int(0.7*s)))
+    d.rounded_rectangle([22.5*s, 15*s, 25.5*s, 21*s], radius=1.5*s, fill=(60, 120, 210, 255))
+    d.line([(24*s, 12*s), (24*s, 7*s), (30*s, 3*s), (38*s, 4*s)], fill=(70, 78, 95, 255), width=max(1, int(1.2*s)))
+    return im
+
+
 def icon_cpanel(N=256):
     im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     s = N / 48
@@ -1089,7 +1105,7 @@ def make_icons(root):
                      (icon_network, 'NETWORK', 'NET16'), (icon_admin, 'ADMIN', 'ADMIN16'), (icon_events, 'EVENTS', 'EVENT16'),
                      (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
                      (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
-                     (icon_mediacenter, 'MEDIACTR', 'MCTR16')):
+                     (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))

@@ -73,10 +73,15 @@ NTSTATUS NetRegisterAdapter(PNET_ADAPTER Adapter)
     return STATUS_SUCCESS;
 }
 
+static PNET_ADAPTER NetWired;           /* the wired adapter while Wi-Fi has the traffic (NetSetWireless) */
+
 VOID NetQueryConfig(NET_CONFIG *Out)
 {
     *Out = NetCfg;
-    if (NetAdapter) {
+    if (NetCfg.Wireless) {
+        Out->LinkUp = NetWired && NetWired->LinkUp;
+        if (NetAdapter) { Out->TxPackets = NetAdapter->TxPackets; Out->RxPackets = NetAdapter->RxPackets; Out->TxBytes = NetAdapter->TxBytes; Out->RxBytes = NetAdapter->RxBytes; }
+    } else if (NetAdapter) {
         Out->LinkUp = NetAdapter->LinkUp;
         Out->TxPackets = NetAdapter->TxPackets;
         Out->RxPackets = NetAdapter->RxPackets;
@@ -631,6 +636,57 @@ VOID NetIndicateReceive(PNET_ADAPTER Adapter, PVOID Frame, ULONG Length)
     }
 }
 
+/*
+ * Wi-Fi (Milestone 27). The stack has one interface at a time. When a Wi-Fi network is joined and
+ * the cable has no working address, Wi-Fi takes over: its adapter becomes the interface and asks
+ * DHCP for an address. When Wi-Fi leaves, the wired adapter is back.
+ */
+static BOOLEAN NetRestart;              /* ask DHCP again on the new interface */
+
+/* called by wlan.c from wherever the state changed (sometimes from inside the receive path, with
+   NetLock held), so it only leaves a note: NetThread does the switch */
+static PNET_ADAPTER volatile WifiPending;
+static volatile LONG WifiPendingUp = -1;
+
+VOID NetSetWireless(PVOID WifiAdapter, BOOLEAN Connected)
+{
+    if (!WifiAdapter) return;
+    WifiPending = WifiAdapter;
+    WifiPendingUp = Connected;
+    NetSignal();
+}
+
+static VOID ApplyWireless(VOID)       /* NetLock held */
+{
+    LONG up = WifiPendingUp;
+    PNET_ADAPTER w = WifiPending;
+    if (up < 0 || !w) return;
+    WifiPendingUp = -1;
+    if (up && NetAdapter != w) {
+        if (NetAdapter && NetAdapter->LinkUp && NetCfg.Configured) {
+            DbgPrint("Net: Wi-Fi joined; the cable already has an address, so it keeps the traffic\n");
+            return;
+        }
+        NetWired = NetAdapter;
+        NetAdapter = w;
+        w->LinkUp = TRUE;
+        NetCfg.Wireless = TRUE;
+        DbgPrint("Net: traffic moves to Wi-Fi (%s)\n", w->Name);
+    } else if (!up && NetAdapter == w) {
+        w->LinkUp = FALSE;
+        NetAdapter = NetWired;
+        NetWired = NULL;
+        NetCfg.Wireless = FALSE;
+        DbgPrint("Net: Wi-Fi left; traffic back on %s\n", NetAdapter ? NetAdapter->Name : "no adapter");
+    } else return;
+    NetCfg.Configured = FALSE;
+    NetCfg.Address = NetCfg.Gateway = 0;
+    memset(Arp, 0, sizeof(Arp));
+    Dhcp.State = DHCP_IDLE;
+    NetRestart = TRUE;
+    NetGeneration++;
+}
+
 static VOID NetThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
@@ -640,9 +696,12 @@ static VOID NetThread(PVOID Context)
         KeWaitForSingleObject(&NetWake, Executive, KernelMode, FALSE, &t);
         ExAcquireFastMutex(&NetLock);
         LoopDeliver();
+        ApplyWireless();
         if (!NetAdapter) NetTcpTimer();
         if (NetAdapter) {
-            NetAdapter->Poll(NetAdapter);
+            if (NetAdapter->Poll) NetAdapter->Poll(NetAdapter);
+            if (NetRestart) { NetRestart = FALSE; wasUp = !NetAdapter->LinkUp; }   /* a new interface: as if its cable just changed */
+            if (NetWired && NetWired->Poll) NetWired->Poll(NetWired);
             if (NetAdapter->LinkUp != wasUp) {
                 wasUp = NetAdapter->LinkUp;
                 NetCfg.LinkUp = wasUp;

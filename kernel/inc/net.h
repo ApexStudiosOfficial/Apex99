@@ -37,6 +37,7 @@ typedef struct _NET_CONFIG {
     BOOLEAN Present;            /* a network adapter was found */
     BOOLEAN LinkUp;
     BOOLEAN Configured;         /* DHCP gave us an address */
+    BOOLEAN Wireless;           /* the address and the traffic are on Wi-Fi (Present/LinkUp/AdapterName stay the wired adapter's) */
     CHAR AdapterName[48];
     UCHAR Mac[6];
     ULONG Address, Mask, Gateway, Dns[2], DhcpServer;
@@ -47,6 +48,7 @@ typedef struct _NET_CONFIG {
 } NET_CONFIG;
 
 VOID     NetQueryConfig(NET_CONFIG *Out);
+VOID     NetSetWireless(PVOID WifiAdapter, BOOLEAN Connected);   /* wlan.c: Wi-Fi joined or left */
 NTSTATUS NetRenew(VOID);                     /* ipconfig /renew */
 extern ULONG NetGeneration;                  /* bumped when the configuration changes */
 

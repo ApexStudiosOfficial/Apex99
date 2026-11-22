@@ -28,6 +28,14 @@
 
 typedef struct { PCSTR Name; UCHAR Severity; CHAR Kind, Where; const UCHAR *Pat; ULONG Len; } SEC_DEF;
 #include "secdefs.h"
+
+/* the definitions' version follows the release they came with: 1.<milestone>.<signatures> */
+static PCSTR SecDefsVersion(VOID)
+{
+    static CHAR v[24];
+    if (!v[0]) _snprintf(v, sizeof(v), "1.%u.%u", APEX_MILESTONE, (ULONG)SEC_DEFS_COUNT);
+    return v;
+}
 #define DEF_COUNT ((ULONG)ARRAYSIZE(SecDefs))
 
 SHWINDOW SecurityWindow;
@@ -748,7 +756,7 @@ static VOID PaintHome(PSHWINDOW w, PSURFACE s, RECT p)
     FontDraw(s, Apxw.FontUi, x + 150, y, RealTime ? "On: programs are checked before they run" : "Off", RealTime ? Ink : RGB(190, 90, 0));
     y += 22;
     FontDraw(s, Apxw.FontUiBold, x, y, "Definitions", Grey);
-    _snprintf(b, sizeof(b), "Version %s  \xC2\xB7  %u signatures and 3 heuristics", SEC_DEFS_VERSION, DEF_COUNT);
+    _snprintf(b, sizeof(b), "Version %s  \xC2\xB7  %u signatures and 3 heuristics", SecDefsVersion(), DEF_COUNT);
     FontDraw(s, Apxw.FontUi, x + 150, y, b, Ink);
     y += 22;
     FontDraw(s, Apxw.FontUiBold, x, y, "Blocked so far", Grey);
@@ -860,7 +868,7 @@ static VOID PaintUpdate(PSHWINDOW w, PSURFACE s, RECT p)
     for (ULONG i = 0; i < DEF_COUNT; i++) sev[SecDefs[i].Severity & 3]++;
     LONG x = p.left + 20, y = ban.bottom + 40;
     struct { PCSTR K; CHAR V[160]; } rows[6];
-    rows[0].K = "Definitions version";  _snprintf(rows[0].V, 160, "%s", SEC_DEFS_VERSION);
+    rows[0].K = "Definitions version";  _snprintf(rows[0].V, 160, "%s", SecDefsVersion());
     rows[1].K = "Signatures";           _snprintf(rows[1].V, 160, "%u: %u severe, %u high, %u potentially unwanted", DEF_COUNT, sev[SEV_SEVERE], sev[SEV_HIGH], sev[SEV_LOW]);
     rows[2].K = "Heuristics";           strcpy(rows[2].V, "3: hidden extensions, autorun worms, programs posing as pictures");
     rows[3].K = "Engine version";       _snprintf(rows[3].V, 160, "1.%u.%u (ApexOS Milestone %s)", APEX_MILESTONE, NtBuildNumber, APEX_MILESTONE_STR);
@@ -1160,8 +1168,8 @@ static VOID Tick(PSHWINDOW w)
         Checked = TRUE;
         KeQuerySystemTime(&LastCheck);
         SaveSettings();
-        History(H_UPDATE, "Checked for updates: definitions %s are the newest for this release", SEC_DEFS_VERSION);
-        DbgPrint("ApexSecurity: update check: definitions %s are current\n", SEC_DEFS_VERSION);
+        History(H_UPDATE, "Checked for updates: definitions %s are the newest for this release", SecDefsVersion());
+        DbgPrint("ApexSecurity: update check: definitions %s are current\n", SecDefsVersion());
     }
     if (Dirty || ((Scanning || Checking) && ShTicks() - last > 120)) { Dirty = FALSE; last = ShTicks(); ShInvalidateWindow(w); }
 }
@@ -1186,7 +1194,7 @@ VOID SecurityInitialize(VOID)
     LoadQuarantine();
     SecReady = TRUE;
     W32ScanHook = RealTimeHook;
-    DbgPrint("ApexSecurity: definitions %s loaded (%u signatures), real-time protection %s\n", SEC_DEFS_VERSION, DEF_COUNT, RealTime ? "on" : "off");
+    DbgPrint("ApexSecurity: definitions %s loaded (%u signatures), real-time protection %s\n", SecDefsVersion(), DEF_COUNT, RealTime ? "on" : "off");
     SHWINDOW *w = &SecurityWindow;
     w->Title = "Apex Security";
     w->Icon = ShIcons.Security16;

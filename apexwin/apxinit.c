@@ -202,13 +202,6 @@ static CHAR SplashText[96] = "Starting ApexOS";
 static volatile ULONG SplashTextSerial;
 static ULONGLONG SplashStartTick;
 
-static VOID SplashBackground(PSURFACE S, RECT Clip)
-{
-    GdiSetClip(S, &Clip);
-    GdiGradientRect(S, MakeRect(0, 0, Apxw.Width, Apxw.Height), RGB(2, 8, 22), RGB(4, 22, 44));
-    GdiSoftGlow(S, Apxw.Width / 2, Apxw.Height + 120, Apxw.Width / 2, ARGB(90, 20, 140, 200));
-}
-
 /*
  * The Kid's Toy boot screen of an installed ApexOS, like Windows XP's: black, the ApexOS logo with the
  * edition's name, and under it a framed bar where three blocks glide across, again and again,

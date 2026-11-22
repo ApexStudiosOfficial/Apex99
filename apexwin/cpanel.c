@@ -45,6 +45,7 @@ static const CPL_APPLET Applets[] = {
     { "Taskbar and Start Menu", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, -1 },
     { "User Accounts", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, -1 },
     { "Login Screen", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, -1 },
+    { "Mouse", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, -1 },
     { "Programs and Features", "Uninstall programs you've installed", &ShIcons.Setup, &AppWizWindow, NULL, -1 },
     { "Network", "Your connection, IP address and adapter", &ShIcons.Network, &NetworkWindow, NULL, -1 },
     { "System", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, -1 },
@@ -76,7 +77,7 @@ typedef struct { PCSTR Title; PAPXIMAGE *Icon; PCSTR Applets[6]; } CPL_CATEGORY;
 static const CPL_CATEGORY Categories[] = {
     { "System and Security", &ShIcons.Security, { "System", "Apex Security", "Administrative Tools", "Server Manager" } },
     { "Network and Internet", &ShIcons.Network, { "Network" } },
-    { "Hardware and Sound", &ShIcons.Speaker, { "Sound", "Display" } },
+    { "Hardware and Sound", &ShIcons.Speaker, { "Sound", "Display", "Mouse" } },
     { "Programs", &ShIcons.Setup, { "Programs and Features" } },
     { "User Accounts", &ShIcons.Users, { "User Accounts", "Login Screen" } },
     { "Appearance and Personalization", &ShIcons.CPanel,

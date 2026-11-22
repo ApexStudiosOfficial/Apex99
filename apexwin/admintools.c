@@ -1177,7 +1177,8 @@ static VOID PerfSample(VOID)
     v[PC_RX] = PerfCount ? (LONG)((c.RxBytes - MIN(PerfRx, c.RxBytes)) / 1024) : 0;
     v[PC_TX] = PerfCount ? (LONG)((c.TxBytes - MIN(PerfTx, c.TxBytes)) / 1024) : 0;
     PerfRx = c.RxBytes; PerfTx = c.TxBytes;
-    v[PC_THREADS] = (LONG)PerfThN;
+    v[PC_THREADS] = 0;                                   /* without the idle thread, as Services and Task Manager count */
+    for (ULONG i = 0; i < PerfThN; i++) if (!PerfTh[i].Idle) v[PC_THREADS]++;
     for (int k = 0; k < PC_COUNT; k++) {
         memmove(PerfVal[k], PerfVal[k] + 1, sizeof(LONG) * (PERF_N - 1));
         PerfVal[k][PERF_N - 1] = v[k];

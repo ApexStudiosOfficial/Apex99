@@ -19,6 +19,13 @@
  * the system, or at the next clock tick if they are running the program's own code.
  */
 #include "w32.h"
+
+/* the stubs and hooks below are entered from assembly with the 32-bit cdecl convention (x86-64 has just the one) */
+#ifdef __x86_64__
+#define W32_CDECL
+#else
+#define W32_CDECL __attribute__((cdecl))
+#endif
 #ifndef STATUS_VIRUS_INFECTED
 #define STATUS_VIRUS_INFECTED ((NTSTATUS)0xC0000906)
 #endif
@@ -471,7 +478,7 @@ VOID W32Unimplemented(PCSTR Dll, PCSTR Name)
     W32Crash(what);
 }
 
-static VOID __attribute__((cdecl, used)) W32StubEntry(W32_STUB *s) { W32Unimplemented(s->Dll, s->Name); }
+static VOID W32_CDECL __attribute__((used)) W32StubEntry(W32_STUB *s) { W32Unimplemented(s->Dll, s->Name); }
 
 static PVOID MakeStub(PCSTR Dll, PCSTR Name, ULONG Ordinal)
 {
@@ -952,7 +959,7 @@ static TRACESTACK *TraceOf(VOID)
     return t->TraceStack;
 }
 VOID W32TraceReturn(VOID);
-VOID __attribute__((cdecl, used)) W32TraceEnter(PCSTR Name, PULONG Slot)
+VOID W32_CDECL __attribute__((used)) W32TraceEnter(PCSTR Name, PULONG Slot)
 {
     TRACESTACK *ts = TraceOf();
     if (!ts || ts->Depth >= TRACE_DEPTH) return;
@@ -965,7 +972,7 @@ VOID __attribute__((cdecl, used)) W32TraceEnter(PCSTR Name, PULONG Slot)
     }
     Slot[0] = (ULONG)W32TraceReturn;
 }
-VOID __attribute__((cdecl, used)) W32TraceLeave(ULONG Eax, PULONG Slot)
+VOID W32_CDECL __attribute__((used)) W32TraceLeave(ULONG Eax, PULONG Slot)
 {
     TRACESTACK *ts = TraceOf();
     if (!ts || !ts->Depth) { Slot[0] = 0; return; }
@@ -1224,7 +1231,7 @@ static VOID W32ThreadMain(PVOID Ctx)
 
 static VOID W32ThreadFinal(PW32_THREAD t);
 
-VOID __attribute__((cdecl, used)) W32ThreadReturned(DWORD Code)
+VOID W32_CDECL __attribute__((used)) W32ThreadReturned(DWORD Code)
 {
     PW32_THREAD t = W32CurrentThread();
     if (t && t->Main) W32ExitProcess(Code);   /* the main thread returning ends the program, like Windows */
@@ -1273,7 +1280,7 @@ static VOID W32ProcessFinal(PW32_PROCESS P)
     /* the W32_PROCESS stays: process handles held elsewhere still point at it */
 }
 
-static VOID __attribute__((cdecl)) W32ThreadFinal(PW32_THREAD t)
+static VOID W32_CDECL W32ThreadFinal(PW32_THREAD t)
 {
     PW32_PROCESS P = t->Process;
     PKTHREAD k = KeGetCurrentThread();
@@ -1455,7 +1462,7 @@ static VOID W32ClockHook(PKTRAP_FRAME Tf)
     Tf->EFlags &= ~0x400u;
 }
 
-VOID __attribute__((cdecl, used)) W32Killed(VOID)
+VOID W32_CDECL __attribute__((used)) W32Killed(VOID)
 {
     PW32_THREAD t = W32CurrentThread();
     W32ExitThread(t ? t->Process->ExitCode : 0);
@@ -1569,7 +1576,7 @@ VOID W32Unhandled(PEXCEPTION_RECORD Rec, PCONTEXT Ctx)
     W32Crash(m);
 }
 
-VOID __attribute__((cdecl, used)) W32DispatchFault(VOID)
+VOID W32_CDECL __attribute__((used)) W32DispatchFault(VOID)
 {
     PW32_THREAD t = W32CurrentThread();
     EXCEPTION_RECORD rec = t->PendingRecord;

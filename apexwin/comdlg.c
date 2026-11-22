@@ -164,11 +164,18 @@ VOID ShEditClick(PSH_EDIT e, RECT r, LONG x)
     e->AllSelected = FALSE;
 }
 
-VOID ShEditPaint(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN Caret)
+static VOID EditPaintEx(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN Caret, BOOLEAN Frame);
+VOID ShEditPaint(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN Caret) { EditPaintEx(s, r, e, Focused, Caret, TRUE); }
+/* just the text and the caret, for boxes that draw their own outline (the login screens) */
+VOID ShEditPaintBare(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN Caret) { EditPaintEx(s, r, e, Focused, Caret, FALSE); }
+
+static VOID EditPaintEx(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN Caret, BOOLEAN Frame)
 {
-    GdiFillRect(s, r, RGB(255, 255, 255));
-    GdiGradientRect(s, MakeRect(r.left, r.top, r.right - r.left, 3), ARGB(24, 0, 0, 0), ARGB(0, 0, 0, 0));
-    GdiRoundFrame(s, r, 2, Focused ? ShColors.SelBorder : RGB(171, 173, 179));
+    if (Frame) {
+        GdiFillRect(s, r, RGB(255, 255, 255));
+        GdiGradientRect(s, MakeRect(r.left, r.top, r.right - r.left, 3), ARGB(24, 0, 0, 0), ARGB(0, 0, 0, 0));
+        GdiRoundFrame(s, r, 2, Focused ? ShColors.SelBorder : RGB(171, 173, 179));
+    }
     LONG inner = r.right - r.left - 10;
     LONG cx = EditMeasure(e, e->Caret);
     if (cx - e->Scroll > inner) e->Scroll = cx - inner;
@@ -850,7 +857,7 @@ static VOID FdPaint(PSHWINDOW w, PSURFACE s, RECT c)
     RECT ed = FdEditRect(c);
     FontDraw(s, Apxw.FontUi, c.left + 12, ed.top + 18, "File name:", RGB(20, 20, 20));
     ShEditPaint(s, ed, &Fd.Name, ShIsActive(w), CaretOn);
-    FontDraw(s, Apxw.FontSmall, ed.left, ed.bottom + 14, Fd.Save ? Fd.Hint : "All files", RGB(120, 130, 142));
+    FontDraw(s, Apxw.FontSmall, ed.left, ed.bottom + 14, Fd.Hint[0] ? Fd.Hint : "All files", RGB(120, 130, 142));
     ShDrawButton(s, FdButtonRect(c, FD_EL_OK), Fd.Save ? "Save" : "Open", TRUE, w->Pressed == FD_EL_OK);
     ShDrawButton(s, FdButtonRect(c, FD_EL_CANCEL), "Cancel", w->Hot == FD_EL_CANCEL, w->Pressed == FD_EL_CANCEL);
 }
@@ -944,7 +951,7 @@ static BOOLEAN FdQueryClose(PSHWINDOW w) { UNREFERENCED_PARAMETER(w); FdFinish(N
 VOID ShFileDialog(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, PCWSTR Name,
                   SH_FILEDLG_CALLBACK Callback, PVOID Context)
 {
-    ShFileDialogEx(Owner, Save, Title, Folder, Name, L".txt", "Saved as a text document (.txt is added when there's no extension)",
+    ShFileDialogEx(Owner, Save, Title, Folder, Name, L".txt", Save ? "Saved as a text document (.txt is added when there's no extension)" : NULL,
                    Callback, Context);
 }
 
