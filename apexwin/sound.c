@@ -10,8 +10,11 @@
  */
 #include "shell.h"
 
-#define SCHEME_FILES    3                   /* schemes that have files */
-#define SRC_NONE        SCHEME_FILES        /* "(None)" */
+/* the schemes, by number (kept in settings.ini): 3 is "No Sounds" and stays 3, so the family schemes
+   of Milestone 27 come after it */
+#define SCHEME_COUNT    7
+#define SRC_NONE        3                   /* "(None)" */
+#define IsFileScheme(i) ((i) < SCHEME_COUNT && (i) != SRC_NONE)
 
 typedef struct _SND_EVENT {
     PCSTR Name;                 /* shown in the Sound window */
@@ -48,8 +51,9 @@ static const UCHAR Order[] = {
 #define LISTED ARRAYSIZE(Order)
 static ULONG PosOf(ULONG Ev) { for (ULONG i = 0; i < LISTED; i++) if (Order[i] == Ev) return i; return 0; }
 
-static const struct { PCSTR Name; PCWSTR Folder; } Schemes[SCHEME_FILES + 1] = {
+static const struct { PCSTR Name; PCWSTR Folder; } Schemes[SCHEME_COUNT] = {
     { "ApexOS Default", L"APEX" }, { "Calm", L"CALM" }, { "Retro", L"RETRO" }, { "No Sounds", NULL },
+    { "Fluent", L"FLUENT" }, { "Metro", L"METRO" }, { "Kid's Toy", L"PLAY" },
 };
 
 /* which scheme's file each event plays (SRC_NONE = silent) */
@@ -59,17 +63,17 @@ static BOOLEAN StartupSound = TRUE;
 static ULONG Volume = 90;                   /* percent */
 static BOOLEAN Muted;
 
-static struct { PVOID Data; ULONG Size; BOOLEAN Tried; } Cache[SCHEME_FILES][SND_COUNT];
+static struct { PVOID Data; ULONG Size; BOOLEAN Tried; } Cache[SCHEME_COUNT][SND_COUNT];
 
 /* ------------------------------------------------------------ engine */
 static VOID ApplySchemeToMap(ULONG Scheme, UCHAR *Out)
 {
-    for (ULONG i = 0; i < SND_COUNT; i++) Out[i] = (UCHAR)(Scheme < SCHEME_FILES ? Scheme : SRC_NONE);
+    for (ULONG i = 0; i < SND_COUNT; i++) Out[i] = (UCHAR)(IsFileScheme(Scheme) ? Scheme : SRC_NONE);
 }
 
 static BOOLEAN LoadSound(ULONG Src, ULONG Ev, PVOID *Data, PULONG Size)
 {
-    if (Src >= SCHEME_FILES || Ev >= SND_COUNT) return FALSE;
+    if (!IsFileScheme(Src) || Ev >= SND_COUNT) return FALSE;
     if (!Cache[Src][Ev].Tried) {
         Cache[Src][Ev].Tried = TRUE;
         WCHAR path[96];
@@ -140,7 +144,7 @@ VOID ShSetMute(BOOLEAN Mute) { Muted = Mute; PushVolume(); }
 
 static ULONG MatchingScheme(const UCHAR *M)
 {
-    for (ULONG s = 0; s <= SCHEME_FILES; s++) {
+    for (ULONG s = 0; s < SCHEME_COUNT; s++) {
         UCHAR ref[SND_COUNT];
         ApplySchemeToMap(s, ref);
         BOOLEAN same = TRUE;
@@ -160,9 +164,9 @@ BOOLEAN ShSoundSetting(PCSTR Key, PCSTR Value)
 {
     ULONG v = 0;
     for (PCSTR q = Value; *q >= '0' && *q <= '9'; q++) v = v * 10 + (*q - '0');
-    if (!_stricmp(Key, "SoundScheme")) { SchemeBase = MIN(v, (ULONG)SCHEME_FILES); ApplySchemeToMap(SchemeBase, Map); }
+    if (!_stricmp(Key, "SoundScheme")) { SchemeBase = MIN(v, (ULONG)SCHEME_COUNT - 1); ApplySchemeToMap(SchemeBase, Map); }
     else if (!_stricmp(Key, "SoundMap")) {          /* one digit per event, after SoundScheme */
-        for (ULONG i = 0; i < SND_COUNT && Value[i] >= '0' && Value[i] <= '0' + SRC_NONE; i++) Map[i] = (UCHAR)(Value[i] - '0');
+        for (ULONG i = 0; i < SND_COUNT && Value[i] >= '0' && Value[i] < '0' + SCHEME_COUNT; i++) Map[i] = (UCHAR)(Value[i] - '0');
     }
     else if (!_stricmp(Key, "StartupSound")) StartupSound = v != 0;
     else if (!_stricmp(Key, "Volume")) Volume = MIN(v, 100u);
@@ -178,7 +182,7 @@ ULONG ShSoundWriteSettings(PCHAR Out, ULONG Size)
     map[SND_COUNT] = 0;
     ULONG m = MatchingScheme(Map);
     return (ULONG)_snprintf(Out, Size, "[Sounds]\r\nSoundScheme=%u\r\nSchemeName=%s\r\nSoundMap=%s\r\nStartupSound=%u\r\n"
-                            "Volume=%u\r\nMute=%u\r\n", SchemeBase, m < 4 ? Schemes[m].Name : "modified", map,
+                            "Volume=%u\r\nMute=%u\r\n", SchemeBase, m < SCHEME_COUNT ? Schemes[m].Name : "modified", map,
                             StartupSound ? 1 : 0, Volume, Muted ? 1 : 0);
 }
 
@@ -186,6 +190,18 @@ ULONG ShSoundWriteSettings(PCHAR Out, ULONG Size)
 VOID ShSoundsInitialize(VOID) { PushVolume(); }
 
 VOID ShSoundsDefaults(VOID) { SchemeBase = 0; ApplySchemeToMap(0, Map); }
+
+/* Milestone 27: a theme family's own scheme, used when a theme is picked - unless the sounds were
+   chosen by hand (not one scheme as it comes) or are off */
+VOID ShSoundsForFamily(ULONG Style)
+{
+    ULONG want = Style == STYLE_FLUENT ? 4 : Style == STYLE_METRO ? 5 : Style == STYLE_LUNA ? 6 : Style == STYLE_CLASSIC ? 2 : 0;
+    ULONG m = MatchingScheme(Map);
+    if (m >= SCHEME_COUNT || m == SRC_NONE || m == 1 || m == want) return;   /* hand-picked, No Sounds or Calm: left alone */
+    SchemeBase = want;
+    ApplySchemeToMap(want, Map);
+    DbgPrint("Sound: the %s scheme, with the theme\n", Schemes[want].Name);
+}
 
 /* ------------------------------------------------------------ small drawings shared with the taskbar */
 VOID ShDrawSpeaker(PSURFACE s, LONG x, LONG y, ULONG Color, BOOLEAN Muted, ULONG Waves)
@@ -266,7 +282,7 @@ static RECT ButtonRect(RECT c, int Id)
     return MakeRect(x + 4, c.bottom - 38, 80, 26);
 }
 
-static PCSTR SourceName(ULONG Src) { return Src >= SCHEME_FILES ? "(None)" : Schemes[Src].Name; }
+static PCSTR SourceName(ULONG Src) { return !IsFileScheme(Src) ? "(None)" : Schemes[Src].Name; }
 
 static VOID PaintSounds(PSHWINDOW w, PSURFACE s, RECT c)
 {
@@ -278,7 +294,7 @@ static VOID PaintSounds(PSHWINDOW w, PSURFACE s, RECT c)
                 RGB(70, 80, 92), c.right - x - 16);
     FontDraw(s, Apxw.FontUi, x, c.top + 74, "Sound Scheme:", RGB(20, 20, 20));
     ULONG m = MatchingScheme(Pending);
-    if (m < 4) strcpy(b, Schemes[m].Name);
+    if (m < SCHEME_COUNT) strcpy(b, Schemes[m].Name);
     else _snprintf(b, sizeof(b), "%s (modified)", Schemes[PendingBase].Name);
     ShDrawCombo(s, SchemeRect(c), b, w->Hot == EL_SCHEME, TRUE);
 
@@ -394,18 +410,18 @@ static VOID ClickSounds(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     UNREFERENCED_PARAMETER(y);
     RECT c = ShClientRect(w);
     if (id == EL_SCHEME) {
-        SH_MENU_ITEM m[SCHEME_FILES + 1];
+        SH_MENU_ITEM m[SCHEME_COUNT];
         ULONG cur = MatchingScheme(Pending);
-        for (ULONG i = 0; i <= SCHEME_FILES; i++) m[i] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SCHEME + (int)i, FALSE, cur == i };
+        for (ULONG i = 0; i < SCHEME_COUNT; i++) m[i] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SCHEME + (int)i, FALSE, cur == i };
         RECT r = SchemeRect(c);
         ShShowPopupMenu(w, m, ARRAYSIZE(m), r.left, r.bottom + 1);
     } else if (id == EL_SOUNDCOMBO) {
-        SH_MENU_ITEM m[SCHEME_FILES + 1];
+        SH_MENU_ITEM m[SCHEME_COUNT];
         ULONG n = 0;
         BOOLEAN on = Pending[SelEvent] != SRC_NONE && HasSound(Pending[SelEvent], SelEvent);
         m[n++] = (SH_MENU_ITEM){ "(None)", CMD_SOURCE + SRC_NONE, FALSE, !on };
-        for (ULONG i = 0; i < SCHEME_FILES; i++)
-            if (HasSound(i, SelEvent)) m[n++] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SOURCE + (int)i, FALSE, on && Pending[SelEvent] == i };
+        for (ULONG i = 0; i < SCHEME_COUNT; i++)
+            if (IsFileScheme(i) && HasSound(i, SelEvent)) m[n++] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SOURCE + (int)i, FALSE, on && Pending[SelEvent] == i };
         RECT r = SoundComboRect(c);
         ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
     } else if (id == EL_TEST) {
@@ -435,11 +451,11 @@ static VOID ClickSounds(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 
 static VOID MenuSounds(PSHWINDOW w, int Cmd)
 {
-    if (Cmd >= CMD_SCHEME && Cmd <= CMD_SCHEME + SCHEME_FILES) {
+    if (Cmd >= CMD_SCHEME && Cmd < CMD_SCHEME + SCHEME_COUNT) {
         PendingBase = (ULONG)(Cmd - CMD_SCHEME);
         ApplySchemeToMap(PendingBase, Pending);
         Dirty = TRUE;
-    } else if (Cmd >= CMD_SOURCE && Cmd <= CMD_SOURCE + SRC_NONE) {
+    } else if (Cmd >= CMD_SOURCE && Cmd < CMD_SOURCE + SCHEME_COUNT) {
         Pending[SelEvent] = (UCHAR)(Cmd - CMD_SOURCE);
         if (Pending[SelEvent] != SRC_NONE) PlayFrom(Pending[SelEvent], SelEvent);
         Dirty = TRUE;

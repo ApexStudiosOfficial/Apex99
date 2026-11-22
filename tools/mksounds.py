@@ -8,6 +8,14 @@ Three schemes, each a family of event sounds built from the same instrument:
   CALM   Calm             wooden marimba and gentle sine glides
   RETRO  Retro            square-wave chip tunes, like a 90s sound card
 
+and (Milestone 27) one per theme family that hasn't got its own, picked with the theme:
+
+  FLUENT Fluent           soft, rounded plucks with an airy tail (the Windows 11 era's feel)
+  METRO  Metro            short, clean digital tones, close and dry (Windows 8 / 10)
+  PLAY   Kid's Toy        bright, bouncy major chords and a woody pluck (the XP era)
+
+(Aero uses ApexOS Default, Classic uses Retro.)
+
 A scheme leaves an event out when it has no sound for it (the default scheme
 is quiet for minimize/maximize, like Windows 7). ApexOS's startup sound isn't a
 scheme's (MEDIA\\STARTUP.WAV, from mkassets, like Windows 7's); the schemes have
@@ -277,9 +285,90 @@ def scheme_retro():
     return out
 
 
+# ---------------------------------------------------------------- Milestone 27: the family schemes
+def pluck(f, dur=0.8, decay=0.22, soft=1.0):
+    """a soft rounded pluck: sine with a little second harmonic, a slow-ish attack"""
+    t = np.arange(int(RATE * dur)) / RATE
+    s = np.sin(2 * math.pi * f * t) + 0.18 * soft * np.sin(2 * math.pi * f * 2 * t) * np.exp(-t / (decay * 0.5))
+    return s * np.exp(-t / decay) * (1 - np.exp(-t / 0.006))
+
+
+def tick(f=2400, dur=0.03):
+    t = np.arange(int(RATE * dur)) / RATE
+    return np.sin(2 * math.pi * f * t) * np.exp(-t / 0.004)
+
+
+def scheme_fluent():
+    out = {}
+    P = lambda notes, tail=1.2, **kw: reverb(seq(notes, pluck, tail=tail, **kw), 0.45, 1.5)
+    out['LOGON'] = P([(0.0, note('E4'), 0.6), (0.12, note('B4'), 0.6), (0.24, note('E5'), 0.7), (0.36, note('G#5'), 0.6),
+                      (0.36, note('E4'), 0.3)], tail=2.2, dur=2.0, decay=0.6)
+    out['LOGOFF'] = P([(0.0, note('B4'), 0.6), (0.14, note('E4'), 0.6)], tail=1.4, dur=1.2, decay=0.45)
+    out['SHUTDOWN'] = P([(0.0, note('G#5'), 0.6), (0.15, note('E5'), 0.6), (0.30, note('B4'), 0.65), (0.48, note('E4'), 0.8)],
+                        tail=2.0, dur=1.8, decay=0.6)
+    out['CRITICAL'] = P([(0.0, note('C#5'), 0.8), (0.12, note('G4'), 0.8)], dur=0.8, decay=0.25)
+    out['EXCLAIM'] = P([(0.0, note('A5'), 0.7), (0.0, note('E5'), 0.4)], dur=0.8, decay=0.25)
+    out['ASTERISK'] = P([(0.0, note('E5'), 0.6), (0.09, note('A5'), 0.6)], dur=0.8, decay=0.25)
+    out['QUESTION'] = P([(0.0, note('B4'), 0.6), (0.09, note('E5'), 0.6), (0.18, note('F#5'), 0.6)], dur=0.8, decay=0.25)
+    out['DING'] = P([(0.0, note('B5'), 0.7)], dur=0.7, decay=0.2)
+    out['NOTIFY'] = P([(0.0, note('E5'), 0.5), (0.08, note('B5'), 0.6)], tail=1.0, dur=0.9, decay=0.3)
+    out['RECYCLE'] = reverb(lowpass(noise(0.3, 9), 1800) * np.exp(-np.arange(int(RATE * 0.3)) / RATE / 0.07), 0.3)
+    out['NAVIGATE'] = tick(1700, 0.03) * 0.6
+    out['MENU'] = tick(1200, 0.04) * 0.5
+    return out
+
+
+def scheme_metro():
+    out = {}
+    def tone(f, dur=0.18, decay=0.06):
+        t = np.arange(int(RATE * dur)) / RATE
+        return (np.sin(2 * math.pi * f * t) + 0.3 * np.sin(2 * math.pi * f * 3 * t) * np.exp(-t / 0.01)) * np.exp(-t / decay)
+    T = lambda notes, tail=0.5, **kw: reverb(seq(notes, tone, tail=tail, **kw), 0.12, 0.6)
+    out['LOGON'] = T([(0.0, note('D5'), 0.7), (0.10, note('A5'), 0.7), (0.20, note('D6'), 0.8)], tail=1.0, dur=0.9, decay=0.25)
+    out['LOGOFF'] = T([(0.0, note('A5'), 0.7), (0.10, note('D5'), 0.7)], tail=0.8, dur=0.6, decay=0.15)
+    out['SHUTDOWN'] = T([(0.0, note('D6'), 0.7), (0.11, note('A5'), 0.7), (0.22, note('F5'), 0.7), (0.33, note('D5'), 0.8)],
+                        tail=1.0, dur=0.9, decay=0.3)
+    out['CRITICAL'] = T([(0.0, note('F4'), 0.9), (0.10, note('C4'), 0.9)], dur=0.3, decay=0.09)
+    out['EXCLAIM'] = T([(0.0, note('C6'), 0.8), (0.08, note('C6'), 0.6)], dur=0.2, decay=0.05)
+    out['ASTERISK'] = T([(0.0, note('A5'), 0.7)], dur=0.25, decay=0.08)
+    out['QUESTION'] = T([(0.0, note('D5'), 0.7), (0.09, note('G5'), 0.7)], dur=0.22, decay=0.07)
+    out['DING'] = T([(0.0, note('E6'), 0.6)], dur=0.2, decay=0.06)
+    out['NOTIFY'] = T([(0.0, note('F5'), 0.6), (0.07, note('C6'), 0.6), (0.14, note('F6'), 0.5)], dur=0.25, decay=0.08)
+    out['RECYCLE'] = lowpass(noise(0.18, 3), 3000) * np.exp(-np.arange(int(RATE * 0.18)) / RATE / 0.04)
+    out['NAVIGATE'] = tick(3000, 0.02) * 0.5
+    out['MENU'] = tick(2200, 0.025) * 0.4
+    return out
+
+
+def scheme_play():
+    out = {}
+    K = lambda notes, tail=1.0, **kw: reverb(seq(notes, marimba, tail=tail, **kw), 0.3, 1.0)
+    B = lambda notes, tail=1.0, **kw: reverb(seq(notes, bell, tail=tail, **kw), 0.35, 1.0)
+    logon = K([(0.0, note('C5'), 0.7), (0.11, note('E5'), 0.7), (0.22, note('G5'), 0.7), (0.33, note('C6'), 0.8)], tail=1.6, dur=1.4, decay=0.4)
+    chord = sum(bell(note(n), 1.6, 0.7) for n in ('C4', 'E4', 'G4', 'C5')) * 0.25
+    buf = silence(len(logon) / RATE + 0.1); place(buf, logon, 0); place(buf, chord, 0.33)
+    out['LOGON'] = reverb(buf, 0.35, 1.2)
+    out['LOGOFF'] = K([(0.0, note('G5'), 0.7), (0.11, note('E5'), 0.7), (0.22, note('C5'), 0.7)], dur=0.9, decay=0.3)
+    out['SHUTDOWN'] = B([(0.0, note('C6'), 0.6), (0.14, note('G5'), 0.6), (0.28, note('E5'), 0.6), (0.42, note('C5'), 0.7),
+                         (0.42, note('C4'), 0.4)], tail=1.8, dur=1.6, decay=0.6)
+    out['CRITICAL'] = K([(0.0, note('F4'), 1.0), (0.13, note('B3'), 1.0)], dur=0.6, decay=0.2)
+    out['EXCLAIM'] = K([(0.0, note('A5'), 0.9), (0.1, note('F5'), 0.7)], dur=0.6, decay=0.2)
+    out['ASTERISK'] = B([(0.0, note('G5'), 0.7), (0.1, note('C6'), 0.7)], dur=0.8, decay=0.3)
+    out['QUESTION'] = K([(0.0, note('C5'), 0.7), (0.1, note('F5'), 0.7), (0.2, note('A5'), 0.7)], dur=0.6, decay=0.2)
+    out['DING'] = B([(0.0, note('G5'), 0.8)], dur=0.7, decay=0.25)
+    out['NOTIFY'] = K([(0.0, note('E5'), 0.7), (0.09, note('G5'), 0.7), (0.18, note('C6'), 0.8)], dur=0.7, decay=0.25)
+    out['RECYCLE'] = reverb(lowpass(noise(0.4, 11), 2500) * np.exp(-np.arange(int(RATE * 0.4)) / RATE / 0.1), 0.25)
+    out['NAVIGATE'] = tick(2100, 0.03) * 0.7
+    out['MINIMIZE'] = glide(800, 420, 0.14)
+    out['MAXIMIZE'] = glide(420, 800, 0.14)
+    out['MENU'] = tick(1500, 0.04) * 0.6
+    return out
+
+
 def make_all(media_dir, apex_startup=None):
     """writes MEDIA\\APEX, MEDIA\\CALM, MEDIA\\RETRO; apex_startup = the old boot chime, the APEX Logon"""
-    for folder, fn in (('APEX', scheme_apex), ('CALM', scheme_calm), ('RETRO', scheme_retro)):
+    for folder, fn in (('APEX', scheme_apex), ('CALM', scheme_calm), ('RETRO', scheme_retro),
+                       ('FLUENT', scheme_fluent), ('METRO', scheme_metro), ('PLAY', scheme_play)):
         sounds = fn()
         for ev, sig in sounds.items():
             assert ev in EVENTS, ev
@@ -289,7 +378,7 @@ def make_all(media_dir, apex_startup=None):
     if apex_startup:                    # the old boot chime: the default scheme's Logon
         with open(apex_startup, 'rb') as a, open(os.path.join(media_dir, 'APEX', 'LOGON.WAV'), 'wb') as b:
             b.write(a.read())
-    for folder in ('APEX', 'CALM', 'RETRO'):       # schemes have no startup sound any more
+    for folder in ('APEX', 'CALM', 'RETRO', 'FLUENT', 'METRO', 'PLAY'):       # schemes have no startup sound any more
         try: os.remove(os.path.join(media_dir, folder, 'STARTUP.WAV'))
         except OSError: pass
 

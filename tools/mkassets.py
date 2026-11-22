@@ -88,6 +88,53 @@ def over(dst, src):
     return np.concatenate([oc, oa], axis=-1)
 
 
+def make_family_cursor(out, family):
+    """Milestone 27: an arrow for each theme family (the shapes are ApexOS's own):
+       fluent  rounder tip and corners, a wide soft shadow
+       metro   crisp, flat white, no shadow
+       luna    white with a firm grey drop shadow down and right
+       classic 1-bit: no smoothing, no shadow, like a 90s pointer"""
+    S = 4
+    N = 32 * S
+    if family == 'classic':
+        img = np.zeros((32, 32, 4), np.float32)
+        # draw the arrow at 1x with no anti-aliasing: outline black, fill white
+        m = Image.new('L', (32, 32), 0)
+        ImageDraw.Draw(m).polygon([(0, 0), (0, 16), (4, 12), (7, 19), (9, 18), (6, 11), (11, 11)], fill=255, outline=128)
+        a = np.asarray(m)
+        img[a > 0, 3] = 1.0
+        img[a == 255, 0:3] = 1.0
+        save_apxi(img, out, hot=(0, 0))
+        return
+    if family == 'fluent':
+        pts = [(1, 1), (1, 20.5), (5.8, 16.2), (9.2, 23.6), (12.2, 22.3), (9.0, 15.2), (15.0, 15.0)]
+    else:
+        pts = [(1, 1), (1, 21), (5.6, 16.6), (9, 24.2), (12.4, 22.8), (9.2, 15.4), (15.6, 15.4)]
+    pts = [((x + 0.5) * S, (y + 0.5) * S) for x, y in pts]
+    shape = Image.new('L', (N, N), 0)
+    ImageDraw.Draw(shape).polygon(pts, fill=255)
+    if family == 'fluent':
+        shape = shape.filter(ImageFilter.GaussianBlur(1.6 * S / 2)).point(lambda v: 255 if v > 110 else int(v * 255 / 110))
+    outline = shape.filter(ImageFilter.MaxFilter(2 * S + 1 if family != 'fluent' else 2 * S + 3))
+    small_fill = np.asarray(shape.resize((32, 32), Image.LANCZOS)).astype(np.float32) / 255
+    small_out = np.asarray(outline.resize((32, 32), Image.LANCZOS)).astype(np.float32) / 255
+    img = np.zeros((32, 32, 4), np.float32)
+    if family == 'fluent':
+        sh = outline.resize((32, 32), Image.LANCZOS)
+        sh = Image.fromarray(np.roll(np.roll(np.asarray(sh), 2, 0), 1, 1)).filter(ImageFilter.GaussianBlur(2.4))
+        img[..., 3] = np.asarray(sh).astype(np.float32) / 255 * 0.40
+    elif family == 'luna':
+        sh = Image.fromarray(np.roll(np.roll(np.asarray(outline.resize((32, 32), Image.LANCZOS)), 2, 0), 2, 1))
+        img[..., 3] = np.asarray(sh).astype(np.float32) / 255 * 0.55
+    border = np.zeros_like(img); border[..., 3] = np.clip(small_out, 0, 1)
+    img = over(img, border)
+    fill = np.zeros_like(img)
+    fill[..., 0:3] = 1.0
+    fill[..., 3] = np.clip(small_fill, 0, 1)
+    img = over(img, fill)
+    save_apxi(img, out, hot=(1, 1))
+
+
 def make_cursor(out):
     S = 4
     N = 32 * S
@@ -1786,6 +1833,8 @@ def main():
     make_font(FONTDIR + 'InterDisplay-Light.otf', 48, p('APEX', 'FONTS', 'APXLARGE.FNT'))
     make_web_fonts(p)
     make_cursor(p('APEX', 'CURSORS', 'ARROW.AIM'))
+    for fam, name in (('fluent', 'ARROWFL'), ('metro', 'ARROWME'), ('luna', 'ARROWLU'), ('classic', 'ARROWCL')):
+        make_family_cursor(p('APEX', 'CURSORS', name + '.AIM'), fam)
     import mklogo                                   # the orb and the logo in every style (Milestone 22)
     mklogo.make_all(os.path.join(root, 'APEX'), save_apxi)
     make_bubble(p('APEX', 'SYSTEM32', 'BUBBLE.AIM'))

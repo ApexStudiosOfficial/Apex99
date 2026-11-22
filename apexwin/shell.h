@@ -785,6 +785,7 @@ VOID     ShAcHover(int El);
 VOID     ShAcClick(int El, LONG x);
 VOID     ShAcSlide(LONG x);
 VOID     ShSetDarkApps(BOOLEAN On);
+VOID     ShSoundsForFamily(ULONG Style);      /* sound.c */
 VOID     StyDarkFilter(PSURFACE s, RECT r);
 
 #endif

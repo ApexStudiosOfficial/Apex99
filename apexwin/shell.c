@@ -100,6 +100,7 @@ static BOOLEAN CursorVisible;
 static CURSOR_KIND CursorKind;
 static RECT Dirty;
 static HIT Hot, Pressed;
+static PAPXIMAGE FamilyArrow[STYLE_COUNT];          /* each family's pointer (Milestone 27); Aero's is ARROW.AIM */
 static BOOLEAN MenuOpen;
 static DRAG_MODE DragMode;
 static PSHWINDOW DragWin;
@@ -342,6 +343,10 @@ static VOID ShLoadIcons(VOID)
                         &ShIcons.FDocuments16, &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16,
                         &ShIcons.FVideos, &ShIcons.FVideos16 };
     for (ULONG i = 0; i < ARRAYSIZE(ff); i++) if (*ff[i] == orb48 || *ff[i] == orb16) *ff[i] = (i & 1) ? ShIcons.Folder16 : ShIcons.Folder;
+    FamilyArrow[STYLE_FLUENT] = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\ARROWFL.AIM");   /* Milestone 27 */
+    FamilyArrow[STYLE_METRO] = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\ARROWME.AIM");
+    FamilyArrow[STYLE_LUNA] = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\ARROWLU.AIM");
+    FamilyArrow[STYLE_CLASSIC] = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\ARROWCL.AIM");
     Apxw.CursorWE = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\SIZEWE.AIM");
     Apxw.CursorNS = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\SIZENS.AIM");
     Apxw.CursorNWSE = ShLoadImageFile(L"\\SystemRoot\\CURSORS\\SIZENWSE.AIM");
@@ -662,6 +667,7 @@ VOID ShApplyTheme(ULONG Index, BOOLEAN Animate)
     ShAppearance.WallSource = WS_THEME;
     ShSettings.Theme = Index;
     InstallWallpaper(ShLoadWallpaper(Index), Animate);
+    if (Animate) ShSoundsForFamily(ShThemes[Index].Style);       /* picked now (not at start): its family's sounds */
     DbgPrint("Shell: theme \"%s\"\n", ShThemes[Index].Name);
 }
 
@@ -1247,6 +1253,7 @@ static PAPXIMAGE CurrentCursor(VOID)
     case CUR_NESW: c = Apxw.CursorNESW; break;
     default: break;
     }
+    if (!c && ShStyle < STYLE_COUNT) c = FamilyArrow[ShStyle];
     return c ? c : Apxw.Cursor;
 }
 
