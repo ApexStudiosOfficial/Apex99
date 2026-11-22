@@ -654,6 +654,7 @@ VOID NetIndicateReceive(PNET_ADAPTER Adapter, PVOID Frame, ULONG Length)
     Adapter->RxBytes += Length;
     USHORT type = GET16(f + 12);
     if (type == 0x0806) ArpInput(f + 14, Length - 14);
+    else if (type == 0x888E) WlanEapolFromNet(f, Length);        /* 802.1X: Wi-Fi's key handshake */
     else if (type == 0x0800) {
         /* learn the sender's MAC from IP packets too: saves ARP round trips */
         IpInput(f + 14, Length - 14);
@@ -770,6 +771,7 @@ NTSTATUS TcpipDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
         else if (d->VendorId == 0x10EC && d->DeviceId == 0x8029) Ne2kStart(d);
         else DbgPrint("Net: network adapter %04x:%04x isn't supported\n", d->VendorId, d->DeviceId);
     }
+    WlanInitialize();                                     /* Wi-Fi (Milestone 25): /WLANSIM's adapter, Intel cards */
     if (!NetAdapter) {
         /* no network, but programs on this computer can still talk to each other (127.0.0.1) */
         DbgPrint("Net: no network adapter (loopback only)\n");

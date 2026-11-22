@@ -71,6 +71,7 @@ BOOLEAN  NetFwRemoveRule(ULONG Index);
 typedef enum { WLAN_NO_ADAPTER, WLAN_RADIO_OFF, WLAN_DISCONNECTED, WLAN_SCANNING, WLAN_ASSOCIATING,
                WLAN_AUTHENTICATING, WLAN_CONNECTED } WLAN_STATE;
 enum { WLAN_SEC_OPEN, WLAN_SEC_WEP, WLAN_SEC_WPA2_PSK, WLAN_SEC_WPA3, WLAN_SEC_ENTERPRISE };
+extern PCSTR const WlanSecurityNames[5];   /* "Open", "WEP", "WPA2-Personal" ... */
 typedef struct _WLAN_NETWORK {
     CHAR Ssid[33];
     UCHAR Bssid[6];
@@ -88,6 +89,7 @@ typedef struct _WLAN_STATUS {
     ULONG Bars;
     BOOLEAN Simulated;
     NTSTATUS LastError;             /* why the last connection failed (STATUS_WRONG_PASSWORD ...) */
+    CHAR Message[96];               /* ... in words, for the network chooser */
 } WLAN_STATUS;
 /* what a wireless driver gives the stack (it hands 802.3 frames to NetIndicateReceive itself) */
 typedef struct _WLAN_ADAPTER {
@@ -110,6 +112,7 @@ VOID     WlanIndicateDisconnected(PWLAN_ADAPTER A);
 VOID     WlanIndicateEapol(PWLAN_ADAPTER A, PVOID Frame, ULONG Length);
 BOOLEAN  WlanEapolFromNet(PVOID Frame, ULONG Length);           /* net.c: an EtherType 0x888E frame */
 VOID     WlanInitialize(VOID);
+VOID     IwlProbe(VOID);                                         /* drivers/net/iwlwifi.c */
 VOID     WlanQueryStatus(WLAN_STATUS *Out);
 ULONG    WlanGetNetworks(WLAN_NETWORK *Out, ULONG Max);         /* strongest first */
 NTSTATUS WlanScan(VOID);

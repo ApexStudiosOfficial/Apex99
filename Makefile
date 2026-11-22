@@ -231,8 +231,10 @@ $(B)/obj/gen/trustanchors.o: $(B)/gen/trustanchors.c
 	$(CC) $(BRFLAGS) -c $< -o $@
 
 # the PE linker can't search an ELF archive, so an ELF partial link picks the members TLS needs
-$(B)/obj/tlsfull.o: $(B)/obj/kernel/net/tls.o $(B)/obj/gen/trustanchors.o $(B)/bearssl.a
-	$(LD) -m $(ELFEMU) -r -o $@ $(B)/obj/kernel/net/tls.o $(B)/obj/gen/trustanchors.o $(B)/bearssl.a
+# (TLS 1.3 and Wi-Fi's WPA2 use BearSSL too)
+TLS_OBJ := $(B)/obj/kernel/net/tls.o $(B)/obj/kernel/net/tls13.o $(B)/obj/kernel/net/wlan.o
+$(B)/obj/tlsfull.o: $(TLS_OBJ) $(B)/obj/gen/trustanchors.o $(B)/bearssl.a
+	$(LD) -m $(ELFEMU) -r -o $@ $(TLS_OBJ) $(B)/obj/gen/trustanchors.o $(B)/bearssl.a
 
 # the program interface: what Apex programs import from "apexos.dll" (tools/mkexports.py)
 EXPORT_HDRS := kernel/inc/px.h kernel/inc/ex.h kernel/inc/ke.h kernel/inc/io.h kernel/inc/net.h apexwin/apxwin.h apexwin/shell.h apexwin/http.h apexwin/fp_codec.h apexwin/gl/apexgl.h
@@ -307,7 +309,7 @@ else
 WOW_KOBJ :=
 endif
 
-KERNEL_LINK := $(filter-out $(B)/obj/kernel/net/tls.o,$(KERNEL_OBJ)) $(B)/obj/tlsfull.o $(B)/obj/gen/exports.o $(B)/obj/gen/w32exports.o $(WOW_KOBJ)
+KERNEL_LINK := $(filter-out $(TLS_OBJ),$(KERNEL_OBJ)) $(B)/obj/tlsfull.o $(B)/obj/gen/exports.o $(B)/obj/gen/w32exports.o $(WOW_KOBJ)
 $(B)/APEXKRNL.EXE: $(KERNEL_LINK) tools/kmerge.ld
 	$(LD) -m $(PEEMU) --subsystem native --image-base $(KBASE) \
 	    --section-alignment 0x1000 --file-alignment 0x200 \
