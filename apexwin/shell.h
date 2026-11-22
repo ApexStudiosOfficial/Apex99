@@ -759,4 +759,15 @@ VOID ShRestoreWeeklyPoint(VOID);
 VOID ShRestoreAtStart(VOID (*Status)(PCSTR));
 VOID ShRestoreNoticeAfterLogon(VOID);
 
+/* switcher.c (Milestone 27): Alt+Tab and window thumbnails */
+int      ShEnumTaskWindows(PSHWINDOW *Out, int Max);
+VOID     ShDrawWindowTo(PSURFACE s, PSHWINDOW w);
+PSURFACE ShWindowThumbnail(PSHWINDOW w, LONG MaxW, LONG MaxH);
+VOID     ShSwitcherPaint(PSURFACE s);
+BOOLEAN  ShSwitcherActive(VOID);
+RECT     ShSwitcherBounds(VOID);
+BOOLEAN  ShSwitcherStart(BOOLEAN Back);
+BOOLEAN  ShSwitcherKey(USHORT Code, BOOLEAN E0, BOOLEAN Up, BOOLEAN Shift);
+BOOLEAN  ShSwitcherClick(LONG X, LONG Y);
+
 #endif

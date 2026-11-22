@@ -390,6 +390,36 @@ VOID GdiBoxBlur(PSURFACE Dst, PSURFACE Src, LONG Radius, LONG Passes)
                  KeProcessorInfo.ProcessorsOnline, KeProcessorInfo.ProcessorsOnline == 1 ? "" : "s", KeHelperPieces);
 }
 
+/* Milestone 27: a part of one surface drawn smaller (or larger) into another, each pixel the average
+   of the source pixels it covers, so thumbnails stay smooth; Radius rounds the corners */
+VOID GdiStretchSurface(PSURFACE Dst, RECT D, PSURFACE Src, RECT S, LONG Radius)
+{
+    LONG dw = D.right - D.left, dh = D.bottom - D.top, sw = S.right - S.left, sh = S.bottom - S.top;
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+    RECT c = D;
+    if (!ClipRect(Dst, &c)) return;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        LONG sy0 = S.top + (y - D.top) * sh / dh, sy1 = MAX(sy0 + 1, S.top + (y - D.top + 1) * sh / dh);
+        sy0 = CLAMP(sy0, 0, Src->Height - 1); sy1 = CLAMP(sy1, sy0 + 1, Src->Height);
+        PULONG row = Dst->Bits + y * Dst->Stride;
+        BOOLEAN cornerRow = Radius && (y < D.top + Radius || y >= D.bottom - Radius);
+        for (LONG x = c.left; x < c.right; x++) {
+            LONG sx0 = S.left + (x - D.left) * sw / dw, sx1 = MAX(sx0 + 1, S.left + (x - D.left + 1) * sw / dw);
+            sx0 = CLAMP(sx0, 0, Src->Width - 1); sx1 = CLAMP(sx1, sx0 + 1, Src->Width);
+            ULONG r = 0, g = 0, b = 0, n = 0;
+            LONG stepY = MAX(1, (sy1 - sy0) / 4), stepX = MAX(1, (sx1 - sx0) / 4);   /* at most 16 samples a pixel */
+            for (LONG yy = sy0; yy < sy1; yy += stepY)
+                for (LONG xx = sx0; xx < sx1; xx += stepX) {
+                    ULONG p = Src->Bits[yy * Src->Stride + xx];
+                    r += GetR(p); g += GetG(p); b += GetB(p); n++;
+                }
+            ULONG px = RGB(r / n, g / n, b / n);
+            ULONG cov = cornerRow ? RrCoverage(x, y, &D, Radius) : 255;
+            row[x] = cov >= 255 ? px : Blend(row[x], px, cov);
+        }
+    }
+}
+
 /* radial soft glow (additive-looking screen blend), used by the splash */
 VOID GdiSoftGlow(PSURFACE S, LONG Cx, LONG Cy, LONG Radius, ULONG Color)
 {

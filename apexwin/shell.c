@@ -2048,6 +2048,7 @@ static VOID RenderRegion(RECT r)
     }
     DrawPopup(s);
     DrawFileDrag(s);
+    ShSwitcherPaint(s);
     GdiSetClip(s, NULL);
 }
 
@@ -2947,18 +2948,14 @@ static PCSTR KeyName(USHORT Code, BOOLEAN E0, CHAR Ch, PCHAR Buf)
     return Buf;
 }
 
-static VOID AltTab(VOID)
+/* Milestone 27: for switcher.c - the windows with taskbar buttons, top first, and drawing one */
+int ShEnumTaskWindows(PSHWINDOW *Out, int Max)
 {
-    /* bring the bottom-most open window to the front: repeated presses cycle through all of them */
-    PSHWINDOW top = TopWindow();
-    for (int i = 0; i < ZCount; i++) {
-        PSHWINDOW w = ZOrder[i];
-        if (!HasTaskButton(w) || w == top || (top && top->Owner == w)) continue;
-        if (w->Minimized) { w->Minimized = FALSE; ShInvalidateWindow(w); }
-        BringToFront(w);
-        return;
-    }
+    int n = 0;
+    for (int i = ZCount - 1; i >= 0 && n < Max; i--) if (HasTaskButton(ZOrder[i])) Out[n++] = ZOrder[i];
+    return n;
 }
+VOID ShDrawWindowTo(PSURFACE s, PSHWINDOW w) { DrawWindow(s, w); }
 
 static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
 {
@@ -2967,6 +2964,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     if (code == 0x2A || code == 0x36) ShiftDown = !up;
     else if (code == 0x1D) { CtrlDown = !up; if (e0) RightCtrlDown = !up; }
     else if (code == 0x38) AltDown = !up;
+    if (ShSwitcherKey(code, e0, up, ShiftDown)) return;           /* Alt+Tab is showing (Milestone 27) */
     if (!up && CtrlDown && AltDown && (code == 0x1D || code == 0x38)) ShGameReleaseMouse();   /* Ctrl+Alt frees a captured mouse */
     if (up && !(e0 && (code == 0x5B || code == 0x5C || code == 0x2A)) && !LogonActive && !UacBack) {   /* releases go to games that ask for them */
         PSHWINDOW top = TopWindow();
@@ -3050,7 +3048,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     }
     if (VolOpen && code == 0x01 && !e0) { ToggleVolume(FALSE); return; }
     if (ShSetupMode && ShiftDown && code == 0x44 && !e0) { ShOpenWindow(&CmdWindow); return; }   /* Shift+F10, like Windows Setup */
-    if (AltDown && code == 0x0F && !e0) { AltTab(); return; }
+    if (AltDown && code == 0x0F && !e0 && ShSwitcherStart(ShiftDown)) return;
     if (CtrlDown && ShiftDown && code == 0x01 && !e0) { ShOpenWindow(&TaskManagerWindow); return; }   /* Ctrl+Shift+Esc */
     if (AltDown && code == 0x3E && !e0) {                /* Alt+F4 closes the active window; on the desktop, shut down */
         PSHWINDOW top = TopWindow();
@@ -3509,6 +3507,7 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
     MoveCursor(nx, ny);
     if (UacBack) { UacMouse(ShMouseX, ShMouseY, (m->ButtonFlags & MOUSE_LEFT_BUTTON_DOWN) != 0); return; }
     if (LogonActive) { LogonMouse(ShMouseX, ShMouseY, (m->ButtonFlags & MOUSE_LEFT_BUTTON_DOWN) != 0); return; }
+    if (ShSwitcherActive() && (m->ButtonFlags & MOUSE_LEFT_BUTTON_DOWN)) { ShSwitcherClick(ShMouseX, ShMouseY); return; }
     BOOLEAN free = !UacBack && !LogonActive && DragMode == DRAG_NONE && !MenuOpen && !PopupOpen && !VolOpen;
     if (W32ShellMouse(m, ShMouseX, ShMouseY, free) || WowShellMouse(m, ShMouseX, ShMouseY, free)) return;
     if (gfree && ShGameMouse(m, ShMouseX, ShMouseY, rdx, rdy, gtop, TRUE)) return;
