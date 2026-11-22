@@ -1,0 +1,11 @@
+LIBRARY gdi32.dll
+EXPORTS
+CreateFontW
+SelectObject
+DeleteObject
+CreateSolidBrush
+SetBkMode
+SetTextColor
+SetBkColor
+GetDeviceCaps
+StretchDIBits
