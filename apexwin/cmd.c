@@ -949,6 +949,34 @@ static VOID CmdVer(ARGS *A)
     Out("\nApexOS [Version %u.%u.%u]\n", APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber);
 }
 
+/* THEME: lists the themes, or changes to one ("theme fluent dark", "theme 7") */
+static VOID CmdTheme(ARGS *A)
+{
+    if (A->Count < 2) {
+        Out("\n");
+        for (ULONG i = 0; i < SH_THEME_COUNT; i++)
+            if (ShThemeAllowed(i)) Out("  %2u  %s%s\n", i + 1, ShThemes[i].Name, i == ShSettings.Theme ? "   (current)" : "");
+        Out("\nTHEME name or number changes the theme.\n");
+        return;
+    }
+    CHAR want[96];
+    _snprintf(want, sizeof(want), "%s", A->Rest);
+    for (int n = (int)strlen(want); n > 0 && (want[n - 1] == ' ' || want[n - 1] == '\t'); n--) want[n - 1] = 0;
+    PCSTR w0 = want;
+    while (*w0 == ' ') w0++;
+    memmove(want, w0, strlen(w0) + 1);
+    ULONG pick = (ULONG)-1, num = 0;
+    BOOLEAN digits = want[0] != 0;
+    for (PCSTR q = want; *q; q++) { if (*q < '0' || *q > '9') digits = FALSE; else num = num * 10 + (ULONG)(*q - '0'); }
+    if (digits && num >= 1 && num <= SH_THEME_COUNT) pick = num - 1;
+    for (ULONG i = 0; i < SH_THEME_COUNT && pick == (ULONG)-1; i++) if (!_stricmp(ShThemes[i].Name, want)) pick = i;
+    if (pick == (ULONG)-1) { Out("There's no theme called \"%s\". Type THEME to see them.\n", want); return; }
+    if (!ShThemeAllowed(pick)) { Out("%s isn't part of this edition of ApexOS.\n", ShThemes[pick].Name); return; }
+    ShApplyTheme(pick, TRUE);
+    ShSaveSettings();
+    Out("The theme is now %s.\n", ShThemes[pick].Name);
+}
+
 static VOID CmdVol(ARGS *A)
 {
     WCHAR d = CurDrive;
@@ -1461,6 +1489,7 @@ static const CMD Commands[] = {
     { "tree", CmdTree, "Graphically displays the folder structure.", "TREE [drive:][path] [/F]\n  /F lists the files too." },
     { "type", CmdType, "Displays the contents of a text file.", "TYPE file..." },
     { "beep", CmdBeep, NULL, NULL },
+    { "theme", CmdTheme, "Lists the themes, or changes the theme.", "THEME [name | number]" },
     { "ver", CmdVer, "Displays the ApexOS version.", "VER" },
     { "vol", CmdVol, "Displays a disk volume label and serial number.", "VOL [drive:]" },
     { "whoami", CmdWhoami, "Displays the current user.", "WHOAMI" },

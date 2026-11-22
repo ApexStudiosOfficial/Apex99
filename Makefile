@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 23
+MILESTONE    := 24
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -89,6 +89,11 @@ $(B)/assets.stamp: tools/mkassets.py tools/mklogo.py tools/mkedwall.py tools/mks
 	@mkdir -p $(B)/iso
 	$(PY) tools/mkassets.py $(B)/iso
 	$(PY) tools/mkedwall.py Full $(B)/iso/APEX/WEB
+	@# every edition's wallpaper on the Full disc, for Setup to install the one the key is for
+	@mkdir -p $(B)/iso/APEX/WEB/EDITIONS $(B)/edwall
+	for e in Home:HOME Professional:PRO Workstation:WORKSTN Server:SERVER "Media Center:MEDIACTR" Ultimate:ULTIMATE; do \
+	  $(PY) tools/mkedwall.py "$${e%%:*}" $(B)/edwall && cp $(B)/edwall/EDITION.JPG "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.JPG" && \
+	  cp $(B)/edwall/EDTHUMB.AIM "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.AIM" || exit 1; done
 	@mkdir -p $(B)/iso/APEX/PINBALL && cp assets/pinball/* $(B)/iso/APEX/PINBALL/
 	@mkdir -p $(B)/iso/APEX/MEDIA/VIDEOS && cp assets/videos/* $(B)/iso/APEX/MEDIA/VIDEOS/
 	@touch $@
@@ -291,6 +296,7 @@ edname = $(if $(filter MediaCenter,$(1)),Media Center,$(1))
 $(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)/ApexGames.iso
 	rm -rf $(B)/iso-$* && cp -r $(B)/iso $(B)/iso-$*
 	printf '[Edition]\r\nEdition=%s\r\nArch=$(ARCH)\r\nMilestone=$(MILESTONE)\r\n' "$(call edname,$*)" > $(B)/iso-$*/APEX/EDITION.INI
+	rm -rf $(B)/iso-$*/APEX/WEB/EDITIONS
 	$(PY) tools/mkedwall.py "$(call edname,$*)" $(B)/iso-$*/APEX/WEB
 	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
 	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES; fi

@@ -29,6 +29,24 @@ static VOID HGradient(PSURFACE s, RECT r, ULONG Left, ULONG Right)
     for (LONG x = 0; x < w; x++) GdiFillRect(s, MakeRect(r.left + x, r.top, 1, r.bottom - r.top), ShMix(Left, Right, (ULONG)(x * 255 / MAX(w - 1, 1))));
 }
 
+/* Windows 95's pressed-button pattern: every other pixel white over the grey (the active task) */
+static VOID Dither(PSURFACE s, RECT r)
+{
+    RECT c;
+    if (!IntersectRect(&c, &s->Clip, &r)) return;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = s->Bits + y * s->Stride;
+        for (LONG x = c.left + ((c.left + y) & 1); x < c.right; x += 2) row[x] = 0xFFFFFFFF;
+    }
+}
+
+/* a soft shadow under a rounded shape, Shadow pixels deep */
+static VOID SoftShadow(PSURFACE s, RECT r, LONG Radius, LONG Shadow, LONG Dy)
+{
+    for (LONG i = Shadow; i >= 1; i--)
+        GdiRoundRect(s, (RECT){ r.left - i, r.top - i + Dy, r.right + i, r.bottom + i + Dy }, Radius + i, ARGB(7, 0, 0, 0), ARGB(9, 0, 0, 0));
+}
+
 /* the Windows 95 3D edge: Raised for buttons and frames, sunken for wells */
 VOID StyBevel(PSURFACE s, RECT r, BOOLEAN Raised)
 {
@@ -302,9 +320,19 @@ VOID StyDrawTaskbar(PSURFACE s, RECT tb, BOOLEAN Top)
         GdiFillRect(s, tb, (ShColors.Taskbar & 0xFFFFFF) | ((ShSettings.Transparency ? 215u : 255u) << 24));
         break;
     case STYLE_LUNA: {
+        /* XP's bar: a bright rim, a short shine under it, the body darkening downwards and a dark
+           line at the very bottom, so it looks like a rounded bar rather than a flat strip */
         ULONG c = ShColors.Taskbar | 0xFF000000;
-        GdiGradientRect(s, tb, ShMix(c, RGB(255, 255, 255), 50), ShMix(c, RGB(0, 0, 0), 25));
-        GdiFillRect(s, MakeRect(tb.left, edge, tb.right - tb.left, 2), ShMix(c, RGB(255, 255, 255), 110));
+        LONG w = tb.right - tb.left, h = tb.bottom - tb.top, band = MAX(h / 5, 4);
+        RECT shine = Top ? MakeRect(tb.left, tb.bottom - band, w, band) : MakeRect(tb.left, tb.top, w, band);
+        RECT body = Top ? MakeRect(tb.left, tb.top, w, h - band) : MakeRect(tb.left, tb.top + band, w, h - band);
+        GdiGradientRect(s, shine, Top ? ShMix(c, RGB(255, 255, 255), 30) : ShMix(c, RGB(255, 255, 255), 125),
+                        Top ? ShMix(c, RGB(255, 255, 255), 125) : ShMix(c, RGB(255, 255, 255), 35));
+        GdiGradientRect(s, body, Top ? ShMix(c, RGB(0, 0, 0), 40) : ShMix(c, RGB(255, 255, 255), 30),
+                        Top ? ShMix(c, RGB(255, 255, 255), 30) : ShMix(c, RGB(0, 0, 0), 40));
+        GdiFillRect(s, MakeRect(tb.left, edge, w, 1), ShMix(c, RGB(0, 0, 0), 90));                      /* the outer edge */
+        GdiFillRect(s, MakeRect(tb.left, Top ? edge - 1 : edge + 1, w, 1), ShMix(c, RGB(255, 255, 255), 170));   /* the rim */
+        GdiFillRect(s, MakeRect(tb.left, Top ? tb.top : tb.bottom - 1, w, 1), ShMix(c, RGB(0, 0, 0), 110));
         break;
     }
     case STYLE_CLASSIC:
@@ -331,11 +359,22 @@ VOID StyDrawTray(PSURFACE s, RECT r)
 {
     if (ShStyle == STYLE_LUNA) {
         ULONG c = ShColors.Taskbar | 0xFF000000;
-        GdiGradientRect(s, r, ShMix(c, RGB(140, 220, 255), 120), ShMix(c, RGB(60, 160, 250), 90));
-        GdiFillRect(s, MakeRect(r.left, r.top, 1, r.bottom - r.top), ShMix(c, RGB(0, 0, 0), 90));
-        GdiFillRect(s, MakeRect(r.left + 1, r.top, 1, r.bottom - r.top), ShMix(c, RGB(255, 255, 255), 90));
+        /* XP's notification area: a lighter, bluer panel with its own shine, set off by an etched
+           edge and a soft shadow falling on it from the buttons' side */
+        LONG h = r.bottom - r.top, band = MAX(h / 5, 4);
+        GdiGradientRect(s, MakeRect(r.left, r.top + band, r.right - r.left, h - band), ShMix(c, RGB(110, 200, 255), 110), ShMix(c, RGB(40, 140, 240), 70));
+        GdiGradientRect(s, MakeRect(r.left, r.top, r.right - r.left, band), ShMix(c, RGB(200, 240, 255), 150), ShMix(c, RGB(110, 200, 255), 110));
+        for (LONG i = 0; i < 4; i++) GdiFillRect(s, MakeRect(r.left + 2 + i, r.top, 1, h), ARGB(50 - i * 12, 0, 20, 60));
+        GdiFillRect(s, MakeRect(r.left, r.top, 1, h), ShMix(c, RGB(0, 0, 0), 110));
+        GdiFillRect(s, MakeRect(r.left + 1, r.top, 1, h), ShMix(c, RGB(255, 255, 255), 130));
+        GdiFillRect(s, MakeRect(r.left, r.top + 1, r.right - r.left, 1), ARGB(110, 255, 255, 255));
     } else if (ShStyle == STYLE_CLASSIC) {
-        StyBevel(s, InflateRectR(r, -3), FALSE);
+        /* Windows 95's tray: a well one pixel deep */
+        RECT w = InflateRectR(r, -3);
+        GdiFillRect(s, MakeRect(w.left, w.top, w.right - w.left, 1), RGB(128, 128, 128));
+        GdiFillRect(s, MakeRect(w.left, w.top, 1, w.bottom - w.top), RGB(128, 128, 128));
+        GdiFillRect(s, MakeRect(w.left, w.bottom - 1, w.right - w.left, 1), RGB(255, 255, 255));
+        GdiFillRect(s, MakeRect(w.right - 1, w.top, 1, w.bottom - w.top), RGB(255, 255, 255));
     }
 }
 
@@ -371,15 +410,25 @@ VOID StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN 
         GdiFillRect(s, MakeRect(b.left, b.bottom - 3, b.right - b.left, 3), Active ? (ShColors.Accent | 0xFF000000) : ARGB(Hot ? 160 : 90, 255, 255, 255));
         break;
     case STYLE_LUNA: {
+        /* XP's task buttons: raised and shiny, or pressed in (darker, shaded at the top) */
         ULONG c = ShColors.Taskbar | 0xFF000000;
-        ULONG top = Active ? ShMix(c, RGB(0, 0, 0), 60) : ShMix(c, RGB(255, 255, 255), Hot ? 110 : 80);
-        ULONG bot = Active ? ShMix(c, RGB(0, 0, 0), 30) : ShMix(c, RGB(255, 255, 255), Hot ? 70 : 40);
+        LONG bw = b.right - b.left, bh = b.bottom - b.top;
+        ULONG top = Active ? ShMix(c, RGB(0, 0, 0), 75) : ShMix(c, RGB(255, 255, 255), Hot ? 120 : 90);
+        ULONG bot = Active ? ShMix(c, RGB(0, 0, 0), 30) : ShMix(c, RGB(255, 255, 255), Hot ? 55 : 30);
         GdiRoundRect(s, b, 3, top, bot);
-        GdiRoundFrame(s, b, 3, ShMix(c, RGB(0, 0, 0), 80));
+        if (Active) {
+            GdiFillRect(s, MakeRect(b.left + 2, b.top + 1, bw - 4, 2), ARGB(70, 0, 0, 30));          /* pressed in */
+            GdiFillRect(s, MakeRect(b.left + 1, b.top + 2, 1, bh - 4), ARGB(50, 0, 0, 30));
+        } else {
+            GdiGradientRect(s, MakeRect(b.left + 2, b.top + 1, bw - 4, bh / 2 - 1), ARGB(Hot ? 90 : 70, 255, 255, 255), ARGB(5, 255, 255, 255));
+            GdiFillRect(s, MakeRect(b.left + 3, b.top + 1, bw - 6, 1), ARGB(150, 255, 255, 255));   /* the shine along the top */
+        }
+        GdiRoundFrame(s, b, 3, ShMix(c, RGB(0, 0, 0), Active ? 120 : 95));
         break;
     }
     case STYLE_CLASSIC:
-        GdiFillRect(s, b, Active ? RGB(224, 224, 224) : RGB(192, 192, 192));
+        GdiFillRect(s, b, RGB(192, 192, 192));
+        if (Active) Dither(s, InflateRectR(b, -2));           /* Windows 95: the pressed task is checkered */
         StyBevel(s, b, !Active);
         break;
     default: {
@@ -456,13 +505,27 @@ VOID StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open)
     LONG h = r.bottom - r.top;
     switch (ShStyle) {
     case STYLE_LUNA: {
-        ULONG top = Open ? RGB(40, 120, 40) : Hot ? RGB(110, 200, 90) : RGB(90, 180, 75);
-        ULONG bot = Open ? RGB(30, 90, 25) : Hot ? RGB(60, 150, 50) : RGB(50, 130, 40);
-        GdiRoundRect(s, MakeRect(r.left - 12, r.top, r.right - r.left + 12, h), h / 2, top, bot);   /* rounded on the right */
-        GdiFillRect(s, MakeRect(r.left, r.top + 1, r.right - r.left - h / 2, 1), ARGB(120, 255, 255, 255));
+        /* XP's green start button: rounded on the right, a glassy shine over the top, darker at the
+           bottom, a dark green edge, and a shadow it throws on the taskbar */
+        ULONG top = Open ? RGB(38, 116, 38) : Hot ? RGB(98, 196, 82) : RGB(76, 172, 64);
+        ULONG bot = Open ? RGB(28, 92, 26) : Hot ? RGB(46, 140, 40) : RGB(36, 118, 32);
+        RECT b = MakeRect(r.left - 12, r.top, r.right - r.left + 12, h);
+        RECT clip = s->Clip, gc, band = MakeRect(r.left, r.top, r.right - r.left + 10, h);
+        if (IntersectRect(&gc, &clip, &band)) {
+            GdiSetClip(s, &gc);
+            for (LONG i = 6; i >= 1; i--)
+                GdiRoundRect(s, MakeRect(b.left, b.top, b.right - b.left + i, h), h / 2, ARGB(14, 0, 10, 40), ARGB(22, 0, 10, 40));
+            GdiRoundRect(s, b, h / 2, top, bot);
+            if (!Open) GdiRoundRect(s, MakeRect(b.left, b.top + 1, b.right - b.left - 2, h * 9 / 20), h / 3, ARGB(Hot ? 120 : 100, 255, 255, 255),
+                                     ARGB(16, 255, 255, 255));
+            else GdiFillRect(s, MakeRect(r.left, r.top + 1, r.right - r.left - h / 2, 2), ARGB(70, 0, 30, 0));
+            GdiRoundFrame(s, b, h / 2, Open ? RGB(16, 70, 16) : RGB(26, 92, 26));
+            GdiSetClip(s, &clip);
+        }
         LONG isz = h - 12;
         GdiDrawImageScaled(s, Logo(LG_LUNA), MakeRect(r.left + 7, r.top + 6, isz, isz), 255);
-        FontDraw(s, Apxw.FontUiBold, r.left + 14 + isz + 1, r.top + h / 2 + 6, "start", ARGB(160, 0, 40, 0));
+        FontDraw(s, Apxw.FontUiBold, r.left + 14 + isz + 1, r.top + h / 2 + 6, "start", ARGB(170, 0, 40, 0));
+        FontDraw(s, Apxw.FontUiBold, r.left + 14 + isz + 2, r.top + h / 2 + 7, "start", ARGB(60, 0, 40, 0));
         FontDraw(s, Apxw.FontUiBold, r.left + 14 + isz, r.top + h / 2 + 5, "start", RGB(255, 255, 255));
         return;
     }
@@ -471,8 +534,14 @@ VOID StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open)
         GdiFillRect(s, b, RGB(192, 192, 192));
         StyBevel(s, b, !Open);
         LONG off = Open ? 1 : 0;
+        if (Open) Dither(s, MakeRect(b.left + 2, b.top + 2, b.right - b.left - 4, b.bottom - b.top - 4));
         GdiDrawImage(s, Logo(LG_CLASSIC), b.left + 4 + off, b.top + (b.bottom - b.top - 16) / 2 + off, 255);   /* pixel art: no scaling */
         FontDraw(s, Apxw.FontUiBold, b.left + 23 + off, b.top + (b.bottom - b.top) / 2 + 5 + off, "Start", RGB(0, 0, 0));
+        if (Open)                                             /* Windows 95's dotted focus rectangle */
+            for (LONG x = b.left + 3; x < b.right - 3; x += 2) {
+                GdiFillRect(s, MakeRect(x + off, b.top + 3 + off, 1, 1), RGB(0, 0, 0));
+                GdiFillRect(s, MakeRect(x + off, b.bottom - 4 + off, 1, 1), RGB(0, 0, 0));
+            }
         return;
     }
     case STYLE_FLUENT: {
@@ -533,14 +602,28 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
         GdiFillRect(s, Left, ARGB(50, 0, 0, 0));
         break;
     case STYLE_LUNA: {
+        /* XP's menu, with its depth: a shadow, the blue header shining at the top, an etched white
+           list, the light blue column with a soft edge, and the bottom bar lit along its top */
         ULONG t = Tint();
-        GdiRoundRect(s, m, 6, ShMix(t, RGB(255, 255, 255), 60), t);
+        LONG mw = m.right - m.left;
+        SoftShadow(s, m, 6, 5, 3);
+        GdiRoundRect(s, m, 6, ShMix(t, RGB(255, 255, 255), 70), ShMix(t, RGB(0, 0, 0), 20));
+        RECT head = { m.left, m.top, m.right, Left.top - 8 };
+        GdiRoundRect(s, MakeRect(m.left + 1, m.top + 1, mw - 2, (head.bottom - head.top) / 2), 5, ARGB(90, 255, 255, 255), ARGB(10, 255, 255, 255));
+        GdiFillRect(s, MakeRect(m.left + 6, m.top + 1, mw - 12, 1), ARGB(170, 255, 255, 255));
         RECT body = { m.left + 2, Left.top - 8, m.right - 2, Left.bottom + 2 };
         GdiFillRect(s, body, RGB(255, 255, 255));
         GdiFillRect(s, MakeRect(divx, body.top, body.right - divx, body.bottom - body.top), RGB(211, 229, 250));
+        for (LONG i = 0; i < 6; i++) GdiFillRect(s, MakeRect(divx + 1 + i, body.top, 1, body.bottom - body.top), ARGB(28 - i * 4, 40, 80, 160));
         GdiFillRect(s, MakeRect(divx, body.top, 1, body.bottom - body.top), RGB(149, 189, 236));
         GdiFillRect(s, MakeRect(body.left, body.top, body.right - body.left, 2), RGB(240, 160, 60));       /* XP's orange line */
-        GdiGradientRect(s, MakeRect(m.left + 2, Left.bottom + 2, m.right - m.left - 4, m.bottom - Left.bottom - 4), t, ShMix(t, RGB(0, 0, 0), 40));
+        GdiFillRect(s, MakeRect(body.left, body.top + 2, body.right - body.left, 1), RGB(250, 205, 140));
+        GdiFillRect(s, MakeRect(body.left, body.top, 1, body.bottom - body.top), ShMix(t, RGB(0, 0, 0), 60));
+        GdiFillRect(s, MakeRect(body.right - 1, body.top, 1, body.bottom - body.top), ShMix(t, RGB(0, 0, 0), 60));
+        RECT foot = MakeRect(m.left + 2, Left.bottom + 2, mw - 4, m.bottom - Left.bottom - 4);
+        GdiGradientRect(s, foot, ShMix(t, RGB(255, 255, 255), 40), ShMix(t, RGB(0, 0, 0), 50));
+        GdiFillRect(s, MakeRect(foot.left, foot.top, foot.right - foot.left, 1), ShMix(t, RGB(255, 255, 255), 140));
+        GdiRoundFrame(s, m, 6, ShMix(t, RGB(0, 0, 0), 110));
         break;
     }
     case STYLE_CLASSIC:

@@ -14,7 +14,7 @@ static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
 static const SH_PROGRAM BuiltIn[] = {
     { "Computer", "explorer.exe", "Browse drives, folders and files", &ShIcons.Pc, &ExplorerWindow, NULL, PC_MAIN, FALSE },
     { "Notepad", "notepad.exe", "Write and edit text files", &ShIcons.Notepad, &NotepadWindow, NULL, PC_ACCESSORIES, FALSE },
-    { "Apex Paint", "mspaint.exe", "Draw pictures and save them as BMP files", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Apex Paint", "mspaint.exe", "Draw and edit pictures", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Apex Browser", "iexplore.exe", "Browse the web: search, read and follow links", &ShIcons.Browser, &BrowserWindow, NULL, PC_MAIN, FALSE },
     { "Photos", "photos.exe", "Look at your pictures, and the Sample Pictures", &ShIcons.Photos, &PhotosWindow, NULL, PC_MAIN, FALSE },
     { "Apex Media Center", "ehshell.exe", "Your pictures, music and videos on the big screen", &ShIcons.MediaCenter, &MediaCenterWindow, NULL, PC_MAIN, FALSE },

@@ -499,6 +499,7 @@ static PCWSTR WantedWallpaper(VOID)
 /* relative path under \APEX: leave it out? */
 static BOOLEAN SkipPath(PCWSTR Rel, BOOLEAN Dir)
 {
+    if (!_wcsicmp(Rel, L"WEB\\EDITIONS")) return TRUE;   /* the Full disc's edition wallpapers: one is installed after the copy */
     if (!_wcsicmp(Rel, L"MEDIA\\PICTURES") || !_wcsicmp(Rel, L"MEDIA\\MUSIC") || !_wcsicmp(Rel, L"MEDIA\\VIDEOS")) return !FeatOn[FeatureIndex("Media")];
     if (!_wcsicmp(Rel, L"MEDIA\\CALM") || !_wcsicmp(Rel, L"MEDIA\\RETRO")) return !FeatOn[FeatureIndex("Sounds")];
     if (!_wcsicmp(Rel, L"PINBALL")) return !FeatOn[FeatureIndex("Games")];
@@ -956,6 +957,28 @@ static VOID InstallWork(VOID)
     CopiedBytes = 0;
     st = CopyTree(src, path, L"", 0);
     if (!NT_SUCCESS(st)) { Fail("Copying the ApexOS files failed", st); return; }
+    /* installed from the Full disc with an edition's key: that edition's own wallpaper (the Full disc
+       carries all of them in \APEX\WEB\EDITIONS; an edition disc has only its own, already copied) */
+    if (KeyEdition >= 0 && KeyEdition < ED_COUNT) {
+        static const PCWSTR files[ED_COUNT] = { L"HOME", L"PRO", L"WORKSTN", L"SERVER", L"MEDIACTR", L"ULTIMATE" };
+        static const PCWSTR ext[2] = { L".JPG", L".AIM" }, dst[2] = { L"\\WEB\\EDITION.JPG", L"\\WEB\\EDTHUMB.AIM" };
+        for (int i = 0; i < 2; i++) {
+            WCHAR from[96], to[300];
+            wcscpy(from, src);
+            wcscat(from, L"\\WEB\\EDITIONS\\");
+            wcscat(from, files[KeyEdition]);
+            wcscat(from, ext[i]);
+            wcscpy(to, path);
+            wcscat(to, dst[i]);
+            PVOID data;
+            ULONG size;
+            if (NT_SUCCESS(IoReadWholeFile(from, &data, &size))) {
+                NTSTATUS ws = IoWriteWholeFile(to, data, size);
+                ExFreePool(data);
+                DbgPrint("Setup: %S -> %S (%08x)\n", from, to, ws);
+            }
+        }
+    }
 
     Step = 3;
     Permille = 860;

@@ -413,6 +413,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "Clock")) ShTaskbar.Clock = v != 0;
         else if (!_stricmp(buf, "VolumeIcon")) ShTaskbar.Speaker = v != 0;
         else if (!_stricmp(buf, "ShowDesktopButton")) ShTaskbar.ShowDesktop = v != 0;
+        else if (!_stricmp(buf, "StartMenu") && v <= SMS_CLASSIC) ShTaskbar.MenuStyle = (UCHAR)v;
         else if (!ShScreenSaverSetting(buf, eq + 1) && !ShAppearanceSetting(buf, eq + 1) && !ShStartMenuSetting(buf, eq + 1))
             ShSoundSetting(buf, eq + 1);
     }
@@ -439,8 +440,8 @@ NTSTATUS ShSaveSettings(VOID)
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "[Taskbar]\r\nAutoHide=%u\r\nSmallButtons=%u\r\nLocation=%u\r\nClock=%u\r\n"
-                       "VolumeIcon=%u\r\nShowDesktopButton=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
-                       ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop);
+                       "VolumeIcon=%u\r\nShowDesktopButton=%u\r\nStartMenu=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
+                       ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop, ShTaskbar.MenuStyle);
         n += (int)ShSoundWriteSettings(text + n, sizeof(text) - n);
         n += (int)ShScreenSaverWriteSettings(text + n, sizeof(text) - n);
         n += (int)ShAppearanceWriteSettings(text + n, sizeof(text) - n);
@@ -2749,7 +2750,7 @@ static VOID DesktopCommand(int Cmd)
     case DESK_RESOLUTION: ShOpenWindow(&DisplayWindow); break;
     case DESK_TASKMGR: ShOpenWindow(&TaskManagerWindow); break;
     case SM_CMD_SHUTDOWN: case SM_CMD_RESTART: case SM_CMD_LOGOFF: case SM_CMD_LOCK: case SM_CMD_SWITCH: ShPowerCommand(Cmd); break;
-    case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: SmCommand(Cmd); break;
+    case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: case SM_CMD_ACCOUNT: SmCommand(Cmd); break;
     case DESK_TBPROPS: ShOpenWindow(&TaskbarPropsWindow); break;
     case DESK_CLOSEWIN: if (TbMenuWin && TbMenuWin->Open) ShRequestClose(TbMenuWin); break;
     case DESK_MINWIN: if (TbMenuWin && TbMenuWin->Open) MinimizeWindow(TbMenuWin); break;

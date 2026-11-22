@@ -194,7 +194,7 @@ VOID    ShProgramsChanged(VOID);                  /* shell.c: the recent list ch
 /* the Start menu (startmenu.c); shell.c opens and closes it */
 enum { SM_ALLPROGS = 1, SM_SEARCH, SM_SHUTDOWN, SM_ARROW, SM_PICTURE, SM_SCROLLUP, SM_SCROLLDOWN, SM_PAGEUP, SM_PAGEDOWN, SM_THUMB,
        SM_LIST = 100, SM_LINK = 200 };
-enum { SM_CMD_SHUTDOWN = 900, SM_CMD_RESTART, SM_CMD_LOGOFF, SM_CMD_LOCK, SM_CMD_SWITCH, SM_CMD_OPEN, SM_CMD_RUNAS, SM_CMD_SHORTCUT };
+enum { SM_CMD_SHUTDOWN = 900, SM_CMD_RESTART, SM_CMD_LOGOFF, SM_CMD_LOCK, SM_CMD_SWITCH, SM_CMD_OPEN, SM_CMD_RUNAS, SM_CMD_SHORTCUT, SM_CMD_ACCOUNT };
 LONG    SmWidth(VOID);
 LONG    SmHeight(VOID);
 VOID    SmOpened(VOID);
@@ -573,7 +573,9 @@ NTSTATUS ShChangeResolution(ULONG Width, ULONG Height);   /* shell.c: switch and
 /* Taskbar Properties (tbprops.c) */
 typedef struct _SH_TASKBAR_SETTINGS {
     BOOLEAN AutoHide, Small, Top, Clock, Speaker, ShowDesktop;
+    UCHAR MenuStyle;            /* SMS_*: the Start menu */
 } SH_TASKBAR_SETTINGS;
+enum { SMS_DEFAULT, SMS_STANDARD, SMS_CLASSIC };   /* the theme's (Classic: Windows 95's), the theme's modern one, Classic */
 extern SH_TASKBAR_SETTINGS ShTaskbar;
 VOID ShApplyTaskbar(VOID);
 extern SHWINDOW TaskbarPropsWindow;

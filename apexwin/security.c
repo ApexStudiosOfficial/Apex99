@@ -18,6 +18,10 @@
  *
  *   Settings and the last scan: C:\ApexOS\security.ini. Everything it does goes in the
  *   event log ("ApexSecurity: ...").
+ *
+ *   Milestone 24: an Update page (what the definitions hold, and a check for newer ones,
+ *   which come with each ApexOS release) and a History page, kept in securitylog.txt:
+ *   scans, threats blocked, and what was quarantined, removed, allowed or restored.
  */
 #include "shell.h"
 #include "w32/w32.h"
@@ -31,6 +35,8 @@ SHWINDOW SecurityWindow;
 #define QDIR    L"C:\\ApexOS\\Quarantine"
 #define INI     L"C:\\ApexOS\\security.ini"
 #define QINI    L"C:\\ApexOS\\Quarantine\\quarantine.ini"
+#define HLOG    L"C:\\ApexOS\\securitylog.txt"
+#define MAX_HIST 100
 #define MAX_FOUND 64
 #define MAX_QUAR  64
 #define MAX_EXCL  16
@@ -56,6 +62,16 @@ static ULONG ExclCount;
 static LARGE_INTEGER LastScan;
 static CHAR LastScanKind[16] = "";
 static ULONG LastScanFiles, LastScanThreats, BlockedCount;
+static LARGE_INTEGER LastCheck;
+
+/* the history: newest last */
+enum { H_SCAN, H_BLOCKED, H_QUAR, H_REMOVED, H_ALLOWED, H_RESTORED, H_DELETED, H_SETTING, H_UPDATE, H_KINDS };
+static const PCSTR HistNames[H_KINDS] = { "Scan", "Blocked", "Quarantined", "Removed", "Allowed", "Restored", "Deleted", "Setting", "Update" };
+typedef struct { LARGE_INTEGER When; UCHAR Kind; CHAR Text[120]; } HIST;
+static HIST Hist[MAX_HIST];
+static ULONG HistCount;
+static FAST_MUTEX HistLock;
+static LONG HistScroll;
 
 static FOUND Found[MAX_FOUND];
 static ULONG FoundCount;
@@ -220,8 +236,9 @@ static VOID SaveSettings(VOID)
 {
     static CHAR b[6000];
     ULONG n = 0;
-    n += _snprintf(b + n, sizeof(b) - n, "[Security]\r\nRealTime=%u\r\nPua=%u\r\nLastScan=%I64u\r\nLastScanKind=%s\r\nLastScanFiles=%u\r\nLastScanThreats=%u\r\nBlocked=%u\r\n",
-                   RealTime, DetectPua, (ULONGLONG)LastScan.QuadPart, LastScanKind, LastScanFiles, LastScanThreats, BlockedCount);
+    n += _snprintf(b + n, sizeof(b) - n, "[Security]\r\nRealTime=%u\r\nPua=%u\r\nLastScan=%I64u\r\nLastScanKind=%s\r\nLastScanFiles=%u\r\nLastScanThreats=%u\r\nBlocked=%u\r\nLastCheck=%I64u\r\n",
+                   RealTime, DetectPua, (ULONGLONG)LastScan.QuadPart, LastScanKind, LastScanFiles, LastScanThreats, BlockedCount,
+                   (ULONGLONG)LastCheck.QuadPart);
     for (ULONG i = 0; i < ExclCount && n < sizeof(b) - 300; i++) {
         CHAR p[260];
         ShUtf16ToUtf8(p, sizeof(p), Excl[i], (ULONG)wcslen(Excl[i]));
@@ -257,6 +274,7 @@ static VOID LoadSettings(VOID)
                 else if (!_stricmp(line, "LastScanFiles")) LastScanFiles = (ULONG)ParseU64(v);
                 else if (!_stricmp(line, "LastScanThreats")) LastScanThreats = (ULONG)ParseU64(v);
                 else if (!_stricmp(line, "Blocked")) BlockedCount = (ULONG)ParseU64(v);
+                else if (!_stricmp(line, "LastCheck")) LastCheck.QuadPart = (LONGLONG)ParseU64(v);
                 else if (!_stricmp(line, "Exclude") && ExclCount < MAX_EXCL) ShUtf8ToUtf16(Excl[ExclCount++], 260, v, (ULONG)strlen(v));
             }
             line = next;
@@ -314,6 +332,66 @@ static VOID LoadQuarantine(VOID)
 }
 
 /* move a file into quarantine: scrambled, so nothing can run or read it */
+static VOID SaveHistory(VOID)
+{
+    static CHAR b[MAX_HIST * 150];
+    ULONG n = 0;
+    for (ULONG i = 0; i < HistCount && n < sizeof(b) - 160; i++)
+        n += _snprintf(b + n, sizeof(b) - n, "%I64u|%u|%s\r\n", (ULONGLONG)Hist[i].When.QuadPart, Hist[i].Kind, Hist[i].Text);
+    IoWriteWholeFile(HLOG, b, n);
+}
+
+static VOID LoadHistory(VOID)
+{
+    PCHAR data;
+    ULONG size;
+    if (!NT_SUCCESS(IoReadWholeFile(HLOG, (PVOID *)&data, &size))) return;
+    PCHAR p = data, end = data + size;
+    while (p < end && HistCount < MAX_HIST) {
+        PCHAR line = p;
+        while (p < end && *p != '\n') p++;
+        CHAR l[200];
+        ULONG n = MIN((ULONG)(p - line), 199u);
+        memcpy(l, line, n);
+        l[n] = 0;
+        p++;
+        while (n && (l[n - 1] == '\r' || l[n - 1] == ' ')) l[--n] = 0;
+        PCHAR a = strchr(l, '|'), b = a ? strchr(a + 1, '|') : NULL;
+        if (!b) continue;
+        HIST *h = &Hist[HistCount++];
+        h->When.QuadPart = (LONGLONG)ParseU64(l);
+        h->Kind = (UCHAR)MIN(ParseU64(a + 1), (ULONGLONG)(H_KINDS - 1));
+        strncpy(h->Text, b + 1, sizeof(h->Text) - 1);
+        h->Text[sizeof(h->Text) - 1] = 0;
+    }
+    ExFreePool(data);
+}
+
+/* note something in the history (any thread) */
+static VOID History(UCHAR Kind, PCSTR Fmt, ...)
+{
+    __builtin_va_list ap;                           /* w32.h has its own va_list */
+    __builtin_va_start(ap, Fmt);
+    ExAcquireFastMutex(&HistLock);
+    if (HistCount == MAX_HIST) { memmove(Hist, Hist + 1, sizeof(HIST) * (MAX_HIST - 1)); HistCount--; }
+    HIST *h = &Hist[HistCount++];
+    KeQuerySystemTime(&h->When);
+    h->Kind = Kind;
+    _vsnprintf(h->Text, sizeof(h->Text), Fmt, ap);
+    h->Text[sizeof(h->Text) - 1] = 0;
+    for (PCHAR c = h->Text; *c; c++) if (*c == '|' || *c == '\r' || *c == '\n') *c = ' ';
+    SaveHistory();
+    ExReleaseFastMutex(&HistLock);
+    __builtin_va_end(ap);
+    Dirty = TRUE;
+}
+
+static VOID LeafUtf8(PCWSTR Path, PCHAR Out, ULONG Size)
+{
+    PCWSTR lw = ShLeafName(Path);
+    ShUtf16ToUtf8(Out, Size, lw, (ULONG)wcslen(lw));
+}
+
 static NTSTATUS Quarantine(PCWSTR Path, PCSTR Threat)
 {
     PUCHAR data;
@@ -347,6 +425,7 @@ static NTSTATUS Quarantine(PCWSTR Path, PCSTR Threat)
     }
     ExReleaseFastMutex(&SecLock);
     DbgPrint("ApexSecurity: %s %S quarantined: %s\n", Threat, Path, NT_SUCCESS(st) ? "done" : "failed");
+    if (NT_SUCCESS(st)) { CHAR leaf[80]; LeafUtf8(Path, leaf, sizeof(leaf)); History(H_QUAR, "%s (%s)", Threat, leaf); }
     return st;
 }
 
@@ -367,6 +446,7 @@ static NTSTATUS Restore(ULONG i)
     /* it was let back in on purpose: don't block it again */
     if (ExclCount < MAX_EXCL) wcscpy(Excl[ExclCount++], q->Original);
     DbgPrint("ApexSecurity: %S restored from quarantine and allowed\n", q->Original);
+    { CHAR leaf[80]; LeafUtf8(q->Original, leaf, sizeof(leaf)); History(H_RESTORED, "%s (%s), now excluded from scans", q->Threat, leaf); }
     memmove(&Quar[i], &Quar[i + 1], (QuarCount - i - 1) * sizeof(QUAR));
     QuarCount--;
     SaveQuarantine();
@@ -380,6 +460,7 @@ static VOID DeleteQuarantined(ULONG i)
     ShJoinPath(qpath, 280, QDIR, Quar[i].File);
     ZwDeleteFile(qpath);
     DbgPrint("ApexSecurity: quarantined %s deleted\n", Quar[i].Threat);
+    History(H_DELETED, "%s, deleted from quarantine", Quar[i].Threat);
     memmove(&Quar[i], &Quar[i + 1], (QuarCount - i - 1) * sizeof(QUAR));
     QuarCount--;
     SaveQuarantine();
@@ -398,10 +479,12 @@ static BOOLEAN RealTimeHook(PCWSTR Path, const UCHAR *Data, ULONG Size, PCHAR Th
     if (sev == SEV_LOW) {
         DbgPrint("ApexSecurity: warning: %S is potentially unwanted (%s); allowed to run\n", Path, name);
         _snprintf(msg, sizeof(msg), "%s is potentially unwanted (%s). It was allowed to run.", leaf, name);
+        History(H_ALLOWED, "%s (%s): potentially unwanted, allowed to run", name, leaf);
         ShNotify("Apex Security", msg);
         return FALSE;
     }
     DbgPrint("ApexSecurity: threat blocked: %s in %S\n", name, Path);
+    History(H_BLOCKED, "%s in %s, stopped before it ran", name, leaf);
     Quarantine(Path, name);
     BlockedCount++;
     SaveSettings();
@@ -432,6 +515,7 @@ BOOLEAN SecCheckNewFile(PCWSTR Path)
     SaveSettings();
     CHAR msg[200];
     _snprintf(msg, sizeof(msg), "A file you dragged in contained %s. It's in quarantine now.", name);
+    { CHAR leaf[80]; LeafUtf8(Path, leaf, sizeof(leaf)); History(H_BLOCKED, "%s in %s, a file dragged in", name, leaf); }
     ShNotify("Apex Security", msg);
     Dirty = TRUE;
     return TRUE;
@@ -554,6 +638,8 @@ static VOID ScanWorker(PVOID Ctx)
     DbgPrint("ApexSecurity: %s scan %s: %u files in %u folders, %u threats, %u ms\n", kinds[ScanKind], StopScan ? "stopped" : "finished",
              ScanFiles, ScanFolders, LastScanThreats, (ULONG)ScanTook);
     SaveSettings();
+    History(H_SCAN, "%s scan %s: %u files, %u threat%s, %u:%02u", kinds[ScanKind], StopScan ? "stopped" : "finished", ScanFiles,
+            LastScanThreats, LastScanThreats == 1 ? "" : "s", (ULONG)(ScanTook / 60000), (ULONG)(ScanTook / 1000 % 60));
     Scanning = FALSE;
     ScanDone = TRUE;
     Dirty = TRUE;
@@ -579,8 +665,11 @@ static VOID StartScan(ULONG Kind)
 }
 
 /* ================================================================ the window */
-enum { PAGE_HOME, PAGE_THREATS, PAGE_QUAR, PAGE_SETTINGS, PAGE_COUNT };
-static const PCSTR PageNames[PAGE_COUNT] = { "Home", "Threats", "Quarantine", "Settings" };
+enum { PAGE_HOME, PAGE_UPDATE, PAGE_HISTORY, PAGE_THREATS, PAGE_QUAR, PAGE_SETTINGS, PAGE_COUNT };
+static const PCSTR PageNames[PAGE_COUNT] = { "Home", "Update", "History", "Threats", "Quarantine", "Settings" };
+static BOOLEAN Checking;
+static ULONGLONG CheckStart;
+static BOOLEAN Checked;
 static ULONG Page;
 static LONG Sel = -1;
 
@@ -747,6 +836,100 @@ static VOID PaintQuar(PSHWINDOW w, PSURFACE s, RECT p)
     }
 }
 
+static VOID PaintUpdate(PSHWINDOW w, PSURFACE s, RECT p)
+{
+    CHAR b[220];
+    RECT ban = MakeRect(p.left + 16, p.top + 16, p.right - p.left - 32, 96);
+    if (Checking) GdiGradientRect(s, ban, RGB(70, 140, 220), RGB(30, 90, 170));
+    else GdiGradientRect(s, ban, RGB(60, 180, 90), RGB(30, 130, 60));
+    if (ShIcons.Security) GdiDrawImageScaled(s, ShIcons.Security, MakeRect(ban.left + 18, ban.top + 16, 64, 64), 255);
+    FontDraw(s, Apxw.FontDisplay ? Apxw.FontDisplay : Apxw.FontUiBold, ban.left + 100, ban.top + 44,
+             Checking ? "Checking for updates..." : "Definitions are up to date", RGB(255, 255, 255));
+    FontDrawFit(s, Apxw.FontUi, ban.left + 100, ban.top + 70,
+                Checking ? "Looking for definitions newer than the ones you have." :
+                Checked ? "You have the newest definitions for this release of ApexOS." :
+                          "New definitions come with each release of ApexOS.", RGB(255, 255, 255), ban.right - ban.left - 116);
+    if (Checking) {                                     /* a band that sweeps across while it checks */
+        RECT bar = MakeRect(ban.left + 100, ban.bottom - 14, ban.right - ban.left - 120, 6);
+        GdiFillRect(s, bar, ARGB(80, 255, 255, 255));
+        LONG bw = (bar.right - bar.left) / 4, span = bar.right - bar.left - bw, pos = (LONG)((ShTicks() / 6) % (ULONGLONG)(2 * span));
+        if (pos > span) pos = 2 * span - pos;
+        GdiFillRect(s, MakeRect(bar.left + pos, bar.top, bw, 6), RGB(255, 255, 255));
+    }
+    ULONG sev[4] = { 0 };
+    for (ULONG i = 0; i < DEF_COUNT; i++) sev[SecDefs[i].Severity & 3]++;
+    LONG x = p.left + 20, y = ban.bottom + 40;
+    struct { PCSTR K; CHAR V[160]; } rows[6];
+    rows[0].K = "Definitions version";  _snprintf(rows[0].V, 160, "%s", SEC_DEFS_VERSION);
+    rows[1].K = "Signatures";           _snprintf(rows[1].V, 160, "%u: %u severe, %u high, %u potentially unwanted", DEF_COUNT, sev[SEV_SEVERE], sev[SEV_HIGH], sev[SEV_LOW]);
+    rows[2].K = "Heuristics";           strcpy(rows[2].V, "3: hidden extensions, autorun worms, programs posing as pictures");
+    rows[3].K = "Engine version";       _snprintf(rows[3].V, 160, "1.%u.%u (ApexOS Milestone %s)", APEX_MILESTONE, NtBuildNumber, APEX_MILESTONE_STR);
+    rows[4].K = "Built";                _snprintf(rows[4].V, 160, "%s", __DATE__);
+    rows[5].K = "Last checked";
+    if (LastCheck.QuadPart) ShFormatTime(rows[5].V, 160, LastCheck); else strcpy(rows[5].V, "Never");
+    for (int i = 0; i < 6; i++, y += 24) {
+        FontDraw(s, Apxw.FontUiBold, x, y, rows[i].K, Grey);
+        FontDrawFit(s, Apxw.FontUi, x + 170, y, rows[i].V, Ink, p.right - x - 190);
+    }
+    y += 10;
+    FontDrawFit(s, Apxw.FontSmall, x, y, "Apex Security works offline: its definitions are part of ApexOS, so installing a newer release brings newer ones.",
+                Grey, p.right - x - 20);
+    RECT r = Btn(p, 0, 1, 150);
+    if (Checking) ShDrawFlatButton(s, r, "Check for Updates", FALSE, FALSE, FALSE);
+    else ShDrawButton(s, r, "Check for Updates", w->Hot == EL_BTN, w->Pressed == EL_BTN);
+    UNREFERENCED_PARAMETER(b);
+}
+
+static ULONG HistVisible(RECT p) { RECT l = ListR(p); return (ULONG)MAX(0, (l.bottom - l.top - 26) / ROW_H); }
+
+static VOID PaintHistory(PSHWINDOW w, PSURFACE s, RECT p)
+{
+    CHAR b[160], t[48];
+    FontDraw(s, Apxw.FontUiBold, p.left + 16, p.top + 32, "History", ShColors.Heading);
+    FontDraw(s, Apxw.FontUi, p.left + 16, p.top + 52, "Scans, threats stopped, and what was done with them, newest first.", Grey);
+    RECT l = ListR(p);
+    LONG lw = l.right - l.left;
+    static const PCSTR cols[] = { "When", "What", "Details" };
+    LONG xs[] = { 12, 170, 280 };
+    Table(s, l, cols, xs, 3);
+    ExAcquireFastMutex(&HistLock);
+    ULONG vis = HistVisible(p);
+    for (ULONG k = 0; k < vis && (ULONG)HistScroll + k < HistCount; k++) {
+        HIST *h = &Hist[HistCount - 1 - (ULONG)HistScroll - k];
+        RECT r = MakeRect(l.left + 1, l.top + 25 + (LONG)k * ROW_H, lw - 2, ROW_H);
+        if (k & 1) GdiFillRect(s, r, RGB(247, 249, 252));
+        ShFormatTime(t, sizeof(t), h->When);
+        FontDrawFit(s, Apxw.FontUi, l.left + xs[0], r.top + 16, t, Ink, xs[1] - xs[0] - 8);
+        ULONG dot = h->Kind == H_BLOCKED ? RGB(210, 40, 40) : h->Kind == H_QUAR || h->Kind == H_REMOVED ? RGB(235, 140, 20) :
+                    h->Kind == H_SCAN || h->Kind == H_UPDATE ? RGB(40, 160, 80) : RGB(120, 130, 145);
+        ShDrawStatusDot(s, l.left + xs[1], r.top + 5, dot);
+        FontDraw(s, Apxw.FontUi, l.left + xs[1] + 16, r.top + 16, HistNames[h->Kind], Ink);
+        FontDrawFit(s, Apxw.FontUi, l.left + xs[2], r.top + 16, h->Text, Ink, lw - xs[2] - 8);
+    }
+    ULONG n = HistCount;
+    ExReleaseFastMutex(&HistLock);
+    if (!n) FontDraw(s, Apxw.FontUi, l.left + 12, l.top + 46, "Nothing yet. Scans and what real-time protection stops will show here.", Grey);
+    else if (n > vis) {
+        _snprintf(b, sizeof(b), "%u-%u of %u  (scroll for more)", (ULONG)HistScroll + 1, MIN((ULONG)HistScroll + vis, n), n);
+        FontDraw(s, Apxw.FontSmall, l.left, l.bottom + 26, b, Grey);
+    }
+    RECT r = Btn(p, 0, 1, 130);
+    if (!n) ShDrawFlatButton(s, r, "Clear History", FALSE, FALSE, FALSE);
+    else ShDrawButton(s, r, "Clear History", w->Hot == EL_BTN, w->Pressed == EL_BTN);
+}
+
+static VOID ClearHistoryThen(PVOID Ctx, int Button)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (Button != 0) return;
+    ExAcquireFastMutex(&HistLock);
+    HistCount = 0;
+    HistScroll = 0;
+    SaveHistory();
+    ExReleaseFastMutex(&HistLock);
+    ShInvalidateWindow(&SecurityWindow);
+}
+
 static RECT RtRect(RECT p) { return MakeRect(p.left + 16, p.top + 70, p.right - p.left - 32, 52); }
 static RECT PuaRect(RECT p) { return MakeRect(p.left + 16, p.top + 130, p.right - p.left - 32, 52); }
 static RECT ExList(RECT p) { return (RECT){ p.left + 16, p.top + 222, p.right - 16, p.bottom - 52 }; }
@@ -812,6 +995,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PAGE_HOME: PaintHome(w, s, p); break;
     case PAGE_THREATS: PaintThreats(w, s, p); break;
     case PAGE_QUAR: PaintQuar(w, s, p); break;
+    case PAGE_UPDATE: PaintUpdate(w, s, p); break;
+    case PAGE_HISTORY: PaintHistory(w, s, p); break;
     default: PaintSettings(w, s, p); break;
     }
 }
@@ -821,8 +1006,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     UNREFERENCED_PARAMETER(w);
     for (int i = 0; i < PAGE_COUNT; i++) { RECT r = NavRect(c, i); if (PtInRect(&r, x, y)) return EL_PAGE + i; }
     RECT p = Pane(c);
-    int nb = Page == PAGE_HOME ? 4 : Page == PAGE_THREATS ? 4 : Page == PAGE_QUAR ? 3 : 2;
-    LONG bw = Page == PAGE_HOME ? 126 : Page == PAGE_SETTINGS ? 130 : 120;
+    int nb = Page == PAGE_HOME ? 4 : Page == PAGE_THREATS ? 4 : Page == PAGE_QUAR ? 3 : Page == PAGE_SETTINGS ? 2 : 1;
+    LONG bw = Page == PAGE_HOME ? 126 : Page == PAGE_SETTINGS ? 130 : Page == PAGE_UPDATE ? 150 : Page == PAGE_HISTORY ? 130 : 120;
     for (int i = 0; i < nb; i++) { RECT r = Btn(p, i, nb, bw); if (PtInRect(&r, x, y)) return EL_BTN + i; }
     if (Page == PAGE_THREATS || Page == PAGE_QUAR) {
         RECT l = ListR(p);
@@ -872,10 +1057,17 @@ static VOID FoundAction(ULONG i, int Action)
 {
     FOUND *f = &Found[i];
     if (f->Status) return;
+    CHAR leaf[80];
+    LeafUtf8(f->Path, leaf, sizeof(leaf));
     if (Action == 0) { if (NT_SUCCESS(Quarantine(f->Path, f->Threat))) f->Status = 1; }
     else if (Action == 1) {
-        if (NT_SUCCESS(ZwDeleteFile(f->Path))) { f->Status = 2; DbgPrint("ApexSecurity: %s removed: %S deleted\n", f->Threat, f->Path); }
+        if (NT_SUCCESS(ZwDeleteFile(f->Path))) {
+            f->Status = 2;
+            DbgPrint("ApexSecurity: %s removed: %S deleted\n", f->Threat, f->Path);
+            History(H_REMOVED, "%s (%s), deleted", f->Threat, leaf);
+        }
     } else {
+        History(H_ALLOWED, "%s (%s), allowed by you and excluded from scans", f->Threat, leaf);
         if (ExclCount < MAX_EXCL) wcscpy(Excl[ExclCount++], f->Path);
         f->Status = 3;
         DbgPrint("ApexSecurity: %S allowed by the user (%s)\n", f->Path, f->Threat);
@@ -898,11 +1090,25 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     if (id >= EL_PAGE && id < EL_PAGE + PAGE_COUNT) { Page = (ULONG)(id - EL_PAGE); Sel = -1; if (Page == PAGE_QUAR) LoadQuarantine(); }
     else if (id >= EL_ROW && id < EL_ROW + 64) Sel = id - EL_ROW;
     else if (id >= EL_EXROW && id < EL_EXROW + MAX_EXCL) Sel = id - EL_EXROW;
-    else if (id == EL_RT) { RealTime = !RealTime; DbgPrint("ApexSecurity: real-time protection turned %s\n", RealTime ? "on" : "off"); SaveSettings(); }
-    else if (id == EL_PUA) { DetectPua = !DetectPua; SaveSettings(); }
+    else if (id == EL_RT) {
+        RealTime = !RealTime;
+        DbgPrint("ApexSecurity: real-time protection turned %s\n", RealTime ? "on" : "off");
+        History(H_SETTING, "Real-time protection turned %s", RealTime ? "on" : "off");
+        SaveSettings();
+    }
+    else if (id == EL_PUA) { DetectPua = !DetectPua; History(H_SETTING, "Reporting potentially unwanted programs turned %s", DetectPua ? "on" : "off"); SaveSettings(); }
     else if (id >= EL_BTN && id < EL_BTN + 8) {
         int b = id - EL_BTN;
         switch (Page) {
+        case PAGE_UPDATE:
+            if (!Checking) { Checking = TRUE; CheckStart = ShTicks(); }
+            break;
+        case PAGE_HISTORY:
+            if (HistCount) {
+                static const PCSTR yn[] = { "Clear", "Cancel" };
+                ShMessageBox(w, "History", "Clear Apex Security's history?", MB_ICON_QUESTION, yn, 2, 1, 1, ClearHistoryThen, NULL);
+            }
+            break;
         case PAGE_HOME:
             if (b == 3) StopScan = TRUE;
             else if (b == 2 && !Scanning) ShInputBox(w, "Custom Scan", "The folder to scan (for example E:\\ or C:\\Users):", "C:\\", "Scan", NULL, FALSE, CustomThen, NULL);
@@ -949,7 +1155,23 @@ static VOID Tick(PSHWINDOW w)
         ShNotify("Apex Security", m);
         ShInvalidateWindow(w);
     }
-    if (Dirty || (Scanning && ShTicks() - last > 120)) { Dirty = FALSE; last = ShTicks(); ShInvalidateWindow(w); }
+    if (Checking && ShTicks() - CheckStart > 1800) {
+        Checking = FALSE;
+        Checked = TRUE;
+        KeQuerySystemTime(&LastCheck);
+        SaveSettings();
+        History(H_UPDATE, "Checked for updates: definitions %s are the newest for this release", SEC_DEFS_VERSION);
+        DbgPrint("ApexSecurity: update check: definitions %s are current\n", SEC_DEFS_VERSION);
+    }
+    if (Dirty || ((Scanning || Checking) && ShTicks() - last > 120)) { Dirty = FALSE; last = ShTicks(); ShInvalidateWindow(w); }
+}
+
+static VOID Wheel(PSHWINDOW w, LONG Delta)
+{
+    if (Page != PAGE_HISTORY) return;
+    LONG vis = (LONG)HistVisible(Pane(ShClientRect(w)));
+    HistScroll = CLAMP(HistScroll - Delta / 40, 0, MAX(0, (LONG)HistCount - vis));
+    ShInvalidateWindow(w);
 }
 
 static VOID Opened(PSHWINDOW w) { UNREFERENCED_PARAMETER(w); LoadQuarantine(); }
@@ -957,6 +1179,8 @@ static VOID Opened(PSHWINDOW w) { UNREFERENCED_PARAMETER(w); LoadQuarantine(); }
 VOID SecurityInitialize(VOID)
 {
     ExInitializeFastMutex(&SecLock);
+    ExInitializeFastMutex(&HistLock);
+    LoadHistory();
     LoadDefinitions();
     LoadSettings();
     LoadQuarantine();
@@ -968,10 +1192,11 @@ VOID SecurityInitialize(VOID)
     w->Icon = ShIcons.Security16;
     w->Rect = MakeRect(150, 60, 820 + 2 * FRAME, 540 + TITLE_H + FRAME);
     w->MinW = 760;
-    w->MinH = 480;
+    w->MinH = 520;
     w->Paint = Paint;
     w->HitTest = HitTest;
     w->Click = Click;
     w->Tick = Tick;
+    w->Wheel = Wheel;
     w->Opened = Opened;
 }

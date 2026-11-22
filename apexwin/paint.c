@@ -4,6 +4,8 @@
  * rounded rectangle; two colours from a palette (left click the primary,
  * right click the secondary), undo and redo, flips and inverting, a
  * resizable canvas, and PNG, JPEG, GIF and BMP files (codec.c).
+ * Milestone 24 adds a rectangle Select (move, Cut, Copy, Paste, Delete,
+ * Select All, Crop), a Text tool, rotating, and zoom from 100% to 800%.
  */
 #include "shell.h"
 
@@ -17,8 +19,8 @@ SHWINDOW PaintWindow;
 #define DEF_W       640
 #define DEF_H       420
 
-typedef enum { T_PENCIL, T_BRUSH, T_AIR, T_ERASER, T_FILL, T_PICK, T_LINE, T_RECT, T_ELLIPSE, T_ROUND, T_COUNT } TOOL;
-static const PCSTR ToolNames[T_COUNT] = { "Pencil", "Brush", "Airbrush", "Eraser", "Fill with colour", "Pick colour",
+typedef enum { T_SELECT, T_TEXT, T_PENCIL, T_BRUSH, T_AIR, T_ERASER, T_FILL, T_PICK, T_LINE, T_RECT, T_ELLIPSE, T_ROUND, T_COUNT } TOOL;
+static const PCSTR ToolNames[T_COUNT] = { "Select", "Text", "Pencil", "Brush", "Airbrush", "Eraser", "Fill with colour", "Pick colour",
                                           "Line", "Rectangle", "Ellipse", "Rounded rectangle" };
 enum {
     PT_MENU = EL_FIRST, PT_TOOL = 20, PT_SIZE = 40, PT_MODE = 45, PT_COLOR = 50, PT_CANVAS = 100, PT_HANDLE,
@@ -26,7 +28,10 @@ enum {
 enum {
     CMD_NEW = 1, CMD_OPEN, CMD_SAVE, CMD_SAVEAS, CMD_EXIT, CMD_UNDO, CMD_REDO, CMD_CLEAR, CMD_FLIPH, CMD_FLIPV,
     CMD_INVERT, CMD_SIZE1, CMD_SIZE2, CMD_SIZE3, CMD_ABOUT,
+    CMD_CUT, CMD_COPY, CMD_PASTE, CMD_DELETE, CMD_SELALL, CMD_CROP, CMD_ROTR, CMD_ROTL, CMD_ROT180,
+    CMD_ZOOMIN, CMD_ZOOMOUT, CMD_ZOOM1, CMD_ZOOM2, CMD_ZOOM4, CMD_ZOOM8,
 };
+#define MENUS 5
 
 static const ULONG Palette[28] = {
     RGB(0, 0, 0), RGB(128, 128, 128), RGB(128, 0, 0), RGB(128, 128, 0), RGB(0, 128, 0), RGB(0, 128, 128), RGB(0, 0, 128),
@@ -51,17 +56,29 @@ static LONG StartX, StartY, LastX, LastY;          /* canvas coordinates */
 static LONG MouseCX = -1, MouseCY = -1;
 static ULONG Seed = 12345;
 static LONG ResizeW, ResizeH;
+static LONG Zoom = 1;                               /* 1, 2, 4 or 8 */
+/* the selection: a rectangle of the canvas, or a floating piece being moved or pasted */
+static BOOLEAN HasSel, Selecting, MovingSel;
+static RECT SelRect;
+static LONG SelSX, SelSY, GrabDX, GrabDY;
+static PSURFACE Float, ClipPic;
+static LONG FloatX, FloatY;
+/* the text being typed: drawn into the canvas over the copy taken when it started */
+static BOOLEAN TextActive, CaretOn;
+static LONG TextX, TextY;
+static CHAR TextBuf[1024];
+static ULONG TextLen;
 
 /* ------------------------------------------------------------ layout */
 static RECT MenuRect(RECT c, int i)
 {
-    static const LONG xs[] = { 0, 40, 80, 130, 170 };
+    static const LONG xs[] = { 0, 40, 80, 124, 174, 214 };
     return MakeRect(c.left + 4 + xs[i], c.top + 1, xs[i + 1] - xs[i], BAR_H - 2);
 }
-static PCSTR const MenuNames[] = { "File", "Edit", "Image", "Help" };
+static PCSTR const MenuNames[MENUS] = { "File", "Edit", "View", "Image", "Help" };
 static RECT ToolRect(RECT c, int i) { return MakeRect(c.left + 5 + (i % 2) * 25, c.top + BAR_H + 6 + (i / 2) * 25, 24, 24); }
-static RECT SizeRect(RECT c, int i) { return MakeRect(c.left + 6, c.top + BAR_H + 140 + i * 18, 46, 16); }
-static RECT ModeRect(RECT c, int i) { return MakeRect(c.left + 6, c.top + BAR_H + 222 + i * 22, 46, 20); }
+static RECT SizeRect(RECT c, int i) { return MakeRect(c.left + 6, c.top + BAR_H + 165 + i * 18, 46, 16); }
+static RECT ModeRect(RECT c, int i) { return MakeRect(c.left + 6, c.top + BAR_H + 247 + i * 22, 46, 20); }
 static RECT View(RECT c) { return (RECT){ c.left + TOOLS_W, c.top + BAR_H, c.right, c.bottom - PAL_H - STATUS_H }; }
 static RECT ColorRect(RECT c, int i)
 {
@@ -71,7 +88,7 @@ static RECT ColorRect(RECT c, int i)
 static RECT CanvasScreen(RECT c)
 {
     RECT v = View(c);
-    return MakeRect(v.left + 8 - ScrollX, v.top + 8 - ScrollY, Canvas ? Canvas->Width : 0, Canvas ? Canvas->Height : 0);
+    return MakeRect(v.left + 8 - ScrollX, v.top + 8 - ScrollY, Canvas ? Canvas->Width * Zoom : 0, Canvas ? Canvas->Height * Zoom : 0);
 }
 static RECT HandleRect(RECT c) { RECT k = CanvasScreen(c); return MakeRect(k.right, k.bottom, 6, 6); }
 
@@ -122,7 +139,11 @@ static VOID NewCanvas(LONG W, LONG H)
     if (Canvas) GdiFillRect(Canvas, MakeRect(0, 0, W, H), RGB(255, 255, 255));
     ClearStack(Undo, &UndoCount);
     ClearStack(Redo, &RedoCount);
+    if (Float) { GdiFreeSurface(Float); Float = NULL; }
+    HasSel = Selecting = MovingSel = TextActive = FALSE;
+    TextLen = 0;
     ScrollX = ScrollY = 0;
+    Zoom = 1;
     Modified = FALSE;
 }
 
@@ -284,11 +305,146 @@ static VOID DrawShape(LONG x1, LONG y1)
 
 static BOOLEAN IsShape(VOID) { return Tool == T_LINE || Tool == T_RECT || Tool == T_ELLIPSE || Tool == T_ROUND; }
 
+/* ------------------------------------------------------------ selection and text */
+static PAPXFONT TextFont(VOID)
+{
+    PAPXFONT f[4] = { Apxw.FontSmall, Apxw.FontUi, Apxw.FontUiBold, Apxw.FontDisplay };
+    return f[SizeIdx & 3] ? f[SizeIdx & 3] : Apxw.FontUi;
+}
+
+static RECT TextBox(VOID)                          /* canvas coordinates */
+{
+    PAPXFONT f = TextFont();
+    LONG w = 8, lines = 1, start = 0;
+    for (ULONG i = 0; i <= TextLen; i++)
+        if (i == TextLen || TextBuf[i] == '\n') {
+            w = MAX(w, FontMeasureN(f, TextBuf + start, i - start) + 4);
+            if (i < TextLen) lines++;
+            start = i + 1;
+        }
+    return MakeRect(TextX, TextY, w, lines * f->LineHeight + 2);
+}
+
+static VOID RedrawText(VOID)
+{
+    if (!TextActive || !UndoCount) return;
+    GdiCopySurface(Canvas, Undo[UndoCount - 1], MakeRect(0, 0, Canvas->Width, Canvas->Height));
+    PAPXFONT f = TextFont();
+    if (Mode != 0 && TextLen) GdiFillRect(Canvas, TextBox(), Back | 0xFF000000);
+    LONG line = 0, start = 0;
+    for (ULONG i = 0; i <= TextLen; i++)
+        if (i == TextLen || TextBuf[i] == '\n') {
+            FontDrawN(Canvas, f, TextX + 2, TextY + 1 + f->Ascent + line * f->LineHeight, TextBuf + start, i - start, Fore | 0xFF000000);
+            line++;
+            start = i + 1;
+        }
+}
+
+static VOID CommitText(VOID)
+{
+    if (!TextActive) return;
+    TextActive = FALSE;
+    if (!TextLen && UndoCount) GdiFreeSurface(Undo[--UndoCount]);   /* nothing typed: no undo step */
+    TextLen = 0;
+}
+
+static PSURFACE Extract(RECT r)                    /* a piece of the canvas */
+{
+    LONG w = r.right - r.left, h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) return NULL;
+    PSURFACE n = GdiCreateSurface(w, h);
+    if (!n) return NULL;
+    for (LONG y = 0; y < h; y++)
+        for (LONG x = 0; x < w; x++) {
+            LONG sx = r.left + x, sy = r.top + y;
+            n->Bits[y * n->Stride + x] = (sx >= 0 && sy >= 0 && sx < Canvas->Width && sy < Canvas->Height) ? Get(sx, sy) : (Back | 0xFF000000);
+        }
+    return n;
+}
+
+static RECT ClampToCanvas(RECT r)
+{
+    RECT k = MakeRect(0, 0, Canvas->Width, Canvas->Height), o;
+    if (!IntersectRect(&o, &r, &k)) o = MakeRect(0, 0, 0, 0);
+    return o;
+}
+
+static RECT SelBounds(VOID)                        /* where the selection is now */
+{
+    return Float ? MakeRect(FloatX, FloatY, Float->Width, Float->Height) : SelRect;
+}
+
+static VOID CommitFloat(VOID)
+{
+    if (Float) {
+        for (LONG y = 0; y < Float->Height; y++)
+            for (LONG x = 0; x < Float->Width; x++) Plot(FloatX + x, FloatY + y, Float->Bits[y * Float->Stride + x]);
+        GdiFreeSurface(Float);
+        Float = NULL;
+        Modified = TRUE;
+    }
+    HasSel = Selecting = MovingSel = FALSE;
+}
+
+static VOID FinishAll(VOID) { CommitText(); CommitFloat(); }
+
+static VOID Lift(VOID)                              /* pick the selection up, leaving the background colour */
+{
+    if (Float || !HasSel) return;
+    RECT r = ClampToCanvas(SelRect);
+    if (RectEmpty(&r)) return;
+    Remember();
+    Float = Extract(r);
+    if (!Float) return;
+    GdiFillRect(Canvas, r, Back | 0xFF000000);
+    FloatX = r.left; FloatY = r.top;
+    Modified = TRUE;
+}
+
+/* draw a surface whose top left is at canvas (ox, oy), zoomed, clipped to the window */
+static VOID DrawZoomed(PSURFACE s, RECT k, PSURFACE src, LONG ox, LONG oy)
+{
+    RECT d = MakeRect(k.left + ox * Zoom, k.top + oy * Zoom, src->Width * Zoom, src->Height * Zoom), v;
+    if (!IntersectRect(&v, &d, &s->Clip)) return;
+    for (LONG y = v.top; y < v.bottom; y++) {
+        PULONG row = src->Bits + ((y - d.top) / Zoom) * src->Stride, out = s->Bits + y * s->Stride;
+        for (LONG x = v.left; x < v.right; x++) out[x] = row[(x - d.left) / Zoom] | 0xFF000000;
+    }
+}
+
+static VOID DottedRect(PSURFACE s, RECT n, ULONG Phase)
+{
+    for (LONG x = n.left; x < n.right; x++) {
+        ULONG c = ((x + Phase) / 3) & 1 ? RGB(255, 255, 255) : RGB(0, 0, 0);
+        GdiFillRect(s, MakeRect(x, n.top, 1, 1), c); GdiFillRect(s, MakeRect(x, n.bottom - 1, 1, 1), c);
+    }
+    for (LONG y = n.top; y < n.bottom; y++) {
+        ULONG c = ((y + Phase) / 3) & 1 ? RGB(255, 255, 255) : RGB(0, 0, 0);
+        GdiFillRect(s, MakeRect(n.left, y, 1, 1), c); GdiFillRect(s, MakeRect(n.right - 1, y, 1, 1), c);
+    }
+}
+
+static RECT ToScreen(RECT k, RECT r)
+{
+    return (RECT){ k.left + r.left * Zoom, k.top + r.top * Zoom, k.left + r.right * Zoom, k.top + r.bottom * Zoom };
+}
+
 /* ------------------------------------------------------------ painting the window */
 static VOID ToolGlyph(PSURFACE s, RECT r, int t, ULONG c)
 {
     LONG x = r.left + 4, y = r.top + 4;
     switch (t) {
+    case T_SELECT:
+        for (LONG i = 0; i < 14; i += 3) {
+            GdiFillRect(s, MakeRect(x + 1 + i, y + 2, 2, 1), c); GdiFillRect(s, MakeRect(x + 1 + i, y + 13, 2, 1), c);
+            if (i < 12) { GdiFillRect(s, MakeRect(x + 1, y + 2 + i, 1, 2), c); GdiFillRect(s, MakeRect(x + 15, y + 2 + i, 1, 2), c); }
+        }
+        break;
+    case T_TEXT: {
+        LONG tw = FontMeasure(Apxw.FontUiBold, "A");
+        FontDraw(s, Apxw.FontUiBold, r.left + (r.right - r.left - tw) / 2, y + 13, "A", c);
+        break;
+    }
     case T_PENCIL: GdiLine(s, x + 2, y + 14, x + 13, y + 3, c); GdiLine(s, x + 3, y + 14, x + 14, y + 3, c); GdiLine(s, x + 1, y + 15, x + 3, y + 15, c); break;
     case T_BRUSH:
         GdiLine(s, x + 6, y + 9, x + 14, y + 1, RGB(140, 90, 40)); GdiLine(s, x + 7, y + 10, x + 15, y + 2, RGB(140, 90, 40));
@@ -320,7 +476,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     /* menu bar */
     GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), RGB(245, 246, 248));
     GdiFillRect(s, MakeRect(c.left, c.top + BAR_H - 1, c.right - c.left, 1), RGB(220, 222, 228));
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MENUS; i++) {
         RECT r = MenuRect(c, i);
         if (w->Hot == PT_MENU + i) ShDrawSelection(s, r, FALSE, TRUE);
         LONG tw = FontMeasure(Apxw.FontUi, MenuNames[i]);
@@ -333,12 +489,28 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         GdiSetClip(s, &vc);
         RECT k = CanvasScreen(c);
         GdiFillRect(s, MakeRect(k.left + 3, k.top + 3, k.right - k.left, k.bottom - k.top), ARGB(70, 0, 0, 0));
-        GdiBlit(s, k.left, k.top, Canvas);
+        DrawZoomed(s, k, Canvas, 0, 0);
+        if (Float) DrawZoomed(s, k, Float, FloatX, FloatY);
+        if (HasSel || Float) {
+            RECT b = SelBounds();
+            DottedRect(s, InflateRectR(ToScreen(k, b), 1), 0);
+        }
+        if (TextActive) {
+            RECT b = ToScreen(k, TextBox());
+            DottedRect(s, InflateRectR(b, 1), 0);
+            if (CaretOn) {                               /* the caret after the last character */
+                PAPXFONT f = TextFont();
+                LONG line = 0, start = 0;
+                for (ULONG i = 0; i < TextLen; i++) if (TextBuf[i] == '\n') { line++; start = i + 1; }
+                LONG cx = TextX + 2 + FontMeasureN(f, TextBuf + start, TextLen - start), cy = TextY + 1 + line * f->LineHeight;
+                GdiFillRect(s, MakeRect(k.left + cx * Zoom, k.top + cy * Zoom, MAX(1, Zoom), f->LineHeight * Zoom), RGB(0, 0, 0));
+            }
+        }
         RECT h = HandleRect(c);
         GdiFillRect(s, h, RGB(255, 255, 255));
         GdiRoundFrame(s, h, 0, RGB(60, 70, 90));
         if (w->Pressed == PT_HANDLE && ResizeW) {              /* the new size, dotted */
-            RECT n = MakeRect(k.left, k.top, ResizeW, ResizeH);
+            RECT n = MakeRect(k.left, k.top, ResizeW * Zoom, ResizeH * Zoom);
             for (LONG x = n.left; x < n.right; x += 4) { GdiFillRect(s, MakeRect(x, n.top, 2, 1), RGB(0, 0, 0)); GdiFillRect(s, MakeRect(x, n.bottom, 2, 1), RGB(0, 0, 0)); }
             for (LONG y = n.top; y < n.bottom; y += 4) { GdiFillRect(s, MakeRect(n.left, y, 1, 2), RGB(0, 0, 0)); GdiFillRect(s, MakeRect(n.right, y, 1, 2), RGB(0, 0, 0)); }
         }
@@ -353,15 +525,21 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         ShDrawSelection(s, r, Tool == (TOOL)i, w->Hot == PT_TOOL + i);
         ToolGlyph(s, r, i, RGB(30, 30, 40));
     }
-    GdiFillRect(s, MakeRect(c.left + 6, c.top + BAR_H + 134, 46, 1), RGB(196, 202, 212));
+    GdiFillRect(s, MakeRect(c.left + 6, c.top + BAR_H + 159, 46, 1), RGB(196, 202, 212));
     for (int i = 0; i < 4; i++) {
         RECT r = SizeRect(c, i);
         ShDrawSelection(s, r, SizeIdx == (ULONG)i, w->Hot == PT_SIZE + i);
+        if (Tool == T_TEXT) {                            /* the four text sizes */
+            static PCSTR const n[4] = { "Small", "Normal", "Bold", "Large" };
+            LONG tw = FontMeasure(Apxw.FontSmall, n[i]);
+            FontDraw(s, Apxw.FontSmall, r.left + (r.right - r.left - tw) / 2, r.top + 12, n[i], RGB(20, 20, 20));
+            continue;
+        }
         LONG th = Sizes[i];
         GdiFillRect(s, MakeRect(r.left + 6, r.top + 8 - th / 2, 34, th), RGB(20, 20, 20));
     }
-    GdiFillRect(s, MakeRect(c.left + 6, c.top + BAR_H + 216, 46, 1), RGB(196, 202, 212));
-    for (int i = 0; i < 3; i++) {
+    GdiFillRect(s, MakeRect(c.left + 6, c.top + BAR_H + 241, 46, 1), RGB(196, 202, 212));
+    for (int i = 0; i < (Tool == T_TEXT ? 2 : 3); i++) {
         RECT r = ModeRect(c, i);
         ShDrawSelection(s, r, Mode == (ULONG)i, w->Hot == PT_MODE + i);
         RECT b = MakeRect(r.left + 9, r.top + 4, 28, 12);
@@ -393,16 +571,24 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
               w->Pressed == PT_HANDLE && ResizeW ? ResizeH : Canvas->Height);
     FontDraw(s, Apxw.FontUi, c.left + 140, sb.top + 16, t, RGB(60, 70, 85));
     FontDraw(s, Apxw.FontUi, c.left + 270, sb.top + 16, ToolNames[Tool], RGB(60, 70, 85));
+    if (HasSel || Float) {
+        RECT b = SelBounds();
+        _snprintf(t, sizeof(t), "Selection %d x %dpx", b.right - b.left, b.bottom - b.top);
+        FontDraw(s, Apxw.FontUi, c.left + 400, sb.top + 16, t, RGB(60, 70, 85));
+    }
+    _snprintf(t, sizeof(t), "%d%%", Zoom * 100);
+    LONG zw = FontMeasure(Apxw.FontUi, t);
+    FontDraw(s, Apxw.FontUi, c.right - 12 - zw, sb.top + 16, t, RGB(60, 70, 85));
 }
 
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
     RECT r;
-    for (int i = 0; i < 4; i++) { r = MenuRect(c, i); if (PtInRect(&r, x, y)) return PT_MENU + i; }
+    for (int i = 0; i < MENUS; i++) { r = MenuRect(c, i); if (PtInRect(&r, x, y)) return PT_MENU + i; }
     for (int i = 0; i < T_COUNT; i++) { r = ToolRect(c, i); if (PtInRect(&r, x, y)) return PT_TOOL + i; }
     for (int i = 0; i < 4; i++) { r = SizeRect(c, i); if (PtInRect(&r, x, y)) return PT_SIZE + i; }
-    if (IsShape() && Tool != T_LINE) for (int i = 0; i < 3; i++) { r = ModeRect(c, i); if (PtInRect(&r, x, y)) return PT_MODE + i; }
+    if ((IsShape() && Tool != T_LINE) || Tool == T_TEXT) for (int i = 0; i < (Tool == T_TEXT ? 2 : 3); i++) { r = ModeRect(c, i); if (PtInRect(&r, x, y)) return PT_MODE + i; }
     for (int i = 0; i < 28; i++) { r = ColorRect(c, i); if (PtInRect(&r, x, y)) return PT_COLOR + i; }
     RECT v = View(c);
     if (!PtInRect(&v, x, y)) return 0;
@@ -414,8 +600,9 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 static VOID ToCanvas(LONG x, LONG y, PLONG cx, PLONG cy)
 {
     RECT k = CanvasScreen(ShClientRect(&PaintWindow));
-    *cx = x - k.left;
-    *cy = y - k.top;
+    LONG dx = x - k.left, dy = y - k.top;           /* rounded down, also left of and above the canvas */
+    *cx = dx >= 0 ? dx / Zoom : -((-dx + Zoom - 1) / Zoom);
+    *cy = dy >= 0 ? dy / Zoom : -((-dy + Zoom - 1) / Zoom);
 }
 
 static VOID InvalidateCanvas(VOID)
@@ -430,8 +617,9 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
     RECT c = ShClientRect(w);
     if (id == PT_HANDLE) {
         RECT k = CanvasScreen(c);
-        ResizeW = CLAMP(x - k.left, 1, 2000);
-        ResizeH = CLAMP(y - k.top, 1, 2000);
+        if (Phase == DRAG_BEGIN) FinishAll();
+        ResizeW = CLAMP((x - k.left) / Zoom, 1, 2000);
+        ResizeH = CLAMP((y - k.top) / Zoom, 1, 2000);
         if (Phase == DRAG_END && (ResizeW != Canvas->Width || ResizeH != Canvas->Height)) {
             PSURFACE n = GdiCreateSurface(ResizeW, ResizeH);
             if (n) {
@@ -452,6 +640,45 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
     ToCanvas(x, y, &cx, &cy);
     MouseCX = cx; MouseCY = cy;
     LONG r = Sizes[SizeIdx] / 2;
+    if (Tool == T_SELECT) {
+        if (Phase == DRAG_BEGIN) {
+            RECT b = SelBounds();
+            if ((HasSel || Float) && PtInRect(&b, cx, cy)) {          /* move the selection */
+                Lift();
+                MovingSel = Float != NULL;
+                GrabDX = cx - FloatX; GrabDY = cy - FloatY;
+            } else {                                                  /* start a new one */
+                CommitFloat();
+                Selecting = TRUE;
+                SelSX = CLAMP(cx, 0, Canvas->Width); SelSY = CLAMP(cy, 0, Canvas->Height);
+                SelRect = MakeRect(SelSX, SelSY, 0, 0);
+            }
+        } else if (MovingSel && Float) {
+            FloatX = cx - GrabDX; FloatY = cy - GrabDY;
+        } else if (Selecting) {
+            LONG ex = CLAMP(cx, 0, Canvas->Width), ey = CLAMP(cy, 0, Canvas->Height);
+            SelRect = (RECT){ MIN(SelSX, ex), MIN(SelSY, ey), MAX(SelSX, ex), MAX(SelSY, ey) };
+            HasSel = !RectEmpty(&SelRect);
+        }
+        if (Phase == DRAG_END) { Selecting = MovingSel = FALSE; if (!Float && RectEmpty(&SelRect)) HasSel = FALSE; }
+        InvalidateCanvas();
+        return;
+    }
+    if (Tool == T_TEXT) {
+        if (Phase == DRAG_BEGIN) {
+            RECT b = TextBox();
+            if (TextActive && PtInRect(&b, cx, cy)) return;        /* keep typing */
+            CommitText();
+            if (cx >= 0 && cy >= 0 && cx < Canvas->Width && cy < Canvas->Height) {
+                Remember();
+                Modified = TRUE;
+                TextActive = CaretOn = TRUE;
+                TextX = cx; TextY = cy; TextLen = 0;
+            }
+            InvalidateCanvas();
+        }
+        return;
+    }
     if (Phase == DRAG_BEGIN) {
         if (Tool == T_PICK) {
             if (cx >= 0 && cy >= 0 && cx < Canvas->Width && cy < Canvas->Height) { Fore = Get(cx, cy); ShInvalidateWindow(w); }
@@ -492,9 +719,14 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
 static VOID Tick(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
-    static ULONGLONG last;
-    if (!Drawing || Tool != T_AIR) return;
+    static ULONGLONG last, blink;
     ULONGLONG now = KeQueryTickCount();
+    if (TextActive && now - blink >= 530) {               /* the caret blinks */
+        blink = now;
+        CaretOn = !CaretOn;
+        InvalidateCanvas();
+    }
+    if (!Drawing || Tool != T_AIR) return;
     if (now - last < 40) return;
     last = now;
     Spray(LastX, LastY);                              /* keeps spraying while the button is held */
@@ -653,6 +885,90 @@ static VOID Image(int Cmd)
     }
 }
 
+static VOID Rotate(int Cmd)
+{
+    LONG w = Canvas->Width, h = Canvas->Height;
+    BOOLEAN quarter = Cmd != CMD_ROT180;
+    PSURFACE n = GdiCreateSurface(quarter ? h : w, quarter ? w : h);
+    if (!n) return;
+    for (LONG y = 0; y < h; y++)
+        for (LONG x = 0; x < w; x++) {
+            LONG nx, ny;
+            if (Cmd == CMD_ROTR) { nx = h - 1 - y; ny = x; }          /* clockwise */
+            else if (Cmd == CMD_ROTL) { nx = y; ny = w - 1 - x; }
+            else { nx = w - 1 - x; ny = h - 1 - y; }
+            n->Bits[ny * n->Stride + nx] = Canvas->Bits[y * Canvas->Stride + x];
+        }
+    Push(Undo, &UndoCount, Canvas);
+    ClearStack(Redo, &RedoCount);
+    Canvas = n;
+    Modified = TRUE;
+    ScrollX = ScrollY = 0;
+}
+
+static VOID Copy(VOID)
+{
+    PSURFACE n = Float ? Clone(Float) : (HasSel ? Extract(ClampToCanvas(SelRect)) : NULL);
+    if (!n) return;
+    if (ClipPic) GdiFreeSurface(ClipPic);
+    ClipPic = n;
+}
+
+static VOID DeleteSel(VOID)
+{
+    if (Float) { GdiFreeSurface(Float); Float = NULL; }          /* already lifted: what's under it is the background */
+    else if (HasSel) {
+        RECT r = ClampToCanvas(SelRect);
+        if (!RectEmpty(&r)) { Remember(); GdiFillRect(Canvas, r, Back | 0xFF000000); Modified = TRUE; }
+    }
+    HasSel = FALSE;
+}
+
+static VOID Resize(LONG W, LONG H);
+
+static VOID Paste(VOID)
+{
+    if (!ClipPic) return;
+    FinishAll();
+    if (ClipPic->Width > Canvas->Width || ClipPic->Height > Canvas->Height)   /* make room, like Windows 7 Paint */
+        Resize(MAX(ClipPic->Width, Canvas->Width), MAX(ClipPic->Height, Canvas->Height));
+    else Remember();
+    Float = Clone(ClipPic);
+    if (!Float) return;
+    FloatX = MIN(ScrollX / Zoom, Canvas->Width - Float->Width);
+    FloatY = MIN(ScrollY / Zoom, Canvas->Height - Float->Height);
+    HasSel = TRUE;
+    Tool = T_SELECT;
+    Modified = TRUE;
+}
+
+static VOID Crop(VOID)
+{
+    if (!HasSel && !Float) return;
+    RECT b = SelBounds();
+    CommitFloat();
+    b = ClampToCanvas(b);
+    PSURFACE n = Extract(b);
+    if (!n) return;
+    Push(Undo, &UndoCount, Canvas);
+    ClearStack(Redo, &RedoCount);
+    Canvas = n;
+    Modified = TRUE;
+    ScrollX = ScrollY = 0;
+}
+
+static VOID SetZoom(LONG z)
+{
+    z = CLAMP(z, 1, 8);
+    if (z == Zoom) return;
+    ScrollX = ScrollX * z / Zoom;
+    ScrollY = ScrollY * z / Zoom;
+    Zoom = z;
+    RECT v = View(ShClientRect(&PaintWindow));
+    ScrollX = CLAMP(ScrollX, 0, MAX(0, Canvas->Width * Zoom + 24 - (v.right - v.left)));
+    ScrollY = CLAMP(ScrollY, 0, MAX(0, Canvas->Height * Zoom + 24 - (v.bottom - v.top)));
+}
+
 static VOID Resize(LONG W, LONG H)
 {
     PSURFACE n = GdiCreateSurface(W, H);
@@ -668,7 +984,23 @@ static VOID Resize(LONG W, LONG H)
 
 static VOID Command(int Cmd)
 {
+    /* everything but the selection's own commands and zooming puts down what's being typed or moved */
+    if (Cmd == CMD_CUT || Cmd == CMD_COPY || Cmd == CMD_DELETE || Cmd == CMD_CROP) CommitText();
+    else if (Cmd < CMD_ZOOMIN) FinishAll();
     switch (Cmd) {
+    case CMD_CUT: Copy(); DeleteSel(); break;
+    case CMD_COPY: Copy(); break;
+    case CMD_PASTE: Paste(); break;
+    case CMD_DELETE: DeleteSel(); break;
+    case CMD_SELALL: Tool = T_SELECT; SelRect = MakeRect(0, 0, Canvas->Width, Canvas->Height); HasSel = TRUE; break;
+    case CMD_CROP: Crop(); break;
+    case CMD_ROTR: case CMD_ROTL: case CMD_ROT180: Rotate(Cmd); break;
+    case CMD_ZOOMIN: SetZoom(Zoom * 2); break;
+    case CMD_ZOOMOUT: SetZoom(Zoom / 2); break;
+    case CMD_ZOOM1: SetZoom(1); break;
+    case CMD_ZOOM2: SetZoom(2); break;
+    case CMD_ZOOM4: SetZoom(4); break;
+    case CMD_ZOOM8: SetZoom(8); break;
     case CMD_NEW: AskThen(PA_NEW); break;
     case CMD_OPEN: AskThen(PA_OPEN); break;
     case CMD_SAVE: Save(FALSE); break;
@@ -683,7 +1015,7 @@ static VOID Command(int Cmd)
     case CMD_ABOUT: {
         static PCSTR const ok[] = { "OK" };
         ShMessageBox(&PaintWindow, "About Apex Paint", "Apex Paint\nApexOS Milestone " APEX_MILESTONE_STR "\n\n"
-                     "Draw with the tools on the left. Apex Paint opens and saves PNG, JPEG, GIF and BMP pictures: the file name's extension picks the format.", MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
+                     "Draw with the tools on the left; select, cut, copy, paste and crop with Select, and type with Text. Apex Paint opens and saves PNG, JPEG, GIF and BMP pictures: the file name's extension picks the format.", MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
         break;
     }
     }
@@ -693,7 +1025,8 @@ static VOID Command(int Cmd)
 static VOID ShowMenu(PSHWINDOW w, int i)
 {
     RECT c = ShClientRect(w), r = MenuRect(c, i);
-    static SH_MENU_ITEM m[8];
+    static SH_MENU_ITEM m[16];
+    BOOLEAN nosel = !HasSel && !Float;
     ULONG n = 0;
     switch (i) {
     case 0:
@@ -708,9 +1041,29 @@ static VOID ShowMenu(PSHWINDOW w, int i)
         m[n++] = (SH_MENU_ITEM){ "Undo\tCtrl+Z", CMD_UNDO, UndoCount == 0 };
         m[n++] = (SH_MENU_ITEM){ "Redo\tCtrl+Y", CMD_REDO, RedoCount == 0 };
         m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[n++] = (SH_MENU_ITEM){ "Cut\tCtrl+X", CMD_CUT, nosel };
+        m[n++] = (SH_MENU_ITEM){ "Copy\tCtrl+C", CMD_COPY, nosel };
+        m[n++] = (SH_MENU_ITEM){ "Paste\tCtrl+V", CMD_PASTE, ClipPic == NULL };
+        m[n++] = (SH_MENU_ITEM){ "Delete\tDel", CMD_DELETE, nosel };
+        m[n++] = (SH_MENU_ITEM){ "Select All\tCtrl+A", CMD_SELALL };
+        m[n++] = (SH_MENU_ITEM){ NULL, 0 };
         m[n++] = (SH_MENU_ITEM){ "Clear Image\tCtrl+Shift+N", CMD_CLEAR };
         break;
     case 2:
+        m[n++] = (SH_MENU_ITEM){ "Zoom In\tCtrl+PgUp", CMD_ZOOMIN, Zoom >= 8 };
+        m[n++] = (SH_MENU_ITEM){ "Zoom Out\tCtrl+PgDn", CMD_ZOOMOUT, Zoom <= 1 };
+        m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[n++] = (SH_MENU_ITEM){ "100%", CMD_ZOOM1, FALSE, Zoom == 1 };
+        m[n++] = (SH_MENU_ITEM){ "200%", CMD_ZOOM2, FALSE, Zoom == 2 };
+        m[n++] = (SH_MENU_ITEM){ "400%", CMD_ZOOM4, FALSE, Zoom == 4 };
+        m[n++] = (SH_MENU_ITEM){ "800%", CMD_ZOOM8, FALSE, Zoom == 8 };
+        break;
+    case 3:
+        m[n++] = (SH_MENU_ITEM){ "Crop to Selection\tCtrl+Shift+X", CMD_CROP, nosel };
+        m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[n++] = (SH_MENU_ITEM){ "Rotate Right 90\xC2\xB0\tCtrl+R", CMD_ROTR };
+        m[n++] = (SH_MENU_ITEM){ "Rotate Left 90\xC2\xB0", CMD_ROTL };
+        m[n++] = (SH_MENU_ITEM){ "Rotate 180\xC2\xB0", CMD_ROT180 };
         m[n++] = (SH_MENU_ITEM){ "Flip Horizontal", CMD_FLIPH };
         m[n++] = (SH_MENU_ITEM){ "Flip Vertical", CMD_FLIPV };
         m[n++] = (SH_MENU_ITEM){ "Invert Colours\tCtrl+I", CMD_INVERT };
@@ -731,24 +1084,56 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd) { UNREFERENCED_PARAMETER(w); Comma
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
-    if (id >= PT_MENU && id < PT_MENU + 4) { ShowMenu(w, id - PT_MENU); return; }
-    if (id >= PT_TOOL && id < PT_TOOL + T_COUNT) Tool = (TOOL)(id - PT_TOOL);
+    if (id >= PT_MENU && id < PT_MENU + MENUS) { ShowMenu(w, id - PT_MENU); return; }
+    if (id >= PT_TOOL && id < PT_TOOL + T_COUNT) { if (Tool != (TOOL)(id - PT_TOOL)) FinishAll(); Tool = (TOOL)(id - PT_TOOL); }
     else if (id >= PT_SIZE && id < PT_SIZE + 4) SizeIdx = (ULONG)(id - PT_SIZE);
     else if (id >= PT_MODE && id < PT_MODE + 3) Mode = (ULONG)(id - PT_MODE);
     else if (id >= PT_COLOR && id < PT_COLOR + 28) Fore = Palette[id - PT_COLOR];
+    RedrawText();                                      /* a new size, colour or background shows at once */
     ShInvalidateWindow(w);
 }
 
 static VOID ContextMenu(PSHWINDOW w, int id, LONG x, LONG y)
 {
     UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y);
-    if (id >= PT_COLOR && id < PT_COLOR + 28) { Back = Palette[id - PT_COLOR]; ShInvalidateWindow(w); }
+    if (id >= PT_COLOR && id < PT_COLOR + 28) { Back = Palette[id - PT_COLOR]; RedrawText(); ShInvalidateWindow(w); }
 }
 
 static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
+    if (k->Ctrl && k->E0) {
+        if (k->Code == 0x49) { Command(CMD_ZOOMIN); return; }        /* Ctrl+PgUp */
+        if (k->Code == 0x51) { Command(CMD_ZOOMOUT); return; }       /* Ctrl+PgDn */
+    }
+    if (TextActive && !k->Ctrl && !k->Alt) {                        /* typing */
+        if (k->Code == 0x01) { CommitText(); InvalidateCanvas(); return; }
+        if (k->Ch == '\b') { while (TextLen && (TextBuf[TextLen - 1] & 0xC0) == 0x80) TextLen--; if (TextLen) TextLen--; }
+        else if (k->Ch && ((UCHAR)k->Ch >= 32 || k->Ch == '\n') && TextLen < sizeof(TextBuf) - 4) TextBuf[TextLen++] = k->Ch;
+        else return;
+        CaretOn = TRUE;
+        RedrawText();
+        InvalidateCanvas();
+        return;
+    }
+    if (k->Code == 0x01 && (HasSel || Float)) { CommitFloat(); InvalidateCanvas(); return; }  /* Esc puts it down */
+    if (k->Code == 0x53 && !k->Ctrl) { Command(CMD_DELETE); return; }                         /* Delete */
+    if ((HasSel || Float) && k->E0 && !k->Ctrl && (k->Code == 0x48 || k->Code == 0x50 || k->Code == 0x4B || k->Code == 0x4D)) {
+        Lift();                                                          /* the arrows nudge it */
+        if (Float) {
+            LONG d = k->Shift ? 10 : 1;
+            if (k->Code == 0x48) FloatY -= d; else if (k->Code == 0x50) FloatY += d;
+            else if (k->Code == 0x4B) FloatX -= d; else FloatX += d;
+            InvalidateCanvas();
+        }
+        return;
+    }
     if (k->Ctrl && !k->E0) {
         switch (k->Code) {
+        case 0x2D: Command(k->Shift ? CMD_CROP : CMD_CUT); return;
+        case 0x2E: Command(CMD_COPY); return;
+        case 0x2F: Command(CMD_PASTE); return;
+        case 0x1E: Command(CMD_SELALL); return;
+        case 0x13: Command(CMD_ROTR); return;
         case 0x31: Command(k->Shift ? CMD_CLEAR : CMD_NEW); return;
         case 0x18: Command(CMD_OPEN); return;
         case 0x1F: Command(CMD_SAVE); return;
@@ -758,16 +1143,17 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         }
     }
     if (k->Code == 0x58 && !k->E0) { Command(CMD_SAVEAS); return; }        /* F12: Save As */
-    static const struct { CHAR Ch; TOOL T; } keys[] = { { 'p', T_PENCIL }, { 'b', T_BRUSH }, { 'a', T_AIR }, { 'e', T_ERASER },
+    if (k->Ctrl || k->Alt) return;
+    static const struct { CHAR Ch; TOOL T; } keys[] = { { 's', T_SELECT }, { 't', T_TEXT }, { 'p', T_PENCIL }, { 'b', T_BRUSH }, { 'a', T_AIR }, { 'e', T_ERASER },
                                                         { 'f', T_FILL }, { 'k', T_PICK }, { 'l', T_LINE }, { 'r', T_RECT },
                                                         { 'o', T_ELLIPSE } };
-    for (ULONG i = 0; i < ARRAYSIZE(keys); i++) if (k->Ch == keys[i].Ch) { Tool = keys[i].T; ShInvalidateWindow(w); return; }
+    for (ULONG i = 0; i < ARRAYSIZE(keys); i++) if (k->Ch == keys[i].Ch) { if (Tool != keys[i].T) FinishAll(); Tool = keys[i].T; ShInvalidateWindow(w); return; }
 }
 
 static VOID Wheel(PSHWINDOW w, LONG Delta)
 {
     RECT v = View(ShClientRect(w));
-    LONG maxY = MAX(0, Canvas->Height + 24 - (v.bottom - v.top)), maxX = MAX(0, Canvas->Width + 24 - (v.right - v.left));
+    LONG maxY = MAX(0, Canvas->Height * Zoom + 24 - (v.bottom - v.top)), maxX = MAX(0, Canvas->Width * Zoom + 24 - (v.right - v.left));
     if (maxY == 0) ScrollX = CLAMP(ScrollX - Delta / 2, 0, maxX);
     else ScrollY = CLAMP(ScrollY - Delta / 2, 0, maxY);
     InvalidateCanvas();
@@ -776,6 +1162,7 @@ static VOID Wheel(PSHWINDOW w, LONG Delta)
 static BOOLEAN QueryClose(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
+    FinishAll();
     if (Modified) { AskThen(PA_CLOSE); return FALSE; }
     NewCanvas(DEF_W, DEF_H);
     Path[0] = 0;

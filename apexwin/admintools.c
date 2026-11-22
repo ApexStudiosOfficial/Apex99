@@ -8,13 +8,17 @@
  *   Network Utilities   the connection's settings, and ping / name lookup / port check
  *   System              what the computer is and how it's doing, its devices, and
  *                       maintenance jobs (temporary files, disk caches, the IP address)
+ *   Services            the drivers started at boot and the kernel's system threads, what
+ *                       state each is in and how to turn one off (Milestone 24)
+ *   Performance Monitor live graphs of processor, memory, kernel pool, network and threads
+ *                       over the last 100 seconds, with last / average / minimum / maximum
  */
 #include "shell.h"
 
 SHWINDOW AdminToolsWindow;
 
-enum { TOOL_DISK, TOOL_EVENTS, TOOL_NET, TOOL_SYS, TOOL_COUNT };
-static const PCSTR ToolNames[TOOL_COUNT] = { "Disk Management", "Event Viewer", "Network Utilities", "System" };
+enum { TOOL_DISK, TOOL_EVENTS, TOOL_NET, TOOL_SYS, TOOL_SVC, TOOL_PERF, TOOL_COUNT };
+static const PCSTR ToolNames[TOOL_COUNT] = { "Disk Management", "Event Viewer", "Network Utilities", "System", "Services", "Performance Monitor" };
 static ULONG Tool = TOOL_DISK;
 
 enum {
@@ -25,6 +29,8 @@ enum {
     EL_EVROW = 400,                     /* + visible row */
     EL_FILTER = 380,                    /* + filter */
     EL_HOST = 390,
+    EL_SVROW = 520,                     /* + visible row */
+    EL_CTR = 620,                       /* + counter */
 };
 
 #define NAV_W   196
@@ -1014,6 +1020,259 @@ static VOID SysButton(int b)
     }
 }
 
+/* ================================================================ Services */
+#define SV_MAXDRV 48
+#define SV_MAXTH  96
+static IO_DRIVER_INFO Drv[SV_MAXDRV];
+static ULONG DrvCount;
+static THREAD_SNAPSHOT SvTh[SV_MAXTH];
+static ULONG SvThCount;                  /* without the idle thread */
+static LONG SvSel = -1, SvTop;
+
+static VOID ServicesRefresh(VOID)
+{
+    DrvCount = IoQueryBootDrivers(Drv, SV_MAXDRV);
+    THREAD_SNAPSHOT all[SV_MAXTH];
+    ULONG n = KeSnapshotThreads(all, SV_MAXTH);
+    SvThCount = 0;
+    for (ULONG i = 0; i < n; i++) if (!all[i].Idle) SvTh[SvThCount++] = all[i];
+    if (SvSel >= (LONG)(DrvCount + SvThCount)) SvSel = -1;
+}
+
+static RECT SvList(RECT p) { return (RECT){ p.left + 14, p.top + 70, p.right - 14, p.bottom - 158 }; }
+static LONG SvRows(RECT p) { RECT l = SvList(p); return MAX((l.bottom - l.top - 26) / ROW_H, 1); }
+static PCSTR const DrvState[4] = { "Stopped", "Running", "Failed", "Disabled" };
+
+enum { VB_REFRESH, VB_TASKMGR, VB_COUNT };
+static const PCSTR SvBtns[VB_COUNT] = { "Refresh", "Task Manager" };
+
+static VOID PaintSvc(PSHWINDOW w, PSURFACE s, RECT p)
+{
+    Header(s, p, ShIcons.SysAdmin ? ShIcons.SysAdmin : ShIcons.Admin, "Services",
+           "The drivers started at boot and the system threads that keep ApexOS running.");
+    RECT l = SvList(p);
+    LONG lw = l.right - l.left;
+    PCSTR cols[] = { "Name", "Description", "Status", "Startup Type", "Type" };
+    LONG xs[] = { 12, 196, lw - 300, lw - 210, lw - 100 };
+    TableHead(s, l, cols, xs, 5);
+    ULONG total = DrvCount + SvThCount;
+    LONG rows = SvRows(p);
+    CHAR b[96];
+    for (LONG k = 0; k < rows && SvTop + k < (LONG)total; k++) {
+        LONG i = SvTop + k;
+        RECT r = MakeRect(l.left + 1, l.top + 25 + k * ROW_H, lw - 2, ROW_H);
+        BOOLEAN sel = i == SvSel;
+        if (sel) GdiFillRect(s, r, ShColors.Accent);
+        else if (w->Hot == EL_SVROW + k) GdiFillRect(s, r, RGB(232, 242, 252));
+        ULONG ink = sel ? RGB(255, 255, 255) : Ink;
+        LONG ty = r.top + 15;
+        if (i < (LONG)DrvCount) {
+            IO_DRIVER_INFO *d = &Drv[i];
+            FontDrawFit(s, Apxw.FontUi, l.left + xs[0], ty, d->Name, ink, xs[1] - xs[0] - 8);
+            FontDrawFit(s, Apxw.FontUi, l.left + xs[1], ty, d->Description, ink, xs[2] - xs[1] - 8);
+            FontDraw(s, Apxw.FontUi, l.left + xs[2], ty, DrvState[d->State & 3], sel ? ink : d->State == 2 ? RGB(190, 40, 30) : ink);
+            FontDraw(s, Apxw.FontUi, l.left + xs[3], ty, d->State == 3 ? "Disabled" : "Automatic", ink);
+            FontDraw(s, Apxw.FontUi, l.left + xs[4], ty, "Driver", ink);
+        } else {
+            THREAD_SNAPSHOT *t = &SvTh[i - DrvCount];
+            FontDrawFit(s, Apxw.FontUi, l.left + xs[0], ty, t->Name[0] ? t->Name : "(unnamed)", ink, xs[1] - xs[0] - 8);
+            _snprintf(b, sizeof(b), "System thread %u at priority %d", t->ThreadId, t->Priority);
+            FontDrawFit(s, Apxw.FontUi, l.left + xs[1], ty, b, ink, xs[2] - xs[1] - 8);
+            FontDraw(s, Apxw.FontUi, l.left + xs[2], ty, "Running", ink);
+            FontDraw(s, Apxw.FontUi, l.left + xs[3], ty, "Automatic", ink);
+            FontDraw(s, Apxw.FontUi, l.left + xs[4], ty, "Thread", ink);
+        }
+    }
+    /* the selected service's details */
+    RECT d = { p.left + 14, l.bottom + 10, p.right - 14, p.bottom - 52 };
+    GdiFillRect(s, d, RGB(247, 249, 252));
+    GdiRoundFrame(s, d, 0, Line);
+    LONG x = d.left + 12, y = d.top + 20;
+    if (SvSel < 0) {
+        _snprintf(b, sizeof(b), "%u drivers and %u system threads. Select one to see more about it.", DrvCount, SvThCount);
+        FontDraw(s, Apxw.FontUi, x, y, b, Grey);
+    } else if (SvSel < (LONG)DrvCount) {
+        IO_DRIVER_INFO *v = &Drv[SvSel];
+        FontDraw(s, Apxw.FontUiBold, x, y, v->Name, ShColors.Heading);
+        FontDrawFit(s, Apxw.FontUi, x, y + 20, v->Description, Ink, d.right - x - 12);
+        CHAR st[120];
+        if (v->State == 2) _snprintf(st, sizeof(st), "Status: failed to start (error %08X).", v->Status);
+        else if (v->State == 3) _snprintf(st, sizeof(st), "Status: turned off for this boot by the %s boot option.", v->Switch);
+        else _snprintf(st, sizeof(st), "Status: %s.", v->State == 1 ? "running" : "not started (no hardware for it was found)");
+        FontDrawFit(s, Apxw.FontUi, x, y + 40, st, Ink, d.right - x - 12);
+        if (v->Switch[0] && v->State != 3) {
+            _snprintf(st, sizeof(st), "To start ApexOS without it, add %s to the boot options (press F8 at the boot menu).", v->Switch);
+            FontDrawFit(s, Apxw.FontSmall, x, y + 60, st, Grey, d.right - x - 12);
+        }
+    } else {
+        THREAD_SNAPSHOT *t = &SvTh[SvSel - (LONG)DrvCount];
+        static const PCSTR states[] = { "Initialized", "Ready", "Running", "Waiting", "Terminated" };
+        FontDraw(s, Apxw.FontUiBold, x, y, t->Name[0] ? t->Name : "(unnamed)", ShColors.Heading);
+        _snprintf(b, sizeof(b), "Thread ID %u  \xC2\xB7  priority %d  \xC2\xB7  %s", t->ThreadId, t->Priority, t->State < ARRAYSIZE(states) ? states[t->State] : "?");
+        FontDraw(s, Apxw.FontUi, x, y + 20, b, Ink);
+        CHAR sz[32];
+        ShFormatSize(sz, sizeof(sz), t->StackSize);
+        _snprintf(b, sizeof(b), "Processor time %u.%03u s  \xC2\xB7  stack %s", (ULONG)(t->CycleTicks / 1000), (ULONG)(t->CycleTicks % 1000), sz);
+        FontDraw(s, Apxw.FontUi, x, y + 40, b, Ink);
+        FontDrawFit(s, Apxw.FontSmall, x, y + 60, "System threads are part of ApexOS: they start with it and end with it. Task Manager shows how busy each one is.", Grey, d.right - x - 12);
+    }
+    BOOLEAN en[VB_COUNT] = { TRUE, TRUE };
+    Buttons(w, s, p, SvBtns, en, VB_COUNT);
+}
+
+static int HitSvc(RECT p, LONG x, LONG y)
+{
+    for (int i = 0; i < VB_COUNT; i++) { RECT r = BtnRect(p, i, VB_COUNT); if (PtInRect(&r, x, y)) return EL_BTN + i; }
+    RECT l = SvList(p);
+    LONG rows = SvRows(p);
+    for (LONG k = 0; k < rows && SvTop + k < (LONG)(DrvCount + SvThCount); k++) {
+        RECT r = MakeRect(l.left + 1, l.top + 25 + k * ROW_H, l.right - l.left - 2, ROW_H);
+        if (PtInRect(&r, x, y)) return EL_SVROW + (int)k;
+    }
+    return 0;
+}
+
+/* ================================================================ Performance Monitor */
+#define PERF_N 100
+enum { PC_CPU, PC_MEM, PC_POOL, PC_RX, PC_TX, PC_THREADS, PC_COUNT };
+static const struct { PCSTR Name, Unit; ULONG Color; LONG Scale10; } Counters[PC_COUNT] = {   /* Scale10: tenths */
+    { "% Processor Time", "%", RGB(220, 40, 40), 10 },
+    { "% Memory In Use", "%", RGB(30, 110, 220), 10 },
+    { "Kernel Pool", "MB", RGB(40, 160, 70), 10 },
+    { "Network Received", "KB/s", RGB(200, 120, 0), 10 },
+    { "Network Sent", "KB/s", RGB(150, 60, 190), 10 },
+    { "Threads", "", RGB(0, 150, 160), 10 },
+};
+static LONG PerfVal[PC_COUNT][PERF_N];
+static ULONG PerfCount;
+static BOOLEAN PerfShow[PC_COUNT] = { TRUE, TRUE, TRUE, TRUE, TRUE, FALSE };
+static BOOLEAN PerfFrozen;
+static LONG PerfSel = PC_CPU;
+static ULONGLONG PerfLast;
+static THREAD_SNAPSHOT PerfTh[SV_MAXTH], PerfPrev[SV_MAXTH];
+static ULONG PerfThN, PerfPrevN;
+static ULONGLONG PerfRx, PerfTx;
+
+static VOID PerfSample(VOID)
+{
+    memcpy(PerfPrev, PerfTh, sizeof(PerfTh));
+    PerfPrevN = PerfThN;
+    PerfThN = KeSnapshotThreads(PerfTh, SV_MAXTH);
+    ULONGLONG total = 0, idle = 0;
+    for (ULONG i = 0; i < PerfThN; i++) {
+        ULONGLONG before = PerfTh[i].CycleTicks;
+        for (ULONG j = 0; j < PerfPrevN; j++) if (PerfPrev[j].ThreadId == PerfTh[i].ThreadId) { before = PerfPrev[j].CycleTicks; break; }
+        total += PerfTh[i].CycleTicks - before;
+        if (PerfTh[i].Idle) idle += PerfTh[i].CycleTicks - before;
+    }
+    LONG v[PC_COUNT];
+    v[PC_CPU] = PerfPrevN && total ? (LONG)(100 - idle * 100 / total) : 0;
+    ULONG tp = MAX(MmStatistics.TotalPages, 1u);
+    v[PC_MEM] = (LONG)((tp - MIN(MmStatistics.FreePages, tp)) * 100 / tp);
+    POOL_STATISTICS ps;
+    ExQueryPoolStatistics(&ps);
+    v[PC_POOL] = (LONG)(ps.BytesAllocated / (1024 * 1024));
+    NET_CONFIG c;
+    NetQueryConfig(&c);
+    v[PC_RX] = PerfCount ? (LONG)((c.RxBytes - MIN(PerfRx, c.RxBytes)) / 1024) : 0;
+    v[PC_TX] = PerfCount ? (LONG)((c.TxBytes - MIN(PerfTx, c.TxBytes)) / 1024) : 0;
+    PerfRx = c.RxBytes; PerfTx = c.TxBytes;
+    v[PC_THREADS] = (LONG)PerfThN;
+    for (int k = 0; k < PC_COUNT; k++) {
+        memmove(PerfVal[k], PerfVal[k] + 1, sizeof(LONG) * (PERF_N - 1));
+        PerfVal[k][PERF_N - 1] = v[k];
+    }
+    if (PerfCount < PERF_N) PerfCount++;
+}
+
+static RECT GraphRect(RECT p) { return (RECT){ p.left + 50, p.top + 76, p.right - 18, p.bottom - 52 - 26 - PC_COUNT * ROW_H - 16 }; }
+static RECT LegendRect(RECT p) { RECT g = GraphRect(p); return (RECT){ p.left + 14, g.bottom + 22, p.right - 14, g.bottom + 22 + 26 + PC_COUNT * ROW_H }; }
+
+enum { PB_FREEZE, PB_CLEAR, PB_COUNT };
+
+static VOID PaintPerf(PSHWINDOW w, PSURFACE s, RECT p)
+{
+    Header(s, p, ShIcons.TaskMgr ? ShIcons.TaskMgr : ShIcons.Admin, "Performance Monitor",
+           "How busy the computer has been over the last 100 seconds. Click a counter to show or hide it.");
+    RECT g = GraphRect(p);
+    LONG gw = g.right - g.left, gh = g.bottom - g.top;
+    GdiFillRect(s, g, RGB(255, 255, 255));
+    for (int i = 0; i <= 10; i++) {                       /* the grid and the scale, 0-100 */
+        LONG y = g.bottom - gh * i / 10;
+        GdiFillRect(s, MakeRect(g.left, y, gw, 1), i == 0 || i == 10 ? RGB(150, 160, 175) : RGB(226, 231, 238));
+        CHAR n[8];
+        _snprintf(n, sizeof(n), "%d", i * 10);
+        LONG nw = FontMeasure(Apxw.FontSmall, n);
+        FontDraw(s, Apxw.FontSmall, g.left - 6 - nw, y + 4, n, Grey);
+    }
+    for (int i = 0; i <= 10; i++) GdiFillRect(s, MakeRect(g.left + gw * i / 10, g.top, 1, gh), i == 0 || i == 10 ? RGB(150, 160, 175) : RGB(240, 243, 247));
+    FontDraw(s, Apxw.FontSmall, g.left, g.bottom + 14, "100 s ago", Grey);
+    LONG nw = FontMeasure(Apxw.FontSmall, "now");
+    FontDraw(s, Apxw.FontSmall, g.right - nw, g.bottom + 14, "now", Grey);
+    RECT old = s->Clip, cl;
+    if (IntersectRect(&cl, &old, &g)) {
+        GdiSetClip(s, &cl);
+        for (int pass = 0; pass < 2; pass++)              /* the selected counter last, on top and thicker */
+            for (int k = 0; k < PC_COUNT; k++) {
+                if (!PerfShow[k] || (pass == 0) == (k == PerfSel)) continue;
+                LONG px = 0, py = 0;
+                for (ULONG i = PERF_N - PerfCount; i < PERF_N; i++) {
+                    LONG v = CLAMP(PerfVal[k][i] * Counters[k].Scale10 / 10, 0, 100);
+                    LONG x = g.left + (LONG)i * (gw - 1) / (PERF_N - 1), y = g.bottom - 1 - v * (gh - 2) / 100;
+                    if (i > PERF_N - PerfCount) {
+                        GdiLine(s, px, py, x, y, Counters[k].Color);
+                        if (k == PerfSel) { GdiLine(s, px, py - 1, x, y - 1, Counters[k].Color); GdiLine(s, px, py + 1, x, y + 1, Counters[k].Color); }
+                    }
+                    px = x; py = y;
+                }
+            }
+        GdiSetClip(s, &old);
+    }
+    if (PerfFrozen) FontDraw(s, Apxw.FontUiBold, g.left + 8, g.top + 18, "Display frozen", RGB(190, 90, 0));
+    /* the legend: last, average, minimum, maximum */
+    RECT l = LegendRect(p);
+    LONG lw = l.right - l.left;
+    PCSTR cols[] = { "Show", "Counter", "Last", "Average", "Minimum", "Maximum", "Scale" };
+    LONG xs[] = { 10, 70, lw - 420, lw - 340, lw - 260, lw - 180, lw - 90 };
+    TableHead(s, l, cols, xs, 7);
+    for (int k = 0; k < PC_COUNT; k++) {
+        RECT r = MakeRect(l.left + 1, l.top + 25 + k * ROW_H, lw - 2, ROW_H);
+        if (k == PerfSel) GdiFillRect(s, r, RGB(221, 236, 252));
+        else if (w->Hot == EL_CTR + k) GdiFillRect(s, r, RGB(240, 246, 253));
+        ShDrawCheckbox(s, l.left + xs[0] + 6, r.top + 3, PerfShow[k], w->Hot == EL_CTR + k);
+        GdiFillRect(s, MakeRect(l.left + xs[1], r.top + 9, 18, 3), Counters[k].Color);
+        CHAR b[64];
+        if (Counters[k].Unit[0]) _snprintf(b, sizeof(b), "%s (%s)", Counters[k].Name, Counters[k].Unit); else strcpy(b, Counters[k].Name);
+        FontDrawFit(s, Apxw.FontUi, l.left + xs[1] + 26, r.top + 15, b, Ink, xs[2] - xs[1] - 34);
+        LONG last = 0, sum = 0, mn = 0, mx = 0;
+        for (ULONG i = PERF_N - PerfCount; i < PERF_N; i++) {
+            LONG v = PerfVal[k][i];
+            if (i == PERF_N - PerfCount) mn = mx = v;
+            mn = MIN(mn, v); mx = MAX(mx, v); sum += v; last = v;
+        }
+        LONG vals[4] = { last, PerfCount ? sum / (LONG)PerfCount : 0, mn, mx };
+        for (int c = 0; c < 4; c++) {
+            if (!PerfCount) strcpy(b, "-"); else _snprintf(b, sizeof(b), "%d", vals[c]);
+            FontDraw(s, Apxw.FontUi, l.left + xs[2 + c], r.top + 15, b, Ink);
+        }
+        FontDraw(s, Apxw.FontUi, l.left + xs[6], r.top + 15, "1.0", Grey);
+    }
+    PCSTR btns[PB_COUNT] = { PerfFrozen ? "Unfreeze Display" : "Freeze Display", "Clear" };
+    BOOLEAN en[PB_COUNT] = { TRUE, PerfCount > 0 };
+    Buttons(w, s, p, btns, en, PB_COUNT);
+}
+
+static int HitPerf(RECT p, LONG x, LONG y)
+{
+    for (int i = 0; i < PB_COUNT; i++) { RECT r = BtnRect(p, i, PB_COUNT); if (PtInRect(&r, x, y)) return EL_BTN + i; }
+    RECT l = LegendRect(p);
+    for (int k = 0; k < PC_COUNT; k++) {
+        RECT r = MakeRect(l.left + 1, l.top + 25 + k * ROW_H, l.right - l.left - 2, ROW_H);
+        if (PtInRect(&r, x, y)) return EL_CTR + k;
+    }
+    return 0;
+}
+
 /* ================================================================ the window */
 static RECT NavRect(RECT c, int i) { return MakeRect(c.left + 8, c.top + 44 + i * 44, NAV_W - 16, 40); }
 
@@ -1022,7 +1281,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     GdiFillRect(s, (RECT){ c.left, c.top, c.left + NAV_W, c.bottom }, RGB(236, 241, 248));
     GdiFillRect(s, MakeRect(c.left + NAV_W, c.top, 1, c.bottom - c.top), RGB(204, 214, 228));
     FontDraw(s, Apxw.FontUiBold, c.left + 16, c.top + 28, "Administrative Tools", ShColors.Heading);
-    PAPXIMAGE icons[TOOL_COUNT] = { ShIcons.Hdd16, ShIcons.Events16, ShIcons.Network16, ShIcons.Admin16 };
+    PAPXIMAGE icons[TOOL_COUNT] = { ShIcons.Hdd16, ShIcons.Events16, ShIcons.Network16, ShIcons.Admin16,
+                                    ShIcons.SysAdmin16 ? ShIcons.SysAdmin16 : ShIcons.Admin16, ShIcons.TaskMgr16 };
     for (int i = 0; i < TOOL_COUNT; i++) {
         RECT r = NavRect(c, i);
         ShDrawSelection(s, r, (ULONG)i == Tool, w->Hot == EL_TOOL + i);
@@ -1035,6 +1295,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case TOOL_DISK: PaintDisk(w, s, p); break;
     case TOOL_EVENTS: PaintEvents(w, s, p); break;
     case TOOL_NET: PaintNet(w, s, p); break;
+    case TOOL_SVC: PaintSvc(w, s, p); break;
+    case TOOL_PERF: PaintPerf(w, s, p); break;
     default: PaintSys(w, s, p); break;
     }
 }
@@ -1048,6 +1310,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     case TOOL_DISK: return HitDisk(p, x, y);
     case TOOL_EVENTS: return HitEvents(p, x, y);
     case TOOL_NET: return HitNet(p, x, y);
+    case TOOL_SVC: return HitSvc(p, x, y);
+    case TOOL_PERF: return HitPerf(p, x, y);
     default: return HitSys(p, x, y);
     }
 }
@@ -1058,6 +1322,7 @@ static VOID ShowTool(ULONG t)
     HostFocus = t == TOOL_NET;
     if (t == TOOL_DISK && !Busy) DiskRefresh();
     if (t == TOOL_EVENTS) EventsRefresh();
+    if (t == TOOL_SVC) ServicesRefresh();
     if (t == TOOL_SYS) { DevCount = KeHasBootOption("/NODISK") ? 0 : IoQueryStorageDevices(Devs, 8); EventsRefresh(); }
 }
 
@@ -1070,6 +1335,11 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         if (Tool == TOOL_DISK) DiskButton(b);
         else if (Tool == TOOL_EVENTS) EventsButton(b);
         else if (Tool == TOOL_NET) NetButton(b);
+        else if (Tool == TOOL_SVC) { if (b == VB_REFRESH) ServicesRefresh(); else SysButton(SB_TASKMGR); }
+        else if (Tool == TOOL_PERF) {
+            if (b == PB_FREEZE) PerfFrozen = !PerfFrozen;
+            else { PerfCount = 0; memset(PerfVal, 0, sizeof(PerfVal)); }
+        }
         else SysButton(b);
     } else if (id >= EL_VOL && id < EL_VOL + 26) {
         SelVol = id - EL_VOL;
@@ -1093,6 +1363,12 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         EvSel = -1;
         EvTop = 0;
         EventsRefresh();
+    } else if (id >= EL_SVROW && id < EL_SVROW + 100) {
+        SvSel = SvTop + (id - EL_SVROW);
+    } else if (id >= EL_CTR && id < EL_CTR + PC_COUNT) {
+        int k = id - EL_CTR;
+        if (PerfSel == k || !PerfShow[k]) PerfShow[k] = !PerfShow[k];      /* first click selects, the next hides */
+        PerfSel = k;
     } else if (id >= EL_EVROW && id < EL_EVROW + 100) {
         EvSel = EvTop + (id - EL_EVROW);
     } else if (id == EL_HOST) {
@@ -1106,8 +1382,14 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 
 static VOID Wheel(PSHWINDOW w, LONG Delta)
 {
+    if (Tool == TOOL_SVC) {
+        LONG rows = SvRows(Pane(ShClientRect(w)));
+        SvTop = CLAMP(SvTop - Delta / 40 * 3, 0, MAX(0, (LONG)(DrvCount + SvThCount) - rows));
+        ShInvalidateWindow(w);
+        return;
+    }
     if (Tool != TOOL_EVENTS) return;
-    EvTop = MAX(EvTop - Delta * 3, 0);
+    EvTop = MAX(EvTop - Delta / 40, 0);             /* 120 a notch: three rows */
     ShInvalidateWindow(w);
 }
 
@@ -1144,6 +1426,10 @@ static VOID Tick(PSHWINDOW w)
         ShInvalidateWindow(w);
     }
     if (Dirty) { Dirty = FALSE; ShInvalidateWindow(w); }
+    if (now - PerfLast >= 1000) {                       /* Performance Monitor samples every second while the window is open */
+        PerfLast = now;
+        if (!PerfFrozen) { PerfSample(); if (Tool == TOOL_PERF) ShInvalidateWindow(w); }
+    }
     /* the caret blinks in Network Utilities; System and Event Viewer stay current */
     if (now - last >= (Tool == TOOL_NET ? 530u : 2000u)) {
         last = now;

@@ -355,6 +355,13 @@ typedef struct _STORAGE_DEVICE_SUMMARY {
 } STORAGE_DEVICE_SUMMARY;
 
 ULONG    IoQueryStorageDevices(STORAGE_DEVICE_SUMMARY *Out, ULONG Max);
+/* the drivers started at boot, and how each went (System Information) */
+typedef struct _IO_DRIVER_INFO {
+    CHAR Name[40], Description[64], Switch[24];
+    UCHAR State;                    /* 0 not started, 1 running, 2 failed (Status), 3 turned off by Switch */
+    NTSTATUS Status;
+} IO_DRIVER_INFO;
+ULONG    IoQueryBootDrivers(IO_DRIVER_INFO *Out, ULONG Max);
 /* what's behind a drive letter (works for empty drives too) */
 enum { DRIVE_KIND_NONE, DRIVE_KIND_FIXED, DRIVE_KIND_CDROM, DRIVE_KIND_FLOPPY, DRIVE_KIND_REMOVABLE, DRIVE_KIND_SHARED };
 ULONG    IoQueryDriveKind(WCHAR Letter);

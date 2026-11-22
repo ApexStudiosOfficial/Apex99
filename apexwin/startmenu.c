@@ -8,6 +8,7 @@
  * everything inside the menu happens here.
  */
 #include "shell.h"
+#include "smint.h"
 
 #define MENU_W      452
 #define LEFT_W      262
@@ -80,7 +81,7 @@ ULONG ShStartMenuWriteSettings(PCHAR Out, ULONG Size)
 }
 
 /* ------------------------------------------------------------ what's in the left list */
-static BOOLEAN ContainsI(PCSTR Hay, PCSTR Needle)
+BOOLEAN SmMatch(PCSTR Hay, PCSTR Needle)
 {
     SIZE_T nl = strlen(Needle);
     if (!nl) return TRUE;
@@ -99,7 +100,7 @@ static BOOLEAN ContainsI(PCSTR Hay, PCSTR Needle)
 }
 
 /* the programs used most, topped up with the usual ones (like a fresh Windows 7) */
-static int BuildRecent(SHORT *Out)
+int SmRecent(SHORT *Out, int Max)
 {
     static const PCSTR usual[] = { "setup.exe", "explorer.exe", "notepad.exe", "cmd.exe", "winmine.exe", "taskmgr.exe",
                                    "control.exe", "msinfo32.exe" };
@@ -113,7 +114,7 @@ static int BuildRecent(SHORT *Out)
         for (ULONG u = 0; u < ARRAYSIZE(usual); u++) if (!_stricmp(p->Exe, usual[u])) score[i] += (LONG)(ARRAYSIZE(usual) - u);
         if (p->DiscOnly) score[i] += 1000000;            /* Install ApexOS stays on top when running from the disc */
     }
-    while (n < MAX_RECENT) {
+    while (n < Max) {
         int best = -1;
         for (ULONG i = 0; i < ShProgramCount && i < 64; i++) if (score[i] > 0 && (best < 0 || score[i] > score[best])) best = (int)i;
         if (best < 0) break;
@@ -179,7 +180,7 @@ static VOID BuildRows(RECT m)
             for (ULONG i = 0; i < ShProgramCount; i++) {
                 const SH_PROGRAM *p = &ShPrograms[i];
                 if (!ShProgramAvailable(p) || (p->Category == PC_CONTROL) != groups[g].Control) continue;
-                if (!ContainsI(p->Name, Search.Text) && !ContainsI(p->Exe, Search.Text) && !ContainsI(p->Description, Search.Text)) continue;
+                if (!SmMatch(p->Name, Search.Text) && !SmMatch(p->Exe, Search.Text) && !SmMatch(p->Description, Search.Text)) continue;
                 if (RowCount == start) AddRow(ROW_HEADER, 0, (SHORT)g, &y, HEAD_H, l);
                 AddRow(ROW_PROGRAM, 0, (SHORT)i, &y, ROW_FOUND, l);
                 any = TRUE;
@@ -204,7 +205,7 @@ static VOID BuildRows(RECT m)
         }
     } else {
         SHORT recent[MAX_RECENT];
-        int n = BuildRecent(recent);
+        int n = SmRecent(recent, MAX_RECENT);
         for (int i = 0; i < n; i++) AddRow(ROW_PROGRAM, 0, recent[i], &y, ROW_RECENT, l);
     }
     Total = Virtual;
@@ -255,10 +256,10 @@ static RECT ShutRect(RECT m) { RECT r = RightCol(m); return MakeRect(r.left + 8,
 static RECT ArrowRect(RECT m) { RECT s = ShutRect(m); return MakeRect(s.right, s.top, 24, 28); }
 
 /* ------------------------------------------------------------ geometry for shell.c */
-LONG SmWidth(VOID) { return MENU_W; }
-LONG SmHeight(VOID) { return 8 + 6 + MAX_RECENT * ROW_RECENT + 44 + BOTTOM_H + (ShStyle == STYLE_LUNA ? 56 : 0); }
+static LONG StdWidth(VOID) { return MENU_W; }
+static LONG StdHeight(VOID) { return 8 + 6 + MAX_RECENT * ROW_RECENT + 44 + BOTTOM_H + (ShStyle == STYLE_LUNA ? 56 : 0); }
 
-int SmHitTest(RECT m, LONG x, LONG y)
+static int StdHitTest(RECT m, LONG x, LONG y)
 {
     BuildRows(m);
     for (int i = 0; i < RowCount; i++) if (Selectable(i) && PtInRect(&Rows[i].Rect, x, y)) return SM_LIST + i;
@@ -303,7 +304,7 @@ static RECT ElementRect(RECT m, int Id)
     return MakeRect(0, 0, 0, 0);
 }
 
-VOID SmInvalidateElement(RECT m, int Id)
+static VOID StdInvalidateElement(RECT m, int Id)
 {
     ShInvalidate(ElementRect(m, Id));
     RECT p = PictureRect(m);            /* the picture shows what the mouse is over */
@@ -342,7 +343,8 @@ static VOID DrawArrowLeft(PSURFACE s, LONG x, LONG y, ULONG c)
     for (LONG i = 0; i < 4; i++) GdiFillRect(s, MakeRect(x + 3 - i, y + i, 1, 7 - 2 * i), c);
 }
 
-static PCSTR UserName(VOID) { return ShUserName[0] ? ShUserName : "ApexOS"; }
+PCSTR SmUserName(VOID) { return ShUserName[0] ? ShUserName : "ApexOS"; }
+#define UserName SmUserName
 
 /* ------------------------------------------------------------ painting */
 static VOID PaintRow(PSURFACE s, int i, BOOLEAN Hot)
@@ -412,7 +414,7 @@ static VOID PaintPicture(PSURFACE s, RECT m, int Hot)
     }
 }
 
-VOID SmPaint(PSURFACE s, RECT m, int Hot, int Pressed)
+static VOID StdPaint(PSURFACE s, RECT m, int Hot, int Pressed)
 {
     BuildRows(m);
     RECT l = LeftPane(m);
@@ -495,7 +497,7 @@ VOID SmPaint(PSURFACE s, RECT m, int Hot, int Pressed)
 }
 
 /* ------------------------------------------------------------ actions */
-static VOID OpenUserFolder(PCWSTR Sub)
+VOID SmOpenUserFolder(PCWSTR Sub)
 {
     WCHAR path[260];
     if (!ShGetUserFolder(Sub, path, ARRAYSIZE(path), TRUE)) {
@@ -538,12 +540,10 @@ static VOID ActivateRow(int i, BOOLEAN Elevated)
 
 /* right-click a program: Open / Run as administrator */
 static int MenuRow = -1;
-VOID SmContextMenu(RECT m, int Id, LONG x, LONG y)
+VOID SmProgramMenu(int Program, LONG x, LONG y)
 {
-    BuildRows(m);
-    int i = Id - SM_LIST;
-    if (Id < SM_LIST || Id >= SM_LINK || !Selectable(i) || Rows[i].Kind != ROW_PROGRAM) return;
-    MenuRow = Rows[i].Index;
+    if (Program < 0 || (ULONG)Program >= ShProgramCount) return;
+    MenuRow = Program;
     static SH_MENU_ITEM items[4];
     items[0] = (SH_MENU_ITEM){ "Open", SM_CMD_OPEN, .Bold = TRUE };
     items[1] = (SH_MENU_ITEM){ "Run as administrator", SM_CMD_RUNAS, !ShPrograms[MenuRow].Window || ShCurrentAccount < 0 };
@@ -552,8 +552,17 @@ VOID SmContextMenu(RECT m, int Id, LONG x, LONG y)
     ShShowPopupMenu(NULL, items, 4, x, y);
 }
 
+static VOID StdContextMenu(RECT m, int Id, LONG x, LONG y)
+{
+    BuildRows(m);
+    int i = Id - SM_LIST;
+    if (Id < SM_LIST || Id >= SM_LINK || !Selectable(i) || Rows[i].Kind != ROW_PROGRAM) return;
+    SmProgramMenu(Rows[i].Index, x, y);
+}
+
 VOID SmCommand(int Cmd)
 {
+    if (Cmd == SM_CMD_ACCOUNT) { ShCloseStartMenu(); ShLaunchProgram(ShFindProgram("nusrmgr.cpl")); return; }
     if (MenuRow < 0 || (ULONG)MenuRow >= ShProgramCount) return;
     const SH_PROGRAM *p = &ShPrograms[MenuRow];
     MenuRow = -1;
@@ -567,7 +576,7 @@ VOID SmCommand(int Cmd)
     else ShLaunchProgram(p);
 }
 
-static VOID ShowPowerMenu(RECT m)
+VOID SmPowerMenu(LONG x, LONG y)
 {
     static SH_MENU_ITEM items[6];
     BOOLEAN accounts = ShAccountsAvailable();
@@ -577,21 +586,21 @@ static VOID ShowPowerMenu(RECT m)
     items[3] = (SH_MENU_ITEM){ NULL };
     items[4] = (SH_MENU_ITEM){ "Restart", SM_CMD_RESTART };
     items[5] = (SH_MENU_ITEM){ "Shut down", SM_CMD_SHUTDOWN, .Bold = TRUE };
-    RECT a = ArrowRect(m);
-    ShShowPopupMenu(NULL, items, ARRAYSIZE(items), a.right + 2, a.top);
+    ShShowPopupMenu(NULL, items, ARRAYSIZE(items), x, y);
 }
+static VOID ShowPowerMenu(RECT m) { RECT a = ArrowRect(m); SmPowerMenu(a.right + 2, a.top); }
 
 /* TRUE when the click was used */
-BOOLEAN SmClick(RECT m, int Id)
+static BOOLEAN StdClick(RECT m, int Id)
 {
     BuildRows(m);
     if (Id >= SM_LINK) {
         int k = Id - SM_LINK;
         if (k != LK_RUN) ShCloseStartMenu();
         switch (k) {
-        case LK_USER: OpenUserFolder(NULL); break;
-        case LK_DOCS: OpenUserFolder(L"Documents"); break;
-        case LK_PICS: OpenUserFolder(L"Pictures"); break;
+        case LK_USER: SmOpenUserFolder(NULL); break;
+        case LK_DOCS: SmOpenUserFolder(L"Documents"); break;
+        case LK_PICS: SmOpenUserFolder(L"Pictures"); break;
         case LK_COMPUTER: ShLaunchProgram(ShFindProgram("explorer.exe")); break;
         case LK_CPANEL: ShLaunchProgram(ShFindProgram("control.exe")); break;
         case LK_TASKMGR: ShLaunchProgram(ShFindProgram("taskmgr.exe")); break;
@@ -623,7 +632,7 @@ BOOLEAN SmClick(RECT m, int Id)
     return FALSE;
 }
 
-VOID SmOpened(VOID)
+static VOID StdOpened(VOID)
 {
     ShEditSet(&Search, "", FALSE);
     AllPrograms = FALSE;
@@ -631,7 +640,7 @@ VOID SmOpened(VOID)
     Sel = -1;
 }
 
-VOID SmWheel(RECT m, LONG Delta)
+static VOID StdWheel(RECT m, LONG Delta)
 {
     BuildRows(m);
     if (!Scrolls()) return;
@@ -640,13 +649,13 @@ VOID SmWheel(RECT m, LONG Delta)
     if (Top != old) { Sel = -1; ShInvalidateStartMenu(); }
 }
 
-VOID SmThumbDown(RECT m, LONG y)
+static VOID StdThumbDown(RECT m, LONG y)
 {
     BuildRows(m);
     ThumbGrab = y - ThumbRect(m).top;
 }
 
-VOID SmThumbDrag(RECT m, LONG y)
+static VOID StdThumbDrag(RECT m, LONG y)
 {
     BuildRows(m);
     if (!Scrolls()) return;
@@ -659,7 +668,7 @@ VOID SmThumbDrag(RECT m, LONG y)
 }
 
 /* typing goes to the search box; arrows move through the list; Enter opens */
-BOOLEAN SmKey(RECT m, PKEY_EVENT k)
+static BOOLEAN StdKey(RECT m, PKEY_EVENT k)
 {
     BuildRows(m);
     if (k->Code == 0x01 && !k->E0) {                       /* Esc: clear the search, leave All Programs, then close */
@@ -712,3 +721,40 @@ BOOLEAN SmKey(RECT m, PKEY_EVENT k)
     }
     return FALSE;
 }
+
+/* ------------------------------------------------------------ which menu: the theme's, or Classic */
+static const SM_LAYOUT StdLayout = { StdWidth, StdHeight, StdOpened, StdPaint, StdHitTest, StdInvalidateElement, StdClick, StdKey,
+                                     StdContextMenu, StdWheel, StdThumbDown, StdThumbDrag };
+
+/* Taskbar Properties' "Start menu" choice: the theme's own (Classic's is the Windows 95 one), or Classic
+   whatever the theme. Aero and Kid's Toy have Windows 7's and XP's, Metro Windows 10's, Fluent 11's. */
+int SmLayoutKind(VOID)
+{
+    if (ShTaskbar.MenuStyle == SMS_CLASSIC || (ShTaskbar.MenuStyle == SMS_DEFAULT && ShStyle == STYLE_CLASSIC)) return SML_CLASSIC;
+    if (ShStyle == STYLE_FLUENT) return SML_WIN11;
+    if (ShStyle == STYLE_METRO) return SML_WIN10;
+    return SML_STD;
+}
+
+static const SM_LAYOUT *L(VOID)
+{
+    switch (SmLayoutKind()) {
+    case SML_CLASSIC: return &SmClassicLayout;
+    case SML_WIN10: return &SmWin10Layout;
+    case SML_WIN11: return &SmWin11Layout;
+    default: return &StdLayout;
+    }
+}
+
+LONG SmWidth(VOID) { return L()->Width(); }
+LONG SmHeight(VOID) { return L()->Height(); }
+VOID SmOpened(VOID) { L()->Opened(); }
+VOID SmPaint(PSURFACE s, RECT m, int Hot, int Pressed) { L()->Paint(s, m, Hot, Pressed); }
+int SmHitTest(RECT m, LONG x, LONG y) { return L()->HitTest(m, x, y); }
+VOID SmInvalidateElement(RECT m, int Id) { L()->Invalidate(m, Id); }
+BOOLEAN SmClick(RECT m, int Id) { return L()->Click(m, Id); }
+BOOLEAN SmKey(RECT m, PKEY_EVENT k) { return L()->Key(m, k); }
+VOID SmContextMenu(RECT m, int Id, LONG x, LONG y) { L()->Context(m, Id, x, y); }
+VOID SmWheel(RECT m, LONG Delta) { L()->Wheel(m, Delta); }
+VOID SmThumbDown(RECT m, LONG y) { L()->ThumbDown(m, y); }
+VOID SmThumbDrag(RECT m, LONG y) { L()->ThumbDrag(m, y); }

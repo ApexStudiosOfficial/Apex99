@@ -20,7 +20,9 @@ enum { MS_EL_MENU = EL_FIRST, MS_EL_FACE = EL_FIRST + 10, MS_EL_CELL = 100 };
 enum { GS_READY, GS_PLAYING, GS_WON, GS_LOST };
 enum {
     MC_NEW = 1, MC_BEGINNER, MC_INTERMEDIATE, MC_EXPERT, MC_MARKS, MC_STATS, MC_EXIT, MC_HOWTO, MC_ABOUT,
+    MC_CUSTOM, MC_SOUND,
 };
+#define CUSTOM 3                                    /* Level 3: the player's own size */
 
 SHWINDOW MineWindow;
 
@@ -33,7 +35,10 @@ static UCHAR Wrong[MAX_CELLS];
 static int State, Opened, Flags, Exploded = -1;
 static ULONGLONG StartTick;
 static ULONG Seconds;
-static BOOLEAN Marks = TRUE, Loaded;
+static BOOLEAN Marks = TRUE, Loaded, Sound;
+static int CustomRows = 16, CustomCols = 30, CustomMines = 99;
+static int Cursor = -1;                             /* the keyboard's square, shown once an arrow key is used */
+static ULONGLONG PausedAt;
 static ULONG Best[3], Played[3], Won[3];
 static ULONG RandState;
 static CHAR WinText[300];
@@ -65,10 +70,15 @@ static VOID LoadStats(VOID)
             _snprintf(k, sizeof(k), "Played%d", i); if (!_stricmp(b, k)) Played[i] = v;
             _snprintf(k, sizeof(k), "Won%d", i);    if (!_stricmp(b, k)) Won[i] = v;
         }
-        if (!_stricmp(b, "Level") && v < 3) Level = (int)v;
+        if (!_stricmp(b, "Level") && v < 4) Level = (int)v;
         if (!_stricmp(b, "Marks")) Marks = v != 0;
+        if (!_stricmp(b, "Sound")) Sound = v != 0;
+        if (!_stricmp(b, "Height") && v >= 9 && v <= 24) CustomRows = (int)v;
+        if (!_stricmp(b, "Width") && v >= 9 && v <= 30) CustomCols = (int)v;
+        if (!_stricmp(b, "Mines") && v >= 10 && v <= 667) CustomMines = (int)v;
     }
     ExFreePool(data);
+    CustomMines = MIN(CustomMines, (CustomRows - 1) * (CustomCols - 1));
 }
 
 static VOID SaveStats(VOID)
@@ -76,11 +86,12 @@ static VOID SaveStats(VOID)
     HANDLE h;
     if (!NT_SUCCESS(ZwCreateFile(&h, L"C:\\ApexOS", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) return;
     ZwClose(h);
-    CHAR t[400];
+    CHAR t[500];
     int n = _snprintf(t, sizeof(t),
-                      "; ApexOS Minesweeper\r\nLevel=%d\r\nMarks=%d\r\n"
+                      "; ApexOS Minesweeper\r\nLevel=%d\r\nMarks=%d\r\nSound=%d\r\nHeight=%d\r\nWidth=%d\r\nMines=%d\r\n"
                       "Best0=%u\r\nPlayed0=%u\r\nWon0=%u\r\nBest1=%u\r\nPlayed1=%u\r\nWon1=%u\r\nBest2=%u\r\nPlayed2=%u\r\nWon2=%u\r\n",
-                      Level, Marks ? 1 : 0, Best[0], Played[0], Won[0], Best[1], Played[1], Won[1], Best[2], Played[2], Won[2]);
+                      Level, Marks ? 1 : 0, Sound ? 1 : 0, CustomRows, CustomCols, CustomMines,
+                      Best[0], Played[0], Won[0], Best[1], Played[1], Won[1], Best[2], Played[2], Won[2]);
     IoWriteWholeFile(L"C:\\ApexOS\\minesweeper.ini", t, (ULONG)n);
 }
 
@@ -91,14 +102,15 @@ static RECT FaceRect(RECT c) { RECT h = HeadRect(c); return MakeRect((h.left + h
 static RECT CounterRect(RECT c) { RECT h = HeadRect(c); return MakeRect(h.left + 6, h.top + 6, 3 * 15 + 8, 32); }
 static RECT TimerRect(RECT c) { RECT h = HeadRect(c); return MakeRect(h.right - 6 - (3 * 15 + 8), h.top + 6, 3 * 15 + 8, 32); }
 static LONG BoardTop(RECT c) { return HeadRect(c).bottom + 8; }
-static RECT CellRect(RECT c, int i) { return MakeRect(c.left + MARGIN + (i % Cols) * CELL, BoardTop(c) + (i / Cols) * CELL, CELL, CELL); }
+static LONG BoardLeft(RECT c) { return c.left + MAX(MARGIN, (c.right - c.left - Cols * CELL) / 2); }
+static RECT CellRect(RECT c, int i) { return MakeRect(BoardLeft(c) + (i % Cols) * CELL, BoardTop(c) + (i / Cols) * CELL, CELL, CELL); }
 static RECT MenuItemRect(RECT c, int i) { return MakeRect(c.left + 2 + i * 48, c.top + 1, i ? 40 : 46, BAR_H - 2); }
 static PCSTR const MenuNames[] = { "Game", "Help" };
 
 static VOID SizeWindow(VOID)
 {
     PSHWINDOW w = &MineWindow;
-    LONG cw = Cols * CELL + 2 * MARGIN, ch = BAR_H + 8 + HEAD_H + 8 + Rows * CELL + MARGIN;
+    LONG cw = MAX(Cols * CELL + 2 * MARGIN, 240), ch = BAR_H + 8 + HEAD_H + 8 + Rows * CELL + MARGIN;
     LONG ww = cw + 2 * FRAME, wh = ch + TITLE_H + FRAME;
     RECT wa = ShWorkArea();
     LONG x = CLAMP(w->Rect.left, 0, wa.right - ww), y = CLAMP(w->Rect.top, 0, wa.bottom - wh);
@@ -120,9 +132,9 @@ static ULONG Rand(VOID)
 
 static VOID NewGame(VOID)
 {
-    Cols = Levels[Level].Cols;
-    Rows = Levels[Level].Rows;
-    Mines = Levels[Level].Mines;
+    if (Level == CUSTOM) { Cols = CustomCols; Rows = CustomRows; Mines = CustomMines; }
+    else { Cols = Levels[Level].Cols; Rows = Levels[Level].Rows; Mines = Levels[Level].Mines; }
+    if (Cursor >= Rows * Cols) Cursor = -1;
     memset(Mine, 0, sizeof(Mine));
     memset(Open, 0, sizeof(Open));
     memset(Mark, 0, sizeof(Mark));
@@ -185,11 +197,14 @@ static VOID EndAnswer(PVOID Ctx, int Button)
 static VOID GameOver(BOOLEAN Win)
 {
     State = Win ? GS_WON : GS_LOST;
-    Played[Level]++;
-    BOOLEAN record = FALSE;
+    BOOLEAN stats = Level != CUSTOM, record = FALSE;     /* custom games aren't counted, as in Windows */
+    if (stats) Played[Level]++;
     if (Win) {
-        Won[Level]++;
-        if (!Best[Level] || Seconds < Best[Level]) { Best[Level] = MAX(Seconds, 1u); record = TRUE; }
+        if (stats) {
+            Won[Level]++;
+            if (!Best[Level] || Seconds < Best[Level]) { Best[Level] = MAX(Seconds, 1u); record = TRUE; }
+        }
+        if (Sound) ShPlaySound(SND_NOTIFY);
         for (int i = 0; i < Rows * Cols; i++) if (Mine[i]) Mark[i] = 1;    /* flag the rest */
         Flags = Mines;
     } else {
@@ -197,14 +212,19 @@ static VOID GameOver(BOOLEAN Win)
             if (Mine[i] && Mark[i] != 1) Open[i] = 1;
             if (!Mine[i] && Mark[i] == 1) Wrong[i] = 1;
         }
-        ShDing();
+        if (Sound) ShPlaySound(SND_CRITICAL); else ShDing();
     }
     SaveStats();
     ShInvalidateWindow(&MineWindow);
     static PCSTR const b[] = { "Play again", "Close" };
-    if (Win)
+    if (Win && !stats)
+        _snprintf(WinText, sizeof(WinText), "Congratulations, you won the game!\nTime: %u seconds\nCustom board: %d x %d, %d mines",
+                  Seconds, Rows, Cols, Mines);
+    else if (Win)
         _snprintf(WinText, sizeof(WinText), "Congratulations, you won the game!\nTime: %u seconds%s\nBest %s time: %u seconds\nGames won: %u of %u",
                   Seconds, record ? "  (a new best time!)" : "", Levels[Level].Name, Best[Level], Won[Level], Played[Level]);
+    else if (!stats)
+        _snprintf(WinText, sizeof(WinText), "Sorry, you hit a mine. Better luck next time!\nTime: %u seconds", Seconds);
     else
         _snprintf(WinText, sizeof(WinText), "Sorry, you hit a mine. Better luck next time!\nTime: %u seconds\nGames won: %u of %u",
                   Seconds, Won[Level], Played[Level]);
@@ -239,6 +259,7 @@ static VOID OpenCell(int i)
         Seconds = 1;                                  /* the clock starts at 1, like Windows */
     }
     if (Mine[i]) { Exploded = i; Open[i] = 1; GameOver(FALSE); return; }
+    if (Sound) ShPlaySound(SND_NAVIGATE);
     Reveal(i);
     if (Opened == Rows * Cols - Mines) GameOver(TRUE);
 }
@@ -414,6 +435,14 @@ static VOID DrawCell(PSHWINDOW w, PSURFACE s, RECT c, int i)
     }
 }
 
+static VOID DrawCursor(PSURFACE s, RECT c)
+{
+    if (Cursor < 0 || Cursor >= Rows * Cols) return;
+    RECT r = InflateRectR(CellRect(c, Cursor), -1);
+    GdiRoundFrame(s, r, 2, RGB(255, 190, 40));
+    GdiRoundFrame(s, InflateRectR(r, -1), 2, RGB(30, 40, 60));
+}
+
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     /* menu bar */
@@ -436,13 +465,14 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     DrawDigits(s, TimerRect(c), (LONG)Seconds);
     DrawFace(w, s, c);
     /* board */
-    RECT board = { c.left + MARGIN - 2, BoardTop(c) - 2, c.left + MARGIN + Cols * CELL + 2, BoardTop(c) + Rows * CELL + 2 };
+    RECT board = { BoardLeft(c) - 2, BoardTop(c) - 2, BoardLeft(c) + Cols * CELL + 2, BoardTop(c) + Rows * CELL + 2 };
     GdiRoundFrame(s, board, 2, ARGB(160, 40, 60, 90));
     RECT clip = s->Clip;
     for (int i = 0; i < Rows * Cols; i++) {
         RECT r = CellRect(c, i), x;
         if (IntersectRect(&x, &clip, &r)) DrawCell(w, s, c, i);
     }
+    DrawCursor(s, c);
 }
 
 /* ================================================================ input */
@@ -452,7 +482,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     for (int i = 0; i < 2; i++) { RECT r = MenuItemRect(c, i); if (PtInRect(&r, x, y)) return MS_EL_MENU + i; }
     RECT f = FaceRect(c);
     if (PtInRect(&f, x, y)) return MS_EL_FACE;
-    LONG bx = x - (c.left + MARGIN), by = y - BoardTop(c);
+    LONG bx = x - BoardLeft(c), by = y - BoardTop(c);
     if (bx >= 0 && by >= 0 && bx < Cols * CELL && by < Rows * CELL) return MS_EL_CELL + (int)(by / CELL) * Cols + (int)(bx / CELL);
     return 0;
 }
@@ -482,6 +512,7 @@ static VOID Statistics(VOID)
     int n = 0;
     for (int i = 0; i < 3; i++) {
         CHAR best[24];
+        best[0] = 0;
         if (Best[i]) _snprintf(best, sizeof(best), "%u s", Best[i]); else strcpy(best, "none yet");
         n += _snprintf(t + n, sizeof(t) - n, "%s: best time %s, won %u of %u%s", Levels[i].Name, best, Won[i], Played[i], i < 2 ? "\n" : "");
     }
@@ -489,10 +520,48 @@ static VOID Statistics(VOID)
     ShMessageBox(&MineWindow, "Minesweeper Statistics", t, MB_ICON_INFO, b, 2, 0, 0, StatsAnswer, NULL);
 }
 
+static int ReadNumber(PCSTR *p)
+{
+    while (**p && (**p < '0' || **p > '9')) (*p)++;
+    if (!**p) return -1;
+    int v = 0;
+    while (**p >= '0' && **p <= '9') { v = v * 10 + (**p - '0'); (*p)++; if (v > 9999) v = 9999; }
+    return v;
+}
+
+static VOID CustomAnswer(PVOID Ctx, PCSTR Text, BOOLEAN Checked)
+{
+    UNREFERENCED_PARAMETER(Ctx); UNREFERENCED_PARAMETER(Checked);
+    if (!Text) return;
+    PCSTR p = Text;
+    int h = ReadNumber(&p), w = ReadNumber(&p), m = ReadNumber(&p);
+    if (h < 0 || w < 0 || m < 0) {
+        static PCSTR const ok[] = { "OK" };
+        ShMessageBox(&MineWindow, "Custom Field", "Type the height, width and number of mines, such as \"16 30 99\".",
+                     MB_ICON_WARNING, ok, 1, 0, 0, NULL, NULL);
+        return;
+    }
+    CustomRows = CLAMP(h, 9, 24);                    /* clamped to Windows' limits */
+    CustomCols = CLAMP(w, 9, 30);
+    CustomMines = CLAMP(m, 10, (CustomRows - 1) * (CustomCols - 1));
+    Level = CUSTOM;
+    NewGame();
+    SaveStats();
+    ShInvalidateWindow(&MineWindow);
+}
+
 static VOID Command(int Cmd)
 {
     switch (Cmd) {
     case MC_NEW: NewGame(); break;
+    case MC_CUSTOM: {
+        CHAR init[32];
+        _snprintf(init, sizeof(init), "%d %d %d", CustomRows, CustomCols, CustomMines);
+        ShInputBox(&MineWindow, "Custom Field", "Height (9-24), width (9-30) and mines (10 up to (height-1) x (width-1)):",
+                   init, "OK", NULL, FALSE, CustomAnswer, NULL);
+        break;
+    }
+    case MC_SOUND: Sound = !Sound; SaveStats(); if (Sound) ShPlaySound(SND_DING); break;
     case MC_BEGINNER: SetLevel(0); break;
     case MC_INTERMEDIATE: SetLevel(1); break;
     case MC_EXPERT: SetLevel(2); break;
@@ -510,7 +579,8 @@ static VOID Command(int Cmd)
                      "Left-click opens a square. A number tells how many of the 8 squares around it hide mines.\n"
                      "Right-click marks a square with a flag (and then a question mark).\n"
                      "Click an opened number when all its mines are flagged to open the squares around it.\n"
-                     "The first click is always safe. F2 starts a new game.",
+                     "With the keyboard: the arrow keys move, Space or Enter opens, F flags.\n"
+                     "The first click is always safe. F2 starts a new game. The clock stops while the window is minimized.",
                      MB_ICON_QUESTION, ok, 1, 0, 0, NULL, NULL);
         break;
     }
@@ -533,8 +603,9 @@ static VOID ShowMenu(PSHWINDOW w, int i)
         SH_MENU_ITEM m[] = {
             { "New Game\tF2", MC_NEW }, { NULL },
             { "Beginner", MC_BEGINNER, FALSE, Level == 0 }, { "Intermediate", MC_INTERMEDIATE, FALSE, Level == 1 },
-            { "Expert", MC_EXPERT, FALSE, Level == 2 }, { NULL },
-            { "Marks (?)", MC_MARKS, FALSE, Marks }, { "Statistics...\tF4", MC_STATS }, { NULL }, { "Exit", MC_EXIT } };
+            { "Expert", MC_EXPERT, FALSE, Level == 2 }, { "Custom...", MC_CUSTOM, FALSE, Level == CUSTOM }, { NULL },
+            { "Marks (?)", MC_MARKS, FALSE, Marks }, { "Sound", MC_SOUND, FALSE, Sound }, { NULL },
+            { "Statistics...\tF4", MC_STATS }, { NULL }, { "Exit", MC_EXIT } };
         ShShowPopupMenu(w, m, ARRAYSIZE(m), r.left, r.bottom);
     } else {
         SH_MENU_ITEM m[] = { { "How to Play\tF1", MC_HOWTO }, { "About Minesweeper", MC_ABOUT } };
@@ -564,6 +635,7 @@ static VOID ContextMenu(PSHWINDOW w, int id, LONG x, LONG y)
     if (id < MS_EL_CELL || State == GS_WON || State == GS_LOST) return;
     int i = id - MS_EL_CELL;
     if (Open[i]) return;
+    if (Sound) ShPlaySound(SND_MENU);
     if (Mark[i] == 0) { Mark[i] = 1; Flags++; }
     else if (Mark[i] == 1) { Mark[i] = Marks ? 2 : 0; Flags--; }
     else Mark[i] = 0;
@@ -573,6 +645,26 @@ static VOID ContextMenu(PSHWINDOW w, int id, LONG x, LONG y)
 
 static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
+    /* playing with the keyboard: the arrows (main or keypad) move a highlighted square */
+    int dx = 0, dy = 0;
+    if (k->Code == 0x48) dy = -1; else if (k->Code == 0x50) dy = 1; else if (k->Code == 0x4B) dx = -1; else if (k->Code == 0x4D) dx = 1;
+    if ((dx || dy) && !k->Alt) {
+        if (Cursor < 0) Cursor = (Rows / 2) * Cols + Cols / 2;
+        else {
+            int r = CLAMP(Cursor / Cols + dy, 0, Rows - 1), cc = CLAMP(Cursor % Cols + dx, 0, Cols - 1);
+            Cursor = r * Cols + cc;
+        }
+        ShInvalidateWindow(w);
+        return;
+    }
+    if (Cursor >= 0 && !k->Alt && !k->Ctrl && (k->Ch == ' ' || k->Ch == '\n')) {
+        Click(w, MS_EL_CELL + Cursor, 0, 0, FALSE);
+        return;
+    }
+    if (Cursor >= 0 && !k->Alt && !k->Ctrl && (k->Ch == 'f' || k->Ch == 'F')) {
+        ContextMenu(w, MS_EL_CELL + Cursor, 0, 0);
+        return;
+    }
     if (k->E0) return;
     if (k->Alt) { if (k->Code == 0x22) ShowMenu(w, 0); else if (k->Code == 0x23) ShowMenu(w, 1); return; }
     if (k->Code == 0x3C) { Command(MC_NEW); return; }                 /* F2 */
@@ -582,12 +674,18 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 
 static VOID Tick(PSHWINDOW w)
 {
-    if (State != GS_PLAYING) return;
-    ULONG s = (ULONG)((ShTicks() - StartTick) / 1000) + 1;
+    if (State != GS_PLAYING) { PausedAt = 0; return; }
+    ULONGLONG now = ShTicks();
+    if (w->Minimized) {                               /* the clock stops while the game is out of sight */
+        if (!PausedAt) PausedAt = now;
+        return;
+    }
+    if (PausedAt) { StartTick += now - PausedAt; PausedAt = 0; }
+    ULONG s = (ULONG)((now - StartTick) / 1000) + 1;
     if (s > 999) s = 999;
     if (s != Seconds) {
         Seconds = s;
-        if (!w->Minimized) ShInvalidate(TimerRect(ShClientRect(w)));
+        ShInvalidate(TimerRect(ShClientRect(w)));
     }
 }
 

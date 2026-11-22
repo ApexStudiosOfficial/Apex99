@@ -72,6 +72,25 @@ NTSTATUS IoCreateDriver(PCWSTR DriverName, PDRIVER_INITIALIZE InitRoutine, PCSTR
     return st;
 }
 
+/* how each boot driver started, for System Information */
+static NTSTATUS IopDriverStatus[ARRAYSIZE(IopBootDrivers)];
+static UCHAR IopDriverState[ARRAYSIZE(IopBootDrivers)];      /* 0 not yet, 1 started, 2 failed, 3 skipped */
+
+ULONG IoQueryBootDrivers(IO_DRIVER_INFO *Out, ULONG Max)
+{
+    ULONG n = 0;
+    for (ULONG i = 0; i < ARRAYSIZE(IopBootDrivers) && n < Max; i++, n++) {
+        IO_DRIVER_INFO *o = &Out[n];
+        memset(o, 0, sizeof(*o));
+        _snprintf(o->Name, sizeof(o->Name), "%S", IopBootDrivers[i].Name);
+        strncpy(o->Description, IopBootDrivers[i].Description, sizeof(o->Description) - 1);
+        o->State = IopDriverState[i];
+        o->Status = IopDriverStatus[i];
+        if (IopBootDrivers[i].DisableSwitch) strncpy(o->Switch, IopBootDrivers[i].DisableSwitch, sizeof(o->Switch) - 1);
+    }
+    return n;
+}
+
 VOID IoInitSystem(VOID (*Progress)(PCSTR Text))
 {
     ObCreateObjectType(L"Driver", NULL, &IoDriverObjectType);
@@ -81,11 +100,13 @@ VOID IoInitSystem(VOID (*Progress)(PCSTR Text))
     for (ULONG i = 0; i < ARRAYSIZE(IopBootDrivers); i++) {
         if (IopBootDrivers[i].DisableSwitch && KeHasBootOption(IopBootDrivers[i].DisableSwitch)) {
             DbgPrint("Io: %S skipped (%s)\n", IopBootDrivers[i].Name, IopBootDrivers[i].DisableSwitch);
+            IopDriverState[i] = 3;
             continue;
         }
         if (Progress && IopBootDrivers[i].Status)
             Progress(IopBootDrivers[i].Status);
-        IoCreateDriver(IopBootDrivers[i].Name, IopBootDrivers[i].Entry, IopBootDrivers[i].Description);
+        IopDriverStatus[i] = IoCreateDriver(IopBootDrivers[i].Name, IopBootDrivers[i].Entry, IopBootDrivers[i].Description);
+        IopDriverState[i] = NT_SUCCESS(IopDriverStatus[i]) ? 1 : 2;
     }
 
     /* \SystemRoot: the folder that holds the running system - C:\ApexOS on an

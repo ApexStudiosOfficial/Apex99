@@ -1,12 +1,13 @@
 /*
  * tbprops.c - "Taskbar and Start Menu Properties": auto-hide, small buttons,
- * top or bottom of the screen, and what the notification area shows.
+ * top or bottom of the screen, what the notification area shows, and which
+ * Start menu: the theme's own, or Classic (Windows 95's) whatever the theme.
  */
 #include "shell.h"
 
 SHWINDOW TaskbarPropsWindow;
 
-enum { TB_AUTOHIDE = EL_FIRST, TB_SMALL, TB_LOCATION, TB_CLOCK, TB_SPEAKER, TB_PEEK, TB_OK, TB_CANCEL, TB_APPLY, CMD_LOC = 100 };
+enum { TB_AUTOHIDE = EL_FIRST, TB_SMALL, TB_LOCATION, TB_CLOCK, TB_SPEAKER, TB_PEEK, TB_MENU, TB_OK, TB_CANCEL, TB_APPLY, CMD_LOC = 100, CMD_MENU = 110 };
 
 static SH_TASKBAR_SETTINGS Pend;
 static BOOLEAN PendDirty;
@@ -17,6 +18,27 @@ static RECT Check(RECT c, int Id)
     return MakeRect(c.left + 28, c.top + ys[Id - TB_AUTOHIDE], c.right - c.left - 56, 18);
 }
 static RECT LocRect(RECT c) { return MakeRect(c.left + 220, c.top + 178, 140, 26); }
+static RECT MenuStyleRect(RECT c) { return MakeRect(c.left + 200, c.top + 360, MIN(240, c.right - c.left - 214), 26); }
+
+/* what the theme's own menu is, for "Theme default" */
+static PCSTR ThemeMenuName(VOID)
+{
+    switch (ShStyle) {
+    case STYLE_CLASSIC: return "Classic";
+    case STYLE_FLUENT: return "Windows 11 style";
+    case STYLE_METRO: return "Windows 10 style";
+    case STYLE_LUNA: return "Windows XP style";
+    default: return "Windows 7 style";
+    }
+}
+static PCSTR MenuStyleText(UCHAR v)
+{
+    static CHAR t[48];
+    if (v == SMS_CLASSIC) return "Classic";
+    if (v == SMS_STANDARD) return ShStyle == STYLE_CLASSIC ? "Windows 7 style" : ThemeMenuName();
+    _snprintf(t, sizeof(t), "Default: %s", ThemeMenuName());
+    return t;
+}
 static RECT Button(RECT c, int Id) { return MakeRect(c.right - 12 - (TB_APPLY - Id + 1) * 88 + 4, c.bottom - 38, 80, 26); }
 static BOOLEAN *Flag(int Id)
 {
@@ -74,6 +96,11 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 196, "Taskbar location on screen:", RGB(20, 20, 20));
     ShDrawCombo(s, LocRect(c), Pend.Top ? "Top" : "Bottom", w->Hot == TB_LOCATION, TRUE);
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 238, "Notification area", ShColors.Heading);
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 346, "Start menu", ShColors.Heading);
+    FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 378, "Start menu style:", RGB(20, 20, 20));
+    ShDrawCombo(s, MenuStyleRect(c), MenuStyleText(Pend.MenuStyle), w->Hot == TB_MENU, TRUE);
+    FontDrawFit(s, Apxw.FontSmall, c.left + 28, c.top + 404, "Classic is Windows 95's menu, with cascading Programs.", RGB(96, 104, 116),
+                c.right - c.left - 56);
 
     ShDrawButton(s, Button(c, TB_OK), "OK", w->Hot == TB_OK, w->Pressed == TB_OK);
     ShDrawButton(s, Button(c, TB_CANCEL), "Cancel", w->Hot == TB_CANCEL, w->Pressed == TB_CANCEL);
@@ -92,6 +119,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         if (PtInRect(&r, x, y)) return id;
     }
     r = LocRect(c); if (PtInRect(&r, x, y)) return TB_LOCATION;
+    r = MenuStyleRect(c); if (PtInRect(&r, x, y)) return TB_MENU;
     for (int id = TB_OK; id <= TB_APPLY; id++) { r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
     return 0;
 }
@@ -115,6 +143,16 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         m[1] = (SH_MENU_ITEM){ "Top", CMD_LOC + 1, FALSE, Pend.Top, .Radio = TRUE };
         RECT r = LocRect(c);
         ShShowPopupMenu(w, m, 2, r.left, r.bottom + 1);
+    } else if (id == TB_MENU) {
+        static SH_MENU_ITEM m[3];
+        static CHAR def[48], std[32];
+        _snprintf(def, sizeof(def), "Default: %s", ThemeMenuName());
+        _snprintf(std, sizeof(std), "%s", ShStyle == STYLE_CLASSIC ? "Windows 7 style" : ThemeMenuName());
+        m[0] = (SH_MENU_ITEM){ def, CMD_MENU + SMS_DEFAULT, FALSE, Pend.MenuStyle == SMS_DEFAULT, .Radio = TRUE };
+        m[1] = (SH_MENU_ITEM){ std, CMD_MENU + SMS_STANDARD, FALSE, Pend.MenuStyle == SMS_STANDARD, .Radio = TRUE };
+        m[2] = (SH_MENU_ITEM){ "Classic", CMD_MENU + SMS_CLASSIC, FALSE, Pend.MenuStyle == SMS_CLASSIC, .Radio = TRUE };
+        RECT r = MenuStyleRect(c);
+        ShShowPopupMenu(w, m, 3, r.left, r.bottom + 1);
     } else if (id == TB_OK) { if (PendDirty) Commit(); ShCloseWindow(w); return; }
     else if (id == TB_CANCEL) { ShCloseWindow(w); return; }
     else if (id == TB_APPLY) { if (PendDirty) Commit(); }
@@ -124,6 +162,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 static VOID Menu(PSHWINDOW w, int Cmd)
 {
     if (Cmd == CMD_LOC || Cmd == CMD_LOC + 1) { Pend.Top = Cmd == CMD_LOC + 1; PendDirty = TRUE; }
+    if (Cmd >= CMD_MENU && Cmd <= CMD_MENU + SMS_CLASSIC) { Pend.MenuStyle = (UCHAR)(Cmd - CMD_MENU); PendDirty = TRUE; }
     ShInvalidateWindow(w);
 }
 
@@ -145,7 +184,7 @@ VOID TaskbarPropsInitialize(VOID)
     SHWINDOW *w = &TaskbarPropsWindow;
     w->Title = "Taskbar and Start Menu Properties";
     w->Icon = ShIcons.Taskbar16;
-    w->Rect = MakeRect(320, 120, 440 + 2 * FRAME, 390 + TITLE_H + FRAME);
+    w->Rect = MakeRect(320, 90, 440 + 2 * FRAME, 470 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = Paint;
     w->HitTest = HitTest;

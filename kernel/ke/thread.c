@@ -181,6 +181,7 @@ VOID KiSchedule(VOID)
 NTSTATUS KiSwapThread(VOID)
 {
     PKTHREAD cur = KiPcr.CurrentThread;
+    cur->HogQuanta = 0;                             /* it waits: not hogging the processor */
     if (KiPcr.DpcRoutineActive)
         KeBugCheckEx(ATTEMPTED_SWITCH_FROM_DPC, (ULONG_PTR)cur, 0, 0, 0);
     PKTHREAD next = KiSelectReadyThread(0);
@@ -200,6 +201,15 @@ VOID KiQuantumTick(VOID)
     }
     if (cur->Quantum && --cur->Quantum == 0) {
         if (cur->Priority > cur->BasePriority) cur->Priority--;     /* a wait boost wears off */
+        /* A thread raised above the desktop (an audio feeder) has to wait now and then: one that runs
+           three whole quanta in a row without waiting would freeze the desktop and the mouse, so it
+           goes back to an ordinary program's priority, for good. */
+        if (cur->HogQuanta < 255) cur->HogQuanta++;
+        if (cur->BasePriority > 15 && cur->BasePriority < 24 && cur->HogQuanta >= 3) {
+            cur->BasePriority = cur->Priority = THREAD_PRIORITY_NORMAL;
+            cur->NoBoost = TRUE;
+            KiPcr.ReschedulePending = 1;
+        }
         if (KiReadySummary && (31 - __builtin_clz(KiReadySummary)) >= cur->Priority)
             KiPcr.ReschedulePending = 1;
         else

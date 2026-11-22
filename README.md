@@ -1,4 +1,4 @@
-# ApexOS — Milestone 23
+# ApexOS — Milestone 24
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M24) | **Milestone 24**: deeper Kid's Toy (XP Luna) and Classic (Windows 9x) taskbars and Start buttons, a Windows 9x Start menu with the banner down its side (Classic's default, and a choice for every theme in Taskbar Properties), a Windows 10 Start menu for Metro and a Windows 11 one for Fluent; Control Panel by category or icons, centred, with search; System Information like Windows 7's; Select, Text, Crop, Rotate and Zoom in Apex Paint; Custom fields, sound and keyboard play in Minesweeper; Vegas scoring, timed games, card backs and Hint in Solitaire; Update and History in Apex Security; Services and Performance Monitor in Administrative Tools |
 | `ApexOS-<Edition>-<arch>.iso` (M23) | **Milestone 23**: exFAT and NTFS drives (read and write) next to FAT, GPT disks, SATA (AHCI) disks and DVD drives, USB keyboards and mice, USB 3 (xHCI) controllers and USB hubs, starting from a USB drive made in Rufus's **ISO Image** mode as well as DD mode, and NVIDIA and AMD cards named by family on the Standard VGA driver |
 | `ApexOS-<Edition>-<arch>.iso` (M22) | **Milestone 22**: a Welcome screen picture of its own that fits any screen, ApexOS's own startup sound (fixed, like Windows 7's) with Logon, Logoff and Exit sounds in the schemes, a smooth fade from Welcome to the desktop, several Computer windows at once, clean boot screens on VirtualBox's SVGA adapters, a CD's SETUP.EXE always the one on the disc in the drive; edition wallpapers, Login Screen or Login Box, themes by edition, a Start logo per theme; Intel HD Audio, starting from a USB drive (Rufus, DD mode), and a Standard VGA driver for real PCs (Intel HD Graphics) with the VirtualBox driver coming with Guest Additions |
 | `ApexOffice-<Edition>.iso` (M22) | **Apex Office 2.0 in four editions**, each on its own disc and taking its own product keys: Personal (Write, Sheets, Show, Mail, Pages), Professional (Write, Sheets, Show, Mail, Forms, Publish, Base, Notebook), Web (Mail, Pages, Publish) and Complete (all of them, plus Workspace) |
@@ -42,7 +43,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M7.iso` | Control Panel: screen resolution, desktop background and window colour, taskbar settings, screen savers |
 | `ApexOS-M6.iso` | System sounds and sound schemes, proper error dialogs, the copy/move progress window, drive Properties, the desktop right-click menu and desktop files |
 
-The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`), so any of them can be rebuilt.
+The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`), so any of them can be rebuilt.
 
 ## Running it in VirtualBox
 
@@ -283,6 +284,69 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
+
+### Milestone 24
+
+**Start menus for every family.** Each theme family now has the Start menu of the Windows it is
+modelled on:
+
+- **Classic** has the **Windows 9x Start menu**: a navy banner down the left side with "ApexOS" and
+  the edition in white, and Programs, Documents, Settings and Find opening to the side as you point
+  at them (Programs keeps going level after level), then Help, Run..., Log Off and Shut Down.
+  The arrow keys, Enter and the underlined letters work as in Windows 95.
+- **Metro** has a **Windows 10 Start menu**: the rail on the left (expand it with the menu button)
+  with your account, Documents, Pictures, Settings and Power; the A-Z list of programs with letter
+  headings and "Most used"; and live-tile groups in the theme's colour. Typing searches.
+- **Fluent** has a **Windows 11 Start menu**, centred over the taskbar: the search box, Pinned apps,
+  "All apps >", Recommended files, and your account and Power at the bottom.
+- **Aero** and **Kid's Toy** keep their Windows 7-style menu.
+
+Taskbar Properties has a new **Start menu** choice: the theme's own, or the Classic menu with any
+theme.
+
+**More depth for Kid's Toy and Classic.** Kid's Toy looks closer to Windows XP's Luna: a shiny
+taskbar with a rim, a raised green Start button with a gloss and shadow, glassy task buttons, a
+lighter notification area, and a Start menu with a shadow, a shining header and the orange line
+under it. Classic looks closer to Windows 95/98: the pressed task button is drawn with the dithered
+pattern, the notification area sits in a sunken well, and the open Start button gets the dotted
+focus rectangle. The `theme` command in the Command Prompt switches theme by name or number.
+
+**Control Panel** can be viewed **by Category** (Windows 7's six) or as **Large** or **Small icons**,
+has a search box, and keeps its icons **centred** in the window, maximized or not.
+
+**System Information** now looks like Windows 7's (msinfo32): System Summary with the computer's
+maker and model and BIOS (from SMBIOS), Hardware Resources (I/O, IRQs, memory, PCI devices),
+Components (display, sound, input, storage, network, USB) and Software Environment (system drivers,
+running tasks, loaded modules, environment variables), with Find.
+
+**Apex Paint**: a **Select** tool (move the selection by dragging or with the arrow keys, Cut, Copy,
+Paste, Delete, Select All, **Crop**), a **Text** tool (four sizes, transparent or opaque),
+**Rotate** right, left and 180°, and **Zoom** from 100% to 800% (View menu or Ctrl+PgUp/PgDn).
+
+**Minesweeper**: **Custom...** fields (9-24 rows, 9-30 columns, up to (rows-1) x (columns-1) mines),
+**Sound**, playing with the **keyboard** (arrows, Space or Enter to open, F to flag), and a clock
+that stops while the window is minimized. Custom games don't count in the statistics.
+
+**Solitaire**: an **Options** menu with Draw One or Three, **Standard, Vegas** (the deck costs $52, each
+card home pays $5, three passes with Draw Three and one with Draw One) **or no scoring**, a **timed
+game** (Standard scoring loses 2 points every 10 seconds and gains Windows' time bonus when you win),
+and **six card backs**; **Hint** (H) shows the next move in gold, Undo goes back as many moves as you
+like, and the options are kept.
+
+**Apex Security** has an **Update** page (the definitions' version and what they hold, and a check
+for newer ones: they come with each ApexOS release, as Apex Security works offline) and a
+**History** page: every scan, every threat stopped, and everything quarantined, removed, allowed,
+restored or deleted, kept in `C:\ApexOS\securitylog.txt`.
+
+**Administrative Tools** adds **Services** (the drivers started at boot, whether each runs, failed or
+was turned off and with which boot option, and the kernel's system threads) and **Performance
+Monitor** (processor, memory, kernel pool, network and threads over the last 100 seconds, with the
+last, average, minimum and maximum of each; freeze or clear the display).
+
+**Fixes.** RetroArch no longer hangs the system: a sound thread that writes without waiting no
+longer runs above the desktop, and a thread that keeps the processor busy at high priority is moved
+back to normal. NTFS drives take any number of new files (the MFT grows). Ultimate's disc installs
+Ultimate's own wallpaper.
 
 ### Milestone 23
 
