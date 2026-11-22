@@ -803,3 +803,45 @@ BOOLEAN StyDrawCheckbox(PSURFACE s, LONG x, LONG y, BOOLEAN Checked, BOOLEAN Hot
         }
     return TRUE;
 }
+
+/* ------------------------------------------------------------ dark mode for apps (Milestone 27)
+   Windows 10 and 11's "Choose your app mode: Dark". ApexOS's own windows were drawn light, so a
+   window that hasn't been drawn dark itself (NoDarkFilter) is turned dark after it's painted: the
+   greys flip (white paper becomes dark grey, black text light grey) and anything with colour -
+   icons, pictures, the accent - keeps it, a little darker if it was very light. */
+BOOLEAN ShDarkApps;
+
+VOID ShSetDarkApps(BOOLEAN On)
+{
+    ShDarkApps = On;
+    ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
+    DbgPrint("Shell: dark mode for apps %s\n", On ? "on" : "off");
+}
+
+static UCHAR DarkLut[256];
+static BOOLEAN DarkLutReady;
+
+VOID StyDarkFilter(PSURFACE s, RECT r)
+{
+    RECT c = r;
+    if (!IntersectRect(&c, &c, &s->Clip)) return;
+    if (!DarkLutReady) {
+        for (int v = 0; v < 256; v++) DarkLut[v] = (UCHAR)(232 - (v * (232 - 30)) / 255);   /* 0 -> 232, 255 -> 30 */
+        DarkLutReady = TRUE;
+    }
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = s->Bits + y * s->Stride;
+        for (LONG x = c.left; x < c.right; x++) {
+            ULONG p = row[x];
+            LONG R = (p >> 16) & 255, G = (p >> 8) & 255, B = p & 255;
+            LONG mx = MAX(R, MAX(G, B)), mn = MIN(R, MIN(G, B));
+            if (mx - mn <= 24) {                                   /* a grey: flip it, keeping the slight tint */
+                LONG l = (R * 77 + G * 150 + B * 29) >> 8, nl = DarkLut[l];
+                R = CLAMP(nl + (R - l), 0, 255); G = CLAMP(nl + (G - l), 0, 255); B = CLAMP(nl + (B - l), 0, 255);
+            } else if (mn > 200) {                                 /* pale colour (a selection): deepen it */
+                R = R * 45 / 100; G = G * 45 / 100; B = B * 55 / 100;
+            }
+            row[x] = (p & 0xFF000000) | ((ULONG)R << 16) | ((ULONG)G << 8) | (ULONG)B;
+        }
+    }
+}

@@ -704,6 +704,7 @@ VOID MineInitialize(VOID)
     w->Rect = MakeRect(380, 120, 300, 360);
     w->FixedSize = TRUE;
     w->Paint = Paint;
+    w->NoDarkFilter = TRUE;              /* draws its own colours (dark mode leaves it, Milestone 27) */
     w->HitTest = HitTest;
     w->Click = Click;
     w->ContextMenu = ContextMenu;

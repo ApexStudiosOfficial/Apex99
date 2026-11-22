@@ -576,6 +576,7 @@ static BOOLEAN MakeTop(PW32_WND w)
     SHWINDOW *s = &t->Win;
     s->Title = t->TitleUtf8;
     s->Paint = TopPaint;
+    s->NoDarkFilter = TRUE;
     s->HitTest = TopHit;
     s->Click = TopClick;
     s->Key = TopKey;

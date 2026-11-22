@@ -336,6 +336,7 @@ static VOID WinTo64(WOWWIN *x)
     w->Restore = s->Restore;
     w->Hot = s->Hot; w->Pressed = s->Pressed;
     w->Paint = s->Paint ? WowPaint : NULL;
+    w->NoDarkFilter = TRUE;
     w->HitTest = s->HitTest ? WowHitTest : NULL;
     w->Click = s->Click ? WowClick : NULL;
     w->Drag = s->Drag ? WowDrag : NULL;

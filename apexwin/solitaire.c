@@ -853,6 +853,7 @@ VOID SolitaireInitialize(VOID)
     w->MinW = w->Rect.right - w->Rect.left;
     w->MinH = 420;
     w->Paint = Paint;
+    w->NoDarkFilter = TRUE;              /* draws its own colours (dark mode leaves it, Milestone 27) */
     w->HitTest = HitTest;
     w->Click = Click;
     w->Drag = Drag;

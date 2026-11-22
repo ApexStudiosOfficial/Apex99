@@ -416,6 +416,7 @@ VOID W32ConsoleOpen(PW32_PROCESS P)
     SHWINDOW *s = &c->Win;
     s->Title = c->TitleUtf8;
     s->Paint = ConPaint;
+    s->NoDarkFilter = TRUE;
     s->HitTest = ConHit;
     s->Click = ConClick;
     s->Key = ConKey;

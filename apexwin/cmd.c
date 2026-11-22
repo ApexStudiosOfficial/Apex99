@@ -2146,6 +2146,7 @@ VOID CmdInitialize(VOID)
     w->MinW = 360;
     w->MinH = 200;
     w->Paint = Paint;
+    w->NoDarkFilter = TRUE;              /* draws its own colours (dark mode leaves it, Milestone 27) */
     w->HitTest = HitTest;
     w->Key = Key;
     w->Wheel = Wheel;

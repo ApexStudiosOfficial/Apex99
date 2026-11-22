@@ -680,6 +680,7 @@ VOID MediaCenterInitialize(VOID)
     w->MinW = 800;
     w->MinH = 560;
     w->Paint = Paint;
+    w->NoDarkFilter = TRUE;              /* draws its own colours (dark mode leaves it, Milestone 27) */
     w->HitTest = HitTest;
     w->Click = Click;
     w->Key = Key;

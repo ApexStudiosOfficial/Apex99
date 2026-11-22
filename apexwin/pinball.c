@@ -520,6 +520,7 @@ VOID PinballInitialize(VOID)
     w->MinH = 240;
     w->WantKeyUp = TRUE;
     w->Paint = Paint;
+    w->NoDarkFilter = TRUE;              /* draws its own colours (dark mode leaves it, Milestone 27) */
     w->HitTest = HitTest;
     w->Click = Click;
     w->Key = Key;

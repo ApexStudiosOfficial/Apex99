@@ -33,7 +33,8 @@ struct _SHWINDOW {
     BOOLEAN Minimized;
     BOOLEAN Maximized;
     BOOLEAN Snapped;            /* half-screen via Aero Snap */
-    UCHAR SnapL, SnapT, SnapR, SnapB;   /* a snap layout's zone, in twelfths of the work area (SnapR 0: a half by Aero Snap) */
+    UCHAR SnapL, SnapT, SnapR, SnapB;
+    BOOLEAN NoDarkFilter;       /* draws itself (games, pictures, Windows programs): dark mode leaves it alone */   /* a snap layout's zone, in twelfths of the work area (SnapR 0: a half by Aero Snap) */
     BOOLEAN FixedSize;
     BOOLEAN Dialog;             /* fixed size, close button only, no taskbar button */
     BOOLEAN Frameless;          /* no frame or title bar: the window draws all of itself (skinned programs) */
@@ -770,5 +771,20 @@ RECT     ShSwitcherBounds(VOID);
 BOOLEAN  ShSwitcherStart(BOOLEAN Back);
 BOOLEAN  ShSwitcherKey(USHORT Code, BOOLEAN E0, BOOLEAN Up, BOOLEAN Shift);
 BOOLEAN  ShSwitcherClick(LONG X, LONG Y);
+
+/* actioncenter.c (Milestone 27): notifications, quick settings, the calendar */
+extern BOOLEAN ShNightLight, ShFocusAssist, ShAirplane, ShDarkApps;
+VOID     ShAcAddNote(PCSTR Title, PCSTR Text);
+VOID     ShAcPaint(PSURFACE s);
+BOOLEAN  ShAcOpen(VOID);
+RECT     ShAcBounds(VOID);
+VOID     ShAcClose(VOID);
+VOID     ShAcShow(int Which);
+int      ShAcHitTest(LONG x, LONG y);
+VOID     ShAcHover(int El);
+VOID     ShAcClick(int El, LONG x);
+VOID     ShAcSlide(LONG x);
+VOID     ShSetDarkApps(BOOLEAN On);
+VOID     StyDarkFilter(PSURFACE s, RECT r);
 
 #endif

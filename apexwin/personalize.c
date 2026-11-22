@@ -6,7 +6,7 @@
  */
 #include "shell.h"
 
-enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_LINK = 40, EL_TAB = 50,
+enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_DARKAPPS, EL_LINK = 40, EL_TAB = 50,
        EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120 };
 
 /* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
@@ -67,6 +67,7 @@ static RECT SwatchRect(RECT c) { return MakeRect(c.left + 24, GlassTop(c) + 22, 
 static RECT TrackRect(RECT c) { return (RECT){ c.left + 230, GlassTop(c) + 34, c.right - 40, GlassTop(c) + 38 }; }
 static RECT SliderHitRect(RECT c) { RECT t = TrackRect(c); return (RECT){ t.left - 10, t.top - 12, t.right + 10, t.bottom + 12 }; }
 static RECT CheckRect(RECT c) { return MakeRect(c.left + 108, GlassTop(c) + 58, 200, 18); }
+static RECT DarkRect(RECT c) { return MakeRect(c.left + 290, GlassTop(c) + 58, 170, 18); }
 static RECT DefaultsRect(RECT c) { return MakeRect(c.right - 156, GlassTop(c) + 52, 140, 28); }
 static LONG ScreensTop(RECT c) { return GlassTop(c) + 92; }
 static RECT BootCombo(RECT c) { return MakeRect(c.left + 112, ScreensTop(c) + 18, 196, 26); }
@@ -192,6 +193,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     RECT ck = CheckRect(c);
     ShDrawCheckbox(s, ck.left, ck.top + 2, ShSettings.Transparency, w->Hot == EL_TRANSP);
     FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 14, "Enable transparency", RGB(20, 30, 44));
+    RECT dk = DarkRect(c);                           /* Milestone 27: apps drawn dark */
+    ShDrawCheckbox(s, dk.left, dk.top + 2, ShDarkApps, w->Hot == EL_DARKAPPS);
+    FontDraw(s, Apxw.FontUi, dk.left + 22, dk.top + 14, "Dark mode for apps", RGB(20, 30, 44));
 
     /* the boot and login screens (read again now and then: Login Screen may have changed the box) */
     static ULONGLONG lastRead;
@@ -257,6 +261,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     if (PtInRect(&r, x, y)) return EL_SLIDER;
     r = CheckRect(c);
     if (PtInRect(&r, x, y)) return EL_TRANSP;
+    r = DarkRect(c);
+    if (PtInRect(&r, x, y)) return EL_DARKAPPS;
     r = DefaultsRect(c);
     if (PtInRect(&r, x, y)) return EL_DEFAULTS;
     if (ShEffectiveEdition() == ED_SERVER) goto links;
@@ -303,6 +309,9 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
             ShApplyTheme((ULONG)(id - EL_THEME), TRUE);
             ShSaveSettings();
         }
+    } else if (id == EL_DARKAPPS) {
+        ShSetDarkApps(!ShDarkApps);
+        ShSaveSettings();
     } else if (id == EL_TRANSP) {
         ShApplyGlass(ShSettings.Intensity, !ShSettings.Transparency);
         ShSaveSettings();

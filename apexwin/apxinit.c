@@ -2,6 +2,7 @@
  * apxinit.c - ApexWin initialization, framebuffer presentation, boot splash
  */
 #include "apxwin.h"
+extern BOOLEAN ShNightLight;      /* actioncenter.c */
 
 APXW_GLOBALS Apxw;
 static volatile BOOLEAN DisplayTakenOver;     /* the display driver switched the screen to memory of its own */
@@ -31,7 +32,13 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
         for (LONG y = R.top; y < R.bottom; y++) {
             PULONG dst = (PULONG)(fb + y * pitch) + R.left;
             PULONG src = Src->Bits + y * Src->Stride + R.left;
-            if (!swap) memcpy(dst, src, w * 4);
+            if (ShNightLight) {                       /* Night light (Milestone 27): less blue, a little less green */
+                for (LONG x = 0; x < w; x++) {
+                    ULONG c = src[x];
+                    ULONG r = (c >> 16) & 255, g = ((c >> 8) & 255) * 225 >> 8, b = (c & 255) * 150 >> 8;
+                    dst[x] = swap ? (b << 16) | (g << 8) | r : (r << 16) | (g << 8) | b;
+                }
+            } else if (!swap) memcpy(dst, src, w * 4);
             else for (LONG x = 0; x < w; x++) {
                 ULONG c = src[x];
                 dst[x] = (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16);

@@ -294,6 +294,7 @@ static BOOLEAN DoRequest(GAMERQ *r)
         PSHWINDOW w = &g->Win;
         if (!g->Registered) {
             w->Paint = GamePaint;
+            w->NoDarkFilter = TRUE;
             w->HitTest = GameHit;
             w->Key = GameKey;
             w->Tick = GameTick;
