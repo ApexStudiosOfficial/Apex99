@@ -1104,6 +1104,7 @@ static HIT HitTest(LONG x, LONG y)
     if (PopupOpen && SubOpen && PtInRect(&SubRect, x, y)) { h.Part = HP_SUBPOPUP; h.Element = SubItemAt(x, y); return h; }
     if (PopupOpen && PtInRect(&PopupRect, x, y)) { h.Part = HP_POPUP; h.Element = PopupItemAt(x, y); return h; }
     if (PvItem >= 0 && PtInRect(&PvRect, x, y)) { h.Part = HP_PREVIEW; h.Element = PvHitTest(x, y); return h; }
+    if (SlWin && PtInRect(&SlRect, x, y)) { h.Part = HP_SNAPLAYOUT; h.Element = SlHitTest(x, y); return h; }
     if (FullWin && IsVisible(FullWin)) {
         h.Win = FullWin;
         h.Part = HP_WIN_CLIENT;
@@ -2044,6 +2045,7 @@ static VOID RenderRegion(RECT r)
             else DrawWindow(s, ZOrder[i]);
         }
     DrawSnapPreview(s);
+    DrawSnapLayouts(s);
     if (!ShSetupMode) {
         DrawTaskbar(s);
         DrawPreview(s);
@@ -3055,6 +3057,117 @@ static VOID DrawGhost(PSURFACE s, PSHWINDOW w)
     GdiRoundFrame(s, InflateRectR(r, -1), 5, ARGB(90, 0, 0, 0));
 }
 
+
+/* ------------------------------------------------------------ snap layouts (Milestone 27)
+   Fluent, like Windows 11: resting on a window's maximize button shows the layouts the screen can
+   be split into; clicking a zone puts the window there. */
+typedef struct { UCHAR L, T, R, B; } SNAP_ZONE;           /* twelfths */
+static const struct { int N; SNAP_ZONE Z[4]; } Layouts[6] = {
+    { 2, { { 0, 0, 6, 12 }, { 6, 0, 12, 12 } } },
+    { 2, { { 0, 0, 8, 12 }, { 8, 0, 12, 12 } } },
+    { 3, { { 0, 0, 4, 12 }, { 4, 0, 8, 12 }, { 8, 0, 12, 12 } } },
+    { 3, { { 0, 0, 6, 12 }, { 6, 0, 12, 6 }, { 6, 6, 12, 12 } } },
+    { 4, { { 0, 0, 6, 6 }, { 6, 0, 12, 6 }, { 0, 6, 6, 12 }, { 6, 6, 12, 12 } } },
+    { 3, { { 0, 0, 3, 12 }, { 3, 0, 9, 12 }, { 9, 0, 12, 12 } } },
+};
+#define SL_W 92
+#define SL_H 60
+static int SlHot = -1;                       /* layout * 8 + zone */
+static ULONGLONG SlSince, SlLeftAt;
+
+RECT SnapZoneRect(PSHWINDOW w, RECT wa)
+{
+    LONG ww = wa.right - wa.left, hh = wa.bottom - wa.top;
+    return (RECT){ wa.left + ww * w->SnapL / 12, wa.top + hh * w->SnapT / 12, wa.left + ww * w->SnapR / 12, wa.top + hh * w->SnapB / 12 };
+}
+
+static RECT SlCell(int i) { return MakeRect(SlRect.left + 12 + (i % 3) * (SL_W + 10), SlRect.top + 12 + (i / 3) * (SL_H + 10), SL_W, SL_H); }
+static RECT SlZone(int i, int z)
+{
+    RECT c = SlCell(i);
+    const SNAP_ZONE *q = &Layouts[i].Z[z];
+    LONG w = c.right - c.left, h = c.bottom - c.top;
+    return (RECT){ c.left + w * q->L / 12 + 2, c.top + h * q->T / 12 + 2, c.left + w * q->R / 12 - 2, c.top + h * q->B / 12 - 2 };
+}
+
+static int SlHitTest(LONG x, LONG y)
+{
+    for (int i = 0; i < 6; i++)
+        for (int z = 0; z < Layouts[i].N; z++) { RECT r = SlZone(i, z); if (PtInRect(&r, x, y)) return i * 8 + z; }
+    return -1;
+}
+
+static VOID SlClose(VOID)
+{
+    if (!SlWin) return;
+    ShInvalidate(InflateRectR(SlRect, 12));
+    SlWin = NULL;
+    SlHot = -1;
+}
+
+static VOID SlOpen(PSHWINDOW w)
+{
+    SlClose();
+    RECT mx = MaxRect(w);
+    LONG fw = 3 * SL_W + 2 * 10 + 24, fh = 2 * SL_H + 10 + 24;
+    SlRect = MakeRect(CLAMP((mx.left + mx.right) / 2 - fw / 2, 4, W - fw - 4), mx.bottom + 6, fw, fh);
+    if (SlRect.bottom > H - 4) { LONG d = fh + (mx.bottom - mx.top) + 12; SlRect.top -= d; SlRect.bottom -= d; }
+    SlWin = w;
+    ShInvalidate(InflateRectR(SlRect, 12));
+}
+
+static VOID DrawSnapLayouts(PSURFACE s)
+{
+    if (!SlWin) return;
+    RECT r = SlRect;
+    StyDrawShadow(s, r, FALSE, TRUE);
+    if (ShSettings.Transparency && Apxw.WallBlur) GdiAcrylic(s, Apxw.WallBlur, r, 8, ShDark ? ARGB(225, 44, 44, 46) : ARGB(225, 249, 249, 251));
+    else GdiRoundRect(s, r, 8, ShDark ? RGB(44, 44, 46) : RGB(249, 249, 251), ShDark ? RGB(44, 44, 46) : RGB(249, 249, 251));
+    GdiRoundFrame(s, r, 8, ShDark ? RGB(70, 70, 72) : RGB(210, 210, 212));
+    for (int i = 0; i < 6; i++)
+        for (int z = 0; z < Layouts[i].N; z++) {
+            RECT q = SlZone(i, z);
+            BOOLEAN hot = SlHot == i * 8 + z;
+            ULONG c = hot ? ShColors.Accent : ShDark ? RGB(80, 80, 84) : RGB(222, 222, 226);
+            GdiRoundRect(s, q, 3, c | 0xFF000000, c | 0xFF000000);
+            GdiRoundFrame(s, q, 3, hot ? ShColors.Accent : ShDark ? RGB(110, 110, 114) : RGB(190, 190, 194));
+        }
+}
+
+static VOID SnapLayoutTick(VOID)
+{
+    ULONGLONG now = KeQueryTickCount();
+    BOOLEAN overMax = Hot.Part == HP_WIN_MAX && Hot.Win && ShStyle == STYLE_FLUENT && !Hot.Win->FixedSize && !Hot.Win->Dialog && DragMode == DRAG_NONE;
+    BOOLEAN overSl = SlWin && PtInRect(&SlRect, ShMouseX, ShMouseY);
+    if (overMax && !SlWin) {
+        if (!SlSince) SlSince = now;
+        else if (now - SlSince >= 500) SlOpen(Hot.Win);
+    } else if (!overMax) SlSince = 0;
+    if (SlWin && !overMax && !overSl) {
+        if (!SlLeftAt) SlLeftAt = now;
+        else if (now - SlLeftAt > 400) SlClose();
+    } else SlLeftAt = 0;
+    int h = overSl ? SlHitTest(ShMouseX, ShMouseY) : -1;
+    if (SlWin && h != SlHot) { SlHot = h; ShInvalidate(SlRect); }
+}
+
+static VOID SnapLayoutClick(int Element)
+{
+    PSHWINDOW w = SlWin;
+    SlClose();
+    if (Element < 0 || !w || !w->Open) return;
+    const SNAP_ZONE *q = &Layouts[Element / 8].Z[Element % 8];
+    if (!w->Maximized && !w->Snapped) w->Restore = w->Rect;
+    w->Maximized = FALSE;
+    w->Snapped = TRUE;
+    w->SnapL = q->L; w->SnapT = q->T; w->SnapR = q->R; w->SnapB = q->B;
+    if (w->Minimized) w->Minimized = FALSE;
+    ShInvalidate(InflateRectR(w->Rect, 20));
+    SetWindowRect(w, SnapZoneRect(w, ShWorkArea()));
+    BringToFront(w);
+    DbgPrint("Shell: snapped \"%s\" to layout %d, zone %d\n", ShTitle(w), Element / 8, Element % 8);
+}
+
 static VOID ActivateHit(HIT h, BOOLEAN Dbl, LONG x, LONG y)
 {
     switch (h.Part) {
@@ -3624,6 +3737,7 @@ static VOID EndDrag(VOID)
         w->Restore = DragStartRect;
         if (SnapKind == 3) { w->Maximized = TRUE; w->Snapped = FALSE; }
         else { w->Snapped = TRUE; w->Maximized = FALSE; }
+        w->SnapR = 0;
         ShInvalidate(SnapPreview);
         SetWindowRect(w, SnapPreview);
     }
@@ -3849,6 +3963,7 @@ VOID ShApplyTaskbar(VOID)
     for (int i = 0; i < WinCount; i++) {
         PSHWINDOW w = Windows[i];
         if (w->Maximized) w->Rect = wa;
+        else if (w->Snapped && w->SnapR) w->Rect = SnapZoneRect(w, wa);
         else if (w->Snapped) {
             BOOLEAN left = w->Rect.left == 0;
             w->Rect = left ? MakeRect(0, wa.top, W / 2, wa.bottom - wa.top) : MakeRect(W / 2, wa.top, W - W / 2, wa.bottom - wa.top);
@@ -3866,6 +3981,7 @@ VOID ShApplyTaskbar(VOID)
 static VOID FitWindowToScreen(PSHWINDOW w, RECT wa)
 {
     if (w->Maximized) { w->Rect = wa; return; }
+    if (w->Snapped && w->SnapR) { w->Rect = SnapZoneRect(w, wa); return; }
     if (w->Snapped) {
         BOOLEAN left = w->Rect.left == 0;
         w->Rect = left ? MakeRect(0, wa.top, W / 2, wa.bottom - wa.top) : MakeRect(W / 2, wa.top, W - W / 2, wa.bottom - wa.top);
@@ -4465,7 +4581,7 @@ VOID DesktopThread(PVOID Context)
             continue;
         }
         ShGameDesktopTick();
-        if (!ShSetupMode && !LogonActive) PreviewTick();
+        if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); }
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
         ShFileOpsTick();

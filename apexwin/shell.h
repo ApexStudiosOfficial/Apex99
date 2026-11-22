@@ -33,6 +33,7 @@ struct _SHWINDOW {
     BOOLEAN Minimized;
     BOOLEAN Maximized;
     BOOLEAN Snapped;            /* half-screen via Aero Snap */
+    UCHAR SnapL, SnapT, SnapR, SnapB;   /* a snap layout's zone, in twelfths of the work area (SnapR 0: a half by Aero Snap) */
     BOOLEAN FixedSize;
     BOOLEAN Dialog;             /* fixed size, close button only, no taskbar button */
     BOOLEAN Frameless;          /* no frame or title bar: the window draws all of itself (skinned programs) */
