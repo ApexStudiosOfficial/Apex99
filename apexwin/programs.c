@@ -54,6 +54,8 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Network", "ncpa.cpl", "Network adapters, your IP address and connection status", &ShIcons.Network, &NetworkWindow, NULL, PC_CONTROL, FALSE },
     { "Sound", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
     { "User Accounts", "nusrmgr.cpl", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
+    { "Devices and Printers", "control printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, PC_CONTROL, FALSE },
+    { "Game Controllers", "joy.cpl", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, PC_CONTROL, FALSE },
     { "Mouse", "main.cpl", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, PC_CONTROL, FALSE },
     { "Login Screen", "logonui", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
     { "Date and Time", "timedate.cpl", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, PC_CONTROL, FALSE },

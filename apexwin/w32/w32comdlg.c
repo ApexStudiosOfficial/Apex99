@@ -1,6 +1,7 @@
 /*
  * w32comdlg.c - comdlg32 for Windows programs: Open and Save As are ApexOS's own file
- * dialog; Color and Font ask in a small box; Find, Replace and Print say they can't.
+ * dialog; Color and Font ask in a small box; Print is ApexOS's Print dialog (Milestone 38);
+ * Find and Replace say they can't.
  *
  * The shell's dialogs answer through callbacks on the desktop thread; the program's
  * thread waits in a modal loop (its windows keep painting, input to the owner is off).
@@ -296,8 +297,122 @@ HWND WINAPI comdlg32_FindTextW(PVOID f) { UNREFERENCED_PARAMETER(f); LastError =
 HWND WINAPI comdlg32_FindTextA(PVOID f) { return comdlg32_FindTextW(f); }
 HWND WINAPI comdlg32_ReplaceTextW(PVOID f) { return comdlg32_FindTextW(f); }
 HWND WINAPI comdlg32_ReplaceTextA(PVOID f) { return comdlg32_FindTextW(f); }
-BOOL WINAPI comdlg32_PrintDlgW(PVOID p) { UNREFERENCED_PARAMETER(p); LastError = PDERR_NODEFAULTPRN; return FALSE; }
-BOOL WINAPI comdlg32_PrintDlgA(PVOID p) { return comdlg32_PrintDlgW(p); }
-HRESULT WINAPI comdlg32_PrintDlgExW(PVOID p) { UNREFERENCED_PARAMETER(p); LastError = PDERR_NODEFAULTPRN; return 0x80004005; }
-BOOL WINAPI comdlg32_PageSetupDlgW(PVOID p) { UNREFERENCED_PARAMETER(p); LastError = PDERR_NODEFAULTPRN; return FALSE; }
+/* ------------------------------------------------------------ Print (Milestone 38) */
+/* PRINTDLG: packed on 32-bit Windows (66 bytes), natural on 64-bit (120) */
+#if defined(__x86_64__) && !defined(APEX_WOW64)
+typedef struct {
+    DWORD lStructSize; HWND hwndOwner; HGLOBAL hDevMode, hDevNames; HDC hDC; DWORD Flags;
+    WORD nFromPage, nToPage, nMinPage, nMaxPage, nCopies; HINSTANCE hInstance; LPARAM lCustData;
+    PVOID lpfnPrintHook, lpfnSetupHook; LPCWSTR lpPrintTemplateName, lpSetupTemplateName; HGLOBAL hPrintTemplate, hSetupTemplate;
+} PRINTDLGW_;
+#else
+#pragma pack(push, 1)
+typedef struct {
+    DWORD lStructSize; HWND hwndOwner; HGLOBAL hDevMode, hDevNames; HDC hDC; DWORD Flags;
+    WORD nFromPage, nToPage, nMinPage, nMaxPage, nCopies; HINSTANCE hInstance; LPARAM lCustData;
+    PVOID lpfnPrintHook, lpfnSetupHook; LPCWSTR lpPrintTemplateName, lpSetupTemplateName; HGLOBAL hPrintTemplate, hSetupTemplate;
+} PRINTDLGW_;
+#pragma pack(pop)
+#endif
+#define PD_RETURNDC 0x100
+#define PD_RETURNIC 0x200
+#define PD_RETURNDEFAULT 0x400
+HGLOBAL W32PrinterDevNames(ULONG Printer, BOOLEAN Unicode);
+LPVOID WINAPI kernel32_GlobalLock(HGLOBAL h);
+BOOL WINAPI kernel32_GlobalUnlock(HGLOBAL h);
+HGLOBAL W32PrinterDevMode(ULONG Printer, BOOLEAN Unicode);
+HDC W32PrinterDcFor(ULONG Printer);
+
+static VOID PrintDone(PVOID Ctx, LONG Printer)
+{
+    DLGRQ *r = Ctx;
+    if (Printer >= 0) { r->Ok = TRUE; r->Text[0] = (CHAR)Printer; }
+    Wake(r);
+}
+static VOID ShowPrint(PVOID Ctx)
+{
+    DLGRQ *r = Ctx;
+    ShPrintDialog(r->Owner ? &r->Owner->Win : NULL, r->Title[0] ? r->Title : NULL, PrintDone, r);
+}
+
+/* the printer the old hDevNames named, if any */
+static LONG FromDevNames(HGLOBAL g, BOOLEAN Unicode)
+{
+    PUCHAR d = g ? kernel32_GlobalLock(g) : NULL;
+    if (!d) return -1;
+    CHAR n[64];
+    WORD off = ((WORD *)d)[1];
+    if (Unicode) W32WtoA(n, sizeof(n), (LPCWSTR)d + off, -1); else { strncpy(n, (PCHAR)d + off, 63); n[63] = 0; }
+    kernel32_GlobalUnlock(g);
+    return PrnFind(n);
+}
+
+static BOOL PrintDlgI(PRINTDLGW_ *p, BOOLEAN Unicode)
+{
+    LastError = 0;
+    if (!p) { LastError = CDERR_GENERALCODES + 2; return FALSE; }
+    LONG printer = FromDevNames(p->hDevNames, Unicode);
+    if (printer < 0) printer = (LONG)PrnDefault();
+    if (!(p->Flags & PD_RETURNDEFAULT)) {
+        DLGRQ *r = ExAllocatePoolZero(NonPagedPool, sizeof(DLGRQ), 'dC23');
+        if (!r) return FALSE;
+        CHAR name[64] = "";
+        PW32_PROCESS P = W32CurrentProcess();
+        if (P) strncpy(name, P->Name, sizeof(name) - 1);
+        strncpy(r->Title, name, sizeof(r->Title) - 1);
+        BOOLEAN ok = RunModal(r, p->hwndOwner, ShowPrint);
+        printer = (UCHAR)r->Text[0];
+        ExFreePool(r);
+        if (!ok) return FALSE;                            /* cancelled: no extended error */
+    } else if (p->hDevMode || p->hDevNames) { LastError = 0x1001 /* PDERR_RETDEFFAILURE */; return FALSE; }
+    p->hDevNames = W32PrinterDevNames((ULONG)printer, Unicode);
+    p->hDevMode = W32PrinterDevMode((ULONG)printer, Unicode);
+    if (p->Flags & (PD_RETURNDC | PD_RETURNIC)) p->hDC = W32PrinterDcFor((ULONG)printer);
+    p->nCopies = 1;
+    if (!p->nFromPage) p->nFromPage = p->nMinPage ? p->nMinPage : 1;
+    if (!p->nToPage) p->nToPage = p->nMaxPage ? p->nMaxPage : 1;
+    return TRUE;
+}
+BOOL WINAPI comdlg32_PrintDlgW(PRINTDLGW_ *p) { return PrintDlgI(p, TRUE); }
+BOOL WINAPI comdlg32_PrintDlgA(PRINTDLGW_ *p) { return PrintDlgI(p, FALSE); }
+
+/* PRINTDLGEX (Vista's): the same questions, its own layout */
+typedef struct {
+    DWORD lStructSize; HWND hwndOwner; HGLOBAL hDevMode, hDevNames; HDC hDC; DWORD Flags, Flags2, ExclusionFlags, nPageRanges, nMaxPageRanges;
+    PVOID lpPageRanges; DWORD nMinPage, nMaxPage, nCopies; HINSTANCE hInstance; LPCWSTR lpPrintTemplateName; PVOID lpCallback;
+    DWORD nPropertyPages; PVOID lphPropertyPages; DWORD nStartPage, dwResultAction;
+} PRINTDLGEXW_;
+HRESULT WINAPI comdlg32_PrintDlgExW(PRINTDLGEXW_ *p)
+{
+    if (!p) return 0x80070057;
+    PRINTDLGW_ d;
+    memset(&d, 0, sizeof(d));
+    d.lStructSize = sizeof(d);
+    d.hwndOwner = p->hwndOwner;
+    d.hDevNames = p->hDevNames;
+    d.Flags = p->Flags & (PD_RETURNDC | PD_RETURNIC | PD_RETURNDEFAULT);
+    BOOL ok = PrintDlgI(&d, TRUE);
+    p->dwResultAction = ok ? 1 : 0;                      /* PD_RESULT_PRINT, PD_RESULT_CANCEL */
+    if (ok) { p->hDevNames = d.hDevNames; p->hDevMode = d.hDevMode; p->hDC = d.hDC; p->nCopies = 1; }
+    return LastError ? 0x80004005 : 0;
+}
+HRESULT WINAPI comdlg32_PrintDlgExA(PRINTDLGEXW_ *p) { return comdlg32_PrintDlgExW(p); }
+/* Page Setup: Letter, with one-inch margins (in thousandths of an inch) */
+BOOL WINAPI comdlg32_PageSetupDlgW(PVOID p)
+{
+    PUCHAR d = p;
+    if (!d) return FALSE;
+    ULONG ptr = sizeof(PVOID);
+    HGLOBAL *devMode = (HGLOBAL *)(d + ptr * 2 + (ptr == 8 ? 0 : 0)), *devNames = devMode + 1;
+    if (!*devNames) *devNames = W32PrinterDevNames(PrnDefault(), TRUE);
+    if (!*devMode) *devMode = W32PrinterDevMode(PrnDefault(), TRUE);
+    PUCHAR after = (PUCHAR)(devNames + 1);
+    DWORD flags = *(DWORD *)after;
+    LONG *pt = (LONG *)(after + 4);                       /* ptPaperSize, rtMinMargin, rtMargin */
+    BOOLEAN mm = (flags & 8) != 0;                        /* PSD_INHUNDREDTHSOFMILLIMETERS */
+    pt[0] = mm ? 21590 : 8500; pt[1] = mm ? 27940 : 11000;
+    for (int i = 0; i < 4; i++) pt[2 + i] = 0;
+    if (!(flags & 2)) for (int i = 0; i < 4; i++) pt[6 + i] = mm ? 2540 : 1000;   /* PSD_MARGINS: the program's own */
+    return TRUE;
+}
 BOOL WINAPI comdlg32_PageSetupDlgA(PVOID p) { return comdlg32_PageSetupDlgW(p); }

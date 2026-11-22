@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE := 36
+MILESTONE := 37
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -65,7 +65,7 @@ ACPICA_C   := $(filter-out ext/acpica/components/resources/rsdump.c,$(wildcard e
 # and _num_bytes files are pieces cmu_lex.c includes)
 FLITE_C    := $(filter-out %_raw.c %_huff_table.c %_num_bytes.c,$(wildcard ext/flite/src/*/*.c) $(wildcard ext/flite/lang/*/*.c)) \
               apexwin/narrator/flitefile.c apexwin/narrator/nfsynth.c
-KERNEL_C   := $(ACPICA_C) $(FLITE_C) apexwin/narrator/narrator.c $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
+KERNEL_C   := $(ACPICA_C) apexwin/narrator/narrator.c $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
 W32_ASM    := $(if $(filter x86-64,$(ARCH)),$(wildcard apexwin/w32/amd64/*.asm),$(wildcard apexwin/w32/*.asm))
 KERNEL_ASM := kernel/ke/$(ASMDIR)/trap.asm $(if $(filter x86-64,$(ARCH)),kernel/px/amd64/pxentry.asm apexwin/amd64/wow64.asm,kernel/px/pxentry.asm) $(W32_ASM)
 SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet/port/*.cpp)
@@ -101,6 +101,7 @@ $(B)/assets.stamp: tools/iconsets.py tools/mkassets.py tools/mklogo.py tools/mke
 	  cp $(B)/edwall/EDTHUMB.AIM "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.AIM" || exit 1; done
 	@mkdir -p $(B)/iso/APEX/PINBALL && cp assets/pinball/* $(B)/iso/APEX/PINBALL/
 	@mkdir -p $(B)/iso/APEX/MEDIA/VIDEOS && cp assets/videos/* $(B)/iso/APEX/MEDIA/VIDEOS/
+	@mkdir -p $(B)/iso/APEX/SPEECH && cp assets/speech/* $(B)/iso/APEX/SPEECH/
 	@touch $@
 
 # ------------------------------------------------------------------ boot manager
@@ -323,13 +324,14 @@ WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
 $(B)/APEXKRNL.SYM: $(B)/APEXKRNL.EXE tools/mksym.py
 	$(PY) tools/mksym.py $(B)/apexkrnl.sym $(B)/APEXKRNL.EXE $@
 
-$(B)/ApexOS-Full-$(ARCH).iso: $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
 	cp $(B)/APEXKRNL.EXE $(B)/iso/APEX/SYSTEM32/APEXKRNL.EXE
 	cp $(B)/APEXKRNL.SYM $(B)/iso/APEX/SYSTEM32/APEXKRNL.SYM
 	$(if $(WOW_DLL),cp $(WOW_DLL) $(B)/iso/APEX/SYSTEM32/W32WOW.DLL)
+	cp $(B)/SPEECH.DLL $(B)/iso/APEX/SYSTEM32/SPEECH.DLL
 	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\n' > $(B)/iso/README.TXT
 	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
@@ -374,6 +376,17 @@ $(B)/office/disc/$(1): $(patsubst %.c,$(B)/pobj/%.o,$(2)) $(B)/sdk/APEXOS.DLL
 	@echo "$(1): $$$$(stat -c %s $$@) bytes"
 endef
 
+# the voices (Milestone 38): Flite, its English and Kal, out of the kernel into SYSTEM32\SPEECH.DLL
+# (apexwin/narrator/speechdll.c), which the speech service loads when something first speaks
+FLITE_OBJ := $(patsubst %.c,$(B)/obj/%.o,$(FLITE_C))
+$(B)/pobj/apexwin/narrator/speechdll.o: apexwin/narrator/speechdll.c apexwin/narrator/speechdll.h $(PROG_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(PFPFLAGS) -c $< -o $@
+$(B)/SPEECH.DLL: $(FLITE_OBJ) $(B)/pobj/apexwin/narrator/speechdll.o $(B)/sdk/APEXOS.DLL
+	$(LD) -m $(PEEMU) --no-leading-underscore --dll --subsystem windows -e SpeechMain --image-base 0x10000000 -s \
+	    --section-alignment 0x1000 --file-alignment 0x200 -nostdlib -o $@ $(filter %.o,$^) $(B)/sdk/APEXOS.DLL
+	@echo "SPEECH.DLL: $$(stat -c %s $@) bytes"
+
 OFFICE_COMMON := $(wildcard office/common/*.c)
 $(eval $(call PROGRAM,SETUP.EXE,$(wildcard office/setup/*.c) $(OFFICE_COMMON)))
 # each architecture's programs have their own folder: OFFICE (x86), OFFICE64 (x86-64)
@@ -385,6 +398,7 @@ $(eval $(call PROGRAM,$(OFFDIR)/PUBLISH.EXE,$(wildcard office/publish/*.c) $(OFF
 $(eval $(call PROGRAM,$(OFFDIR)/NOTEBOOK.EXE,$(wildcard office/notebook/*.c) $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/BASE.EXE,$(wildcard office/base/*.c) $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/MAIL.EXE,$(wildcard office/mail/*.c) $(OFFICE_COMMON)))
+	$(PY) tools/chkbootarea.py $(B)/iso
 $(eval $(call PROGRAM,$(OFFDIR)/FORMS.EXE,office/forms/designer.c office/forms/formcore.c $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/FILLER.EXE,office/forms/filler.c office/forms/formcore.c $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/WORKSPACE.EXE,$(wildcard office/workspace/*.c) $(OFFICE_COMMON)))

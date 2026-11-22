@@ -4875,6 +4875,9 @@ VOID DesktopThread(PVOID Context)
     DateTimeInitialize();
     ClipHistoryInitialize();
     MousePropsInitialize();
+    SpeechInitialize();
+    GameCtlInitialize();
+    PrintersInitialize();
     SystemRestoreInitialize();
     ThemeCreatorInitialize();
     ApxVerInitialize();
@@ -4926,6 +4929,10 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&DateTimeWindow);
     ShRegisterWindow(&ClipHistoryWindow);
     ShRegisterWindow(&MousePropsWindow);
+    ShRegisterWindow(&SpeechWindow);
+    ShRegisterWindow(&GameCtlWindow);
+    ShRegisterWindow(&PrintersWindow);
+    ShRegisterWindow(&PrintDlgWindow);
     ShRegisterWindow(&SystemRestoreWindow);
     ShRegisterWindow(&ThemeCreatorWindow);
     ShRegisterWindow(&ApxVerWindow);

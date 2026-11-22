@@ -26,6 +26,28 @@ data ShMouseX
 data ShMouseY
 
 # ------------------------------------------------------------ sound
+i PrnAddPage(i, p, i, i, i, i)
+i PrnCount()
+i PrnDefault()
+v PrnEndJob(i, i)
+i PrnFind(p)
+i PrnGetInfo(i, p)
+i PrnStartJob(i, p, p)
+i JoyCount()
+i JoyGetInfo(i, p)
+i JoyGetState(i, p)
+i JoyGetXInput(i, p)
+i SpkDefaultRate()
+i SpkDefaultVoice()
+i SpkNewOwner()
+v SpkPause(i, i)
+v SpkPurge(i)
+i SpkRender(i, i, p, p, i, p)
+i SpkSpeak(i, i, i, i, p)
+i SpkSpeakEx(i, i, i, i, i, p)
+i SpkState(i)
+i SpkVoiceCount()
+i SpkVoiceInfo(i, p)
 v AudStreamClose(i)
 i AudStreamOpen(i, i)
 i AudStreamOutputRate()
@@ -131,6 +153,7 @@ v ShFilesChanged()
 custom ShFreePicture
 p ShGetClipboardText(p)
 custom ShInputBox
+custom ShPrintDialog
 v ShInvalidate(r)
 v ShInvalidateTaskbar()
 v ShInvalidateWindow(W)

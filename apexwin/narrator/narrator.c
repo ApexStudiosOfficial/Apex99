@@ -1,98 +1,327 @@
 /*
- * narrator.c - Narrator (Milestone 37): ApexOS reads out what's happening. Win+Ctrl+Enter turns it
- * on and off (or Ease of Access). It says the window that comes to the front, menu items and Start
- * menu items as you move through them, the buttons on the taskbar, message boxes and notifications,
- * and echoes what you type. Ctrl stops it talking.
+ * narrator.c - ApexOS's speech service (Milestone 38) and Narrator (Milestone 37)
  *
- * Speaking is done on a thread of its own (Flite, in nfsynth.c): the newest thing to say replaces
- * anything still waiting, and stops what's being said.
+ * The voices: Kal (in the engine, \SystemRoot\SYSTEM32\SPEECH.DLL: Flite, loaded the first time
+ * something speaks) and the clustergen voices in \SystemRoot\SPEECH (*.VOX, Flite's .flitevox), which
+ * load the first time they speak. Everything that talks goes through one queue
+ * and one speaking thread: Narrator, and Windows programs through SAPI 5 and SAPI 4 (w32/sapi.c),
+ * each speaker an "owner" whose waiting speech can be thrown away (purged) without touching
+ * anyone else's. The default voice and speed are Control Panel -> Speech (C:\ApexOS\SPEECH.INI).
+ *
+ * Narrator (Win+Ctrl+Enter) reads out the window that comes to the front, menus, the taskbar,
+ * message boxes and notifications, and echoes typing. Ctrl stops it.
  */
 #include "../shell.h"
 
-int NfStart(void);
-short *NfSpeak(const char *Text, int Rate100, int *Samples, int *SampleRate);
-void NfFree(short *P);
+#include "speechdll.h"
 
-BOOLEAN ShNarratorOn;
-ULONG ShNarratorRate = 100;              /* percent: 50 slow .. 200 fast */
-static KEVENT Wake;
-static BOOLEAN Started, VoiceOk;
-static CHAR Pending[1024];
-static volatile BOOLEAN HavePending, Stop;
-static PUCHAR Playing[2];                 /* the WAV images the sound card may still be reading */
-static ULONGLONG PlayingUntil[2];
-static CHAR Typed[64];                    /* the word being typed */
-static ULONG TypedLen;
+static SPEECH_ENGINE Engine;
+static BOOLEAN EngineTried;
 
-void NarratorFliteFailed(void)
+/* SPEECH.DLL, once (with SynthLock held) */
+static BOOLEAN LoadEngine(VOID)
 {
-    DbgPrint("Narrator: the voice failed\n");
-    VoiceOk = FALSE;
-    PsTerminateSystemThread(STATUS_UNSUCCESSFUL);
-}
-
-static VOID StopSound(VOID)
-{
-    if (Apxw.WaveDevice) IoSyncDeviceControl(Apxw.WaveDevice, IOCTL_AUD_STOP_ALL, NULL, 0, NULL, 0, NULL);
-}
-
-static VOID Play(short *S, int N, int Rate)
-{
-    ULONG bytes = (ULONG)N * 2, size = 44 + bytes;
-    PUCHAR w = ExAllocatePoolWithTag(NonPagedPool, size, 'rraN');
-    if (!w) return;
-    ULONG *d = (ULONG *)w;
-    memcpy(w, "RIFF", 4); d[1] = size - 8; memcpy(w + 8, "WAVEfmt ", 8); d[4] = 16;
-    *(USHORT *)(w + 20) = 1; *(USHORT *)(w + 22) = 1; d[6] = (ULONG)Rate; d[7] = (ULONG)Rate * 2;
-    *(USHORT *)(w + 32) = 2; *(USHORT *)(w + 34) = 16; memcpy(w + 36, "data", 4); d[10] = bytes;
-    memcpy(w + 44, S, bytes);
-    /* the older of the two goes, once it's surely finished (or was stopped) */
-    ULONGLONG now = KeQueryTickCount();
-    int slot = Playing[0] && (!Playing[1] || PlayingUntil[1] < PlayingUntil[0]) ? 1 : 0;
-    if (Playing[slot]) { StopSound(); ExFreePool(Playing[slot]); }
-    else if (Playing[!slot] && PlayingUntil[!slot] > now) StopSound();
-    Playing[slot] = w;
-    PlayingUntil[slot] = now + (ULONGLONG)N * 1000 / (ULONG)Rate + 500;
-    ApxwPlaySound(w, size, 256);
-}
-
-static VOID SpeakThread(PVOID Ctx)
-{
-    UNREFERENCED_PARAMETER(Ctx);
-    VoiceOk = NfStart() != 0;
-    DbgPrint("Narrator: voice %s\n", VoiceOk ? "ready (Flite, kal)" : "didn't start");
-    for (;;) {
-        KeWaitForSingleObject(&Wake, Executive, KernelMode, FALSE, NULL);
-        if (Stop) { Stop = FALSE; StopSound(); }
-        if (!HavePending || !VoiceOk) continue;
-        CHAR text[1024];
-        strcpy(text, Pending);
-        HavePending = FALSE;
-        int n = 0, rate = 0;
-        short *s = NfSpeak(text, (int)ShNarratorRate, &n, &rate);
-        if (s && !HavePending && ShNarratorOn) Play(s, n, rate);
-        if (s) NfFree(s);
-        if (HavePending) KeSetEvent(&Wake, 0, FALSE);
+    if (EngineTried) return Engine.Start != NULL;
+    EngineTried = TRUE;
+    PVOID base;
+    PAPEX_PROGRAM_ENTRY entry;
+    BOOLEAN first;
+    CHAR err[160];
+    NTSTATUS st = LdrLoadProgram(L"\\SystemRoot\\SYSTEM32\\SPEECH.DLL", &base, &entry, &first, err, sizeof(err));
+    if (NT_SUCCESS(st)) {
+        Engine.Size = sizeof(Engine);
+        Engine.Version = SPEECH_ENGINE_VERSION;
+        st = ((NTSTATUS (*)(PSPEECH_ENGINE))entry)(&Engine);
     }
+    if (!NT_SUCCESS(st)) {
+        DbgPrint("Speech: the voices (SPEECH.DLL) didn't load: %s (%08x)\n", err, st);
+        memset(&Engine, 0, sizeof(Engine));
+        return FALSE;
+    }
+    return TRUE;
 }
+static int NfStart(void) { return LoadEngine() ? Engine.Start() : 0; }
+static int NfLoad(int Slot, const char *Path) { return Engine.Load ? Engine.Load(Slot, Path) : 0; }
+static short *NfSpeak(int Slot, int Speed, int Pitch, const char *Text, int *Samples, int *SampleRate)
+{
+    return Engine.Speak ? Engine.Speak(Slot, Speed, Pitch, Text, Samples, SampleRate) : NULL;
+}
+static void NfFree(short *P) { if (Engine.Free && P) Engine.Free(P); }
+
+/* ------------------------------------------------------------ the voices */
+typedef struct { PCSTR Name, Gender, Age, Language, Vendor, Id, File; } VOICE_DEF;
+static const VOICE_DEF Defs[] = {
+    { "ApexOS Kal",   "Male",   "Adult", "409", "ApexOS (Flite, CMU)", "Kal",   NULL },
+    { "ApexOS Rick",  "Male",   "Adult", "409", "ApexOS (Flite, CMU)", "Rick",  "RMS.VOX" },
+    { "ApexOS Sally", "Female", "Adult", "409", "ApexOS (Flite, CMU)", "Sally", "SLT.VOX" },
+    { "ApexOS Alan",  "Male",   "Adult", "809", "ApexOS (Flite, CMU)", "Alan",  "AWB.VOX" },
+};
+static int Present[ARRAYSIZE(Defs)];        /* the def of each listed voice */
+static ULONG PresentCount;
+static BOOLEAN Listed;
+static ULONG DefaultVoice;
+static LONG DefaultRate;                    /* SAPI's -10..10 */
+
+static VOID LoadSettings(VOID)
+{
+    PCHAR d;
+    ULONG size;
+    if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\SPEECH.INI", (PVOID *)&d, &size))) return;
+    CHAR line[96];
+    for (ULONG i = 0; i < size;) {
+        ULONG n = 0;
+        while (i < size && d[i] != '\r' && d[i] != '\n') { if (n + 1 < sizeof(line)) line[n++] = d[i]; i++; }
+        while (i < size && (d[i] == '\r' || d[i] == '\n')) i++;
+        line[n] = 0;
+        if (!_strnicmp(line, "Voice=", 6)) { for (ULONG v = 0; v < PresentCount; v++) if (!_stricmp(Defs[Present[v]].Name, line + 6)) DefaultVoice = v; }
+        else if (!_strnicmp(line, "Rate=", 5)) { LONG r = 0, sg = 1; PCSTR q = line + 5; if (*q == '-') { sg = -1; q++; } while (*q >= '0' && *q <= '9') r = r * 10 + (*q++ - '0'); r *= sg; DefaultRate = CLAMP(r, -10, 10); }
+    }
+    ExFreePool(d);
+}
+
+static VOID ListVoices(VOID)
+{
+    if (Listed) return;
+    Listed = TRUE;
+    for (ULONG i = 0; i < ARRAYSIZE(Defs); i++) {
+        if (Defs[i].File) {
+            WCHAR p[96];
+            HANDLE h;
+            CHAR a[96];
+            _snprintf(a, sizeof(a), "\\SystemRoot\\SPEECH\\%s", Defs[i].File);
+            ULONG k = 0;
+            for (; a[k] && k < 95; k++) p[k] = (UCHAR)a[k];
+            p[k] = 0;
+            if (!NT_SUCCESS(ZwOpenFile(&h, p, 0))) continue;
+            ZwClose(h);
+        }
+        Present[PresentCount++] = (int)i;
+    }
+    LoadSettings();
+}
+
+ULONG SpkVoiceCount(VOID) { ListVoices(); return PresentCount; }
+BOOLEAN SpkVoiceInfo(ULONG Voice, PSPK_VOICE_INFO Out)
+{
+    ListVoices();
+    if (Voice >= PresentCount || !Out) return FALSE;
+    const VOICE_DEF *d = &Defs[Present[Voice]];
+    memset(Out, 0, sizeof(*Out));
+    strncpy(Out->Name, d->Name, sizeof(Out->Name) - 1);
+    strncpy(Out->Gender, d->Gender, sizeof(Out->Gender) - 1);
+    strncpy(Out->Age, d->Age, sizeof(Out->Age) - 1);
+    strncpy(Out->Language, d->Language, sizeof(Out->Language) - 1);
+    strncpy(Out->Vendor, d->Vendor, sizeof(Out->Vendor) - 1);
+    strncpy(Out->Id, d->Id, sizeof(Out->Id) - 1);
+    return TRUE;
+}
+ULONG SpkDefaultVoice(VOID) { ListVoices(); return DefaultVoice; }
+LONG SpkDefaultRate(VOID) { ListVoices(); return DefaultRate; }
+
+VOID SpkSetDefaults(ULONG Voice, LONG Rate)
+{
+    ListVoices();
+    if (Voice < PresentCount) DefaultVoice = Voice;
+    DefaultRate = CLAMP(Rate, -10, 10);
+    CHAR t[160];
+    int n = _snprintf(t, sizeof(t), "[Speech]\r\nVoice=%s\r\nRate=%d\r\n", Defs[Present[DefaultVoice]].Name, DefaultRate);
+    IoWriteWholeFile(L"C:\\ApexOS\\SPEECH.INI", t, (ULONG)n);
+}
+
+/* SAPI's rate (-10..10, each 10 three times faster or slower) as a percent of normal speed */
+static int SpeedOf(LONG Rate)
+{
+    static const USHORT pct[21] = { 33, 37, 41, 46, 52, 58, 64, 72, 80, 90, 100, 112, 125, 139, 155, 173, 193, 216, 241, 269, 300 };
+    return pct[CLAMP(Rate, -10, 10) + 10];
+}
+
+/* ------------------------------------------------------------ synthesis (one at a time) */
+static FAST_MUTEX SynthLock;
+static BOOLEAN SynthReady, VoiceOk;
+
+static short *Synth(ULONG Voice, int Speed, int Pitch, PCSTR Text, int *N, int *Rate)
+{
+    ListVoices();
+    if (Voice >= PresentCount) Voice = DefaultVoice;
+    if (!SynthReady) { ExInitializeFastMutex(&SynthLock); SynthReady = TRUE; }
+    ExAcquireFastMutex(&SynthLock);
+    VoiceOk = NfStart() != 0;
+    int def = Present[Voice];
+    if (def && Defs[def].File) {
+        CHAR p[96];
+        _snprintf(p, sizeof(p), "\\SystemRoot\\SPEECH\\%s", Defs[def].File);
+        if (!NfLoad(def, p)) { DbgPrint("Speech: %s didn't load; Kal speaks instead\n", p); def = 0; }
+    }
+    short *s = VoiceOk ? NfSpeak(def, Speed, Pitch, Text, N, Rate) : NULL;
+    ExReleaseFastMutex(&SynthLock);
+    return s;
+}
+
+/* into a buffer of the caller's (SAPI's SpFileStream, SAPI 4's file destination): the number of samples */
+ULONG SpkRender(ULONG Voice, LONG Rate, PCSTR Text, PSHORT Out, ULONG Max, PULONG SampleRate)
+{
+    int n = 0, sr = 0;
+    short *s = Synth(Voice, SpeedOf(Rate), 100, Text, &n, &sr);
+    if (!s) { if (SampleRate) *SampleRate = 16000; return 0; }
+    ULONG k = MIN((ULONG)n, Max);
+    if (Out) memcpy(Out, s, k * 2);
+    if (SampleRate) *SampleRate = (ULONG)sr;
+    NfFree(s);
+    return Out ? k : (ULONG)n;
+}
+
+/* ------------------------------------------------------------ the queue and the speaking thread */
+#define JOBS 64
+typedef struct { ULONG Id, Owner, Voice, Volume; LONG Rate; int Pitch; PCHAR Text; volatile ULONG State; } JOB;
+static JOB Jobs[JOBS];
+static ULONG NextId = 1, NextOwner = 16;
+static KEVENT Wake;
+static FAST_MUTEX QLock;
+static BOOLEAN Started;
+static volatile ULONG CurrentJob;           /* being spoken */
+static volatile BOOLEAN StopCurrent;
 
 static BOOLEAN Start(VOID)
 {
     if (Started) return TRUE;
+    ExInitializeFastMutex(&QLock);
     KeInitializeEvent(&Wake, SynchronizationEvent, FALSE);
-    if (!NT_SUCCESS(PsCreateSystemThread(NULL, SpeakThread, NULL, 10, "Narrator"))) return FALSE;
+    extern VOID SpeakThread(PVOID);
+    if (!NT_SUCCESS(PsCreateSystemThread(NULL, SpeakThread, NULL, 10, "Speech"))) return FALSE;
     Started = TRUE;
     return TRUE;
 }
 
-/* say this, instead of anything still waiting */
+ULONG SpkNewOwner(VOID) { return __atomic_add_fetch(&NextOwner, 1, __ATOMIC_RELAXED); }
+
+/* queue Text (copied); the job's number, 0 if it couldn't be queued */
+ULONG SpkSpeakEx(ULONG Owner, ULONG Voice, LONG Rate, ULONG Volume, int Pitch, PCSTR Text)
+{
+    if (!Text || !*Text || !Start()) return 0;
+    SIZE_T n = strlen(Text);
+    PCHAR copy = ExAllocatePoolWithTag(NonPagedPool, n + 1, 'kpsS');
+    if (!copy) return 0;
+    memcpy(copy, Text, n + 1);
+    ExAcquireFastMutex(&QLock);
+    ULONG id = 0;
+    for (int i = 0; i < JOBS; i++)
+        if (!Jobs[i].Id) {
+            id = NextId++;
+            if (!NextId) NextId = 1;
+            Jobs[i] = (JOB){ id, Owner, Voice, MIN(Volume, 100u), CLAMP(Rate, -10, 10), Pitch ? Pitch : 100, copy, SPK_QUEUED };
+            break;
+        }
+    ExReleaseFastMutex(&QLock);
+    if (!id) { ExFreePool(copy); return 0; }
+    KeSetEvent(&Wake, 0, FALSE);
+    return id;
+}
+ULONG SpkSpeak(ULONG Owner, ULONG Voice, LONG Rate, ULONG Volume, PCSTR Text) { return SpkSpeakEx(Owner, Voice, Rate, Volume, 100, Text); }
+
+/* SPK_QUEUED, SPK_SPEAKING, or SPK_DONE (also for a job that's gone) */
+ULONG SpkState(ULONG Job)
+{
+    for (int i = 0; i < JOBS; i++) if (Jobs[i].Id == Job) return Jobs[i].State;
+    return SPK_DONE;
+}
+
+/* everything Owner has waiting, and what it's saying now, goes */
+VOID SpkPurge(ULONG Owner)
+{
+    if (!Started) return;
+    ExAcquireFastMutex(&QLock);
+    for (int i = 0; i < JOBS; i++)
+        if (Jobs[i].Id && Jobs[i].Owner == Owner) {
+            if (Jobs[i].State == SPK_SPEAKING) StopCurrent = TRUE;
+            else if (Jobs[i].State == SPK_QUEUED) { ExFreePool(Jobs[i].Text); Jobs[i].Text = NULL; Jobs[i].State = SPK_DONE; }
+        }
+    ExReleaseFastMutex(&QLock);
+}
+
+static volatile BOOLEAN Paused[256];
+VOID SpkPause(ULONG Owner, BOOLEAN Pause) { Paused[Owner & 255] = Pause; }
+
+/* the oldest waiting job (done ones are forgotten after a while: their state stays readable) */
+static JOB *NextJob(VOID)
+{
+    JOB *best = NULL;
+    for (int i = 0; i < JOBS; i++)
+        if (Jobs[i].Id && Jobs[i].State == SPK_QUEUED && !Paused[Jobs[i].Owner & 255] && (!best || Jobs[i].Id - best->Id > 0x80000000u))
+            best = &Jobs[i];
+    return best;
+}
+
+static VOID Forget(VOID)
+{
+    /* keep the newest 32 finished ones, so a program asking about its job still gets an answer */
+    ULONG done = 0;
+    for (int i = 0; i < JOBS; i++) if (Jobs[i].Id && Jobs[i].State == SPK_DONE) done++;
+    while (done > 32) {
+        JOB *old = NULL;
+        for (int i = 0; i < JOBS; i++) if (Jobs[i].Id && Jobs[i].State == SPK_DONE && (!old || old->Id - Jobs[i].Id < 0x80000000u)) old = &Jobs[i];
+        if (!old) break;
+        old->Id = 0;
+        done--;
+    }
+}
+
+VOID SpeakThread(PVOID Ctx)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    DbgPrint("Speech: %u voice%s\n", SpkVoiceCount(), SpkVoiceCount() == 1 ? "" : "s");
+    for (;;) {
+        ExAcquireFastMutex(&QLock);
+        JOB *j = NextJob();
+        PCHAR text = NULL;
+        ULONG id = 0, voice = 0, vol = 100;
+        LONG rate = 0;
+        int pitch = 100;
+        if (j) { j->State = SPK_SPEAKING; text = j->Text; j->Text = NULL; id = j->Id; voice = j->Voice; vol = j->Volume; rate = j->Rate; pitch = j->Pitch; StopCurrent = FALSE; CurrentJob = id; }
+        Forget();
+        ExReleaseFastMutex(&QLock);
+        if (!j) { KeWaitForSingleObject(&Wake, Executive, KernelMode, FALSE, NULL); continue; }
+
+        int n = 0, sr = 0;
+        short *s = StopCurrent ? NULL : Synth(voice, SpeedOf(rate), pitch, text, &n, &sr);
+        ExFreePool(text);
+        if (s && !StopCurrent && AudStreamOutputRate()) {
+            LONG st = AudStreamOpen((ULONG)sr, 1);
+            if (st >= 0) {
+                AudStreamSetVolume(st, vol * 256 / 100);
+                for (int off = 0; off < n && !StopCurrent;) {
+                    int part = MIN(n - off, sr / 10);
+                    AudStreamWrite(st, s + off, (ULONG)part, 1, FALSE);
+                    off += part;
+                }
+                while (!StopCurrent && AudStreamQueued(st)) KeSleepMs(20);
+                AudStreamClose(st);
+            }
+        }
+        if (s) NfFree(s);
+        ExAcquireFastMutex(&QLock);
+        for (int i = 0; i < JOBS; i++) if (Jobs[i].Id == id) Jobs[i].State = SPK_DONE;
+        CurrentJob = 0;
+        ExReleaseFastMutex(&QLock);
+    }
+}
+
+/* ------------------------------------------------------------ Narrator */
+#define NARRATOR_OWNER 1
+BOOLEAN ShNarratorOn;
+ULONG ShNarratorRate = 100;              /* percent: 50 slow .. 200 fast */
+static CHAR Typed[64];                    /* the word being typed */
+static ULONG TypedLen;
+
+
+/* say this, instead of anything Narrator still had to say */
 VOID ShSpeak(PCSTR Text)
 {
-    if (!ShNarratorOn || !Text || !*Text || !Start()) return;
-    strncpy(Pending, Text, sizeof(Pending) - 1);
-    Pending[sizeof(Pending) - 1] = 0;
-    HavePending = TRUE;
-    KeSetEvent(&Wake, 0, FALSE);
+    if (!ShNarratorOn || !Text || !*Text) return;
+    SpkPurge(NARRATOR_OWNER);
+    /* Narrator's speed is a percent; the queue takes SAPI's rate: the nearest one */
+    LONG rate = 0;
+    for (LONG r = -10; r <= 10; r++) { int a = SpeedOf(r) - (int)ShNarratorRate, b = SpeedOf(rate) - (int)ShNarratorRate; if ((a < 0 ? -a : a) < (b < 0 ? -b : b)) rate = r; }
+    SpkSpeak(NARRATOR_OWNER, SpkDefaultVoice(), rate, 100, Text);
 }
 
 VOID ShSpeakf(PCSTR Fmt, ...)
@@ -106,28 +335,23 @@ VOID ShSpeakf(PCSTR Fmt, ...)
     ShSpeak(t);
 }
 
-VOID ShSpeakStop(VOID)
-{
-    if (!Started || !ShNarratorOn) return;
-    HavePending = FALSE;
-    Stop = TRUE;
-    KeSetEvent(&Wake, 0, FALSE);
-}
+VOID ShSpeakStop(VOID) { SpkPurge(NARRATOR_OWNER); }
 
 VOID ShSetNarrator(BOOLEAN On)
 {
     if (On == ShNarratorOn) return;
-    if (!On) { ShSpeakStop(); ShNarratorOn = FALSE; ShShowOsd("Narrator off"); return; }
+    if (!On) { ShSpeakStop(); ShNarratorOn = FALSE; ShShowOsd("Narrator off"); ShSaveSettings(); return; }
     ShNarratorOn = TRUE;
     ShShowOsd("Narrator on");
     ShSpeak("Narrator is on. Press Windows, Control and Enter to turn it off.");
+    ShSaveSettings();
 }
 
 /* the keyboard: letters as they're typed, and the word when it ends */
 VOID ShNarratorKey(PKEY_EVENT k)
 {
     if (!ShNarratorOn) return;
-    if (k->Ctrl && !k->Alt && (k->Code == 0x1D)) { ShSpeakStop(); return; }
+    if (k->Code == 0x1D && !k->Alt) { ShSpeakStop(); return; }
     CHAR c = k->Ch;
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '\'') {
         if (TypedLen + 1 < sizeof(Typed)) Typed[TypedLen++] = c;

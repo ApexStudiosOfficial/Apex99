@@ -1564,16 +1564,7 @@ HRGN WINAPI gdi32_PathToRegion(HDC h) { UNREFERENCED_PARAMETER(h); return gdi32_
 int WINAPI gdi32_GetPath(HDC h, LPPOINT p, PBYTE t, int n) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(p); UNREFERENCED_PARAMETER(t); UNREFERENCED_PARAMETER(n); return 0; }
 BOOL WINAPI gdi32_SetMiterLimit(HDC h, FLOAT l, FLOAT *o) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(l); if (o) *(ULONG *)o = 0x41200000; return TRUE; }
 
-/* ------------------------------------------------------------ printing and metafiles: not here */
-typedef struct { int cbSize; LPCWSTR lpszDocName, lpszOutput, lpszDatatype; DWORD fwType; } DOCINFOW;
-int WINAPI gdi32_StartDocW(HDC h, const DOCINFOW *d) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(d); W32SetLastError(ERROR_NOT_SUPPORTED); return 0; }
-int WINAPI gdi32_StartDocA(HDC h, const VOID *d) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(d); W32SetLastError(ERROR_NOT_SUPPORTED); return 0; }
-int WINAPI gdi32_EndDoc(HDC h) { UNREFERENCED_PARAMETER(h); return 0; }
-int WINAPI gdi32_StartPage(HDC h) { UNREFERENCED_PARAMETER(h); return 0; }
-int WINAPI gdi32_EndPage(HDC h) { UNREFERENCED_PARAMETER(h); return 0; }
-int WINAPI gdi32_AbortDoc(HDC h) { UNREFERENCED_PARAMETER(h); return 0; }
-int WINAPI gdi32_SetAbortProc(HDC h, PVOID p) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(p); return 1; }
-int WINAPI gdi32_Escape(HDC h, int e, int n, LPCSTR i, LPVOID o) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(e); UNREFERENCED_PARAMETER(n); UNREFERENCED_PARAMETER(i); UNREFERENCED_PARAMETER(o); return 0; }
+/* ------------------------------------------------------------ metafiles: not here (printing: w32print.c) */
 int WINAPI gdi32_ExtEscape(HDC h, int e, int n, LPCSTR i, int no, LPSTR o) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(e); UNREFERENCED_PARAMETER(n); UNREFERENCED_PARAMETER(i); UNREFERENCED_PARAMETER(no); UNREFERENCED_PARAMETER(o); return 0; }
 HDC WINAPI gdi32_CreateEnhMetaFileW(HDC h, LPCWSTR f, const RECT *r, LPCWSTR d) { UNREFERENCED_PARAMETER(f); UNREFERENCED_PARAMETER(r); UNREFERENCED_PARAMETER(d); return gdi32_CreateCompatibleDC(h); }
 HANDLE WINAPI gdi32_CloseEnhMetaFile(HDC h) { gdi32_DeleteDC(h); return NULL; }

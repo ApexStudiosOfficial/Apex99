@@ -764,6 +764,9 @@ typedef struct _GDI_DC {
     int SaveLevel;
     ULONG Tid;
     BOOLEAN InPath;                         /* BeginPath: drawing is recorded (and dropped) */
+    ULONG Printer;                          /* printer DCs (w32print.c): the printer + 1, its job, a page begun */
+    ULONG PrintJob;
+    BOOLEAN PageStarted;
     PGDI_OBJ VisRgn;                        /* window DCs: what may be drawn on (device coordinates), owned by the DC */
     int ArcDir;
 } GDI_DC, *PGDI_DC;

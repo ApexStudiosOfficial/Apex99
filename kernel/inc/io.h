@@ -634,5 +634,37 @@ ULONG    AudStreamOutputRate(VOID);                                 /* the hardw
 VOID     AudStreamSetVolume(LONG Stream, ULONG Volume);       /* 0..256 */
 VOID     AudStreamClose(LONG Stream);
 VOID     AudStreamInitialize(VOID);
+/* game controllers (Milestone 38, drivers/usb/usbhid.c): USB HID joysticks and gamepads, and Xbox 360-style
+   (XInput) pads. Axes are -32768..32767 (X, Y, Z, Rx, Ry, Rz, then sliders), the D-pad/hat a POV in
+   hundredths of a degree (-1 centred); XInput pads also give their own layout (JoyGetXInput). */
+#define JOY_MAX 8
+#define JOY_AXES 8
+typedef struct _JOY_INFO { CHAR Name[64]; USHORT Vid, Pid; UCHAR Axes, Buttons, Pov, XInput; ULONG AxisMask; } JOY_INFO, *PJOY_INFO;
+typedef struct _JOY_STATE { LONG Axis[JOY_AXES]; ULONG Buttons; LONG Pov; ULONG Packet; } JOY_STATE, *PJOY_STATE;
+typedef struct _JOY_XINPUT { USHORT Buttons; UCHAR LeftTrigger, RightTrigger; SHORT LX, LY, RX, RY; ULONG Packet; } JOY_XINPUT, *PJOY_XINPUT;
+ULONG   JoyCount(VOID);                                  /* the slots in use are 0..JoyCount()-1, gaps allowed */
+BOOLEAN JoyGetInfo(ULONG Index, PJOY_INFO Info);         /* FALSE: nothing in that slot */
+BOOLEAN JoyGetState(ULONG Index, PJOY_STATE State);
+BOOLEAN JoyGetXInput(ULONG Index, PJOY_XINPUT State);    /* any pad, in XInput's layout */
+
+
+/* speech (Milestone 38, apexwin/narrator/narrator.c): ApexOS's voices, for Narrator and for Windows
+   programs (SAPI 5 and SAPI 4). Rate is SAPI's: -10 (a third of normal speed) .. 10 (three times). */
+typedef struct _SPK_VOICE_INFO {
+    CHAR Name[48], Gender[8], Age[8], Language[8], Vendor[32], Id[16];
+} SPK_VOICE_INFO, *PSPK_VOICE_INFO;
+enum { SPK_QUEUED = 1, SPK_SPEAKING = 2, SPK_DONE = 3 };
+ULONG    SpkVoiceCount(VOID);
+BOOLEAN  SpkVoiceInfo(ULONG Voice, PSPK_VOICE_INFO Out);
+ULONG    SpkDefaultVoice(VOID);
+LONG     SpkDefaultRate(VOID);
+VOID     SpkSetDefaults(ULONG Voice, LONG Rate);
+ULONG    SpkNewOwner(VOID);
+ULONG    SpkSpeak(ULONG Owner, ULONG Voice, LONG Rate, ULONG Volume, PCSTR Text);   /* a job number, 0 = not queued */
+ULONG    SpkSpeakEx(ULONG Owner, ULONG Voice, LONG Rate, ULONG Volume, int Pitch, PCSTR Text);
+ULONG    SpkState(ULONG Job);
+VOID     SpkPurge(ULONG Owner);
+VOID     SpkPause(ULONG Owner, BOOLEAN Pause);
+ULONG    SpkRender(ULONG Voice, LONG Rate, PCSTR Text, PSHORT Out, ULONG Max, PULONG SampleRate);   /* Out NULL: just the count */
 
 #endif

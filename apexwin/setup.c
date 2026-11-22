@@ -58,7 +58,8 @@ enum {
 #define LDR_MAX_SECTORS 62
 #define MODULES_LBA     64
 #define MIN_PART_SECTORS 70000          /* ~34 MB: the smallest FAT32 volume */
-#define NEW_FIRST_LBA   8192            /* a partition at the start of a disk leaves 4 MB for the boot manager */
+#define NEW_FIRST_LBA   65536           /* a partition at the start of a disk leaves 32 MB for the boot manager (4 MB before
+                                           Milestone 38; disks partitioned then still fit, tools/chkbootarea.py checks) */
 
 SHWINDOW SetupWindow;
 
@@ -140,6 +141,7 @@ static const FEATURE Features[] = {
     { "Games", "Games", "Solitaire, Minesweeper and 3D Pinball", { L"PINBALL" }, FALSE },
     { "Backgrounds", "Desktop backgrounds", "All the pictures; without them, only the background you pick", { L"WEB" }, FALSE },
     { "Sounds", "Sound schemes", "Calm and Retro, besides ApexOS Default", { L"MEDIA\\CALM", L"MEDIA\\RETRO" }, FALSE },
+    { "Speech", "Voices", "Rick, Sally and Alan, for Narrator and speaking programs (Kal is always there)", { L"SPEECH" }, FALSE },
 };
 #define FEATURE_COUNT ((int)ARRAYSIZE(Features))
 static BOOLEAN FeatOn[FEATURE_COUNT];
@@ -503,6 +505,7 @@ static BOOLEAN SkipPath(PCWSTR Rel, BOOLEAN Dir)
     if (!_wcsicmp(Rel, L"MEDIA\\PICTURES") || !_wcsicmp(Rel, L"MEDIA\\MUSIC") || !_wcsicmp(Rel, L"MEDIA\\VIDEOS")) return !FeatOn[FeatureIndex("Media")];
     if (!_wcsicmp(Rel, L"MEDIA\\CALM") || !_wcsicmp(Rel, L"MEDIA\\RETRO")) return !FeatOn[FeatureIndex("Sounds")];
     if (!_wcsicmp(Rel, L"PINBALL")) return !FeatOn[FeatureIndex("Games")];
+    if (!_wcsicmp(Rel, L"SPEECH")) return !FeatOn[FeatureIndex("Speech")];
     if (!Dir && !_wcsnicmp(Rel, L"WEB\\", 4) && !FeatOn[FeatureIndex("Backgrounds")]) {
         PCWSTR name = Rel + 4;
         SIZE_T n = wcslen(name);

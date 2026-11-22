@@ -340,6 +340,7 @@ static VOID KiDispatchIrq(ULONG Irq)
 
 /* ------------------------------------------------------------ exceptions */
 BOOLEAN (*KiProgramFaultHandler)(PKTRAP_FRAME Frame, ULONG Code, ULONG Address);
+BOOLEAN (*KiShellFaultHandler)(PKTRAP_FRAME Tf, ULONG Code, ULONG_PTR Address);
 /* Windows programs (apexwin/w32): faults become exceptions the program's handlers see, even in
    the API code it called; and an ending program's threads are stopped at the next clock tick */
 BOOLEAN (*KiW32FaultHandler)(PKTRAP_FRAME Frame, ULONG Code, ULONG Address, BOOLEAN KernelCode);
@@ -380,6 +381,10 @@ static VOID KiDispatchException(PKTRAP_FRAME Tf)
     if (Tf->Vector < 20 && codes[Tf->Vector] >= 0xC0000000 && Tf->Vector != 8 && KiProgramFaultHandler &&
         !KiIsKernelCode(Tf->Eip) &&
         KiProgramFaultHandler(Tf, codes[Tf->Vector], Tf->Vector == 14 ? __readcr2() : Tf->Eip))
+        return;
+    /* the desktop's own code (a built-in program's window): the shell closes that program instead of stopping */
+    if (Tf->Vector < 20 && codes[Tf->Vector] >= 0xC0000000 && Tf->Vector != 8 && KiShellFaultHandler &&
+        KiIsKernelCode(Tf->Eip) && KiShellFaultHandler(Tf, codes[Tf->Vector], Tf->Vector == 14 ? __readcr2() : Tf->Eip))
         return;
     switch (Tf->Vector) {
     case 1:                     /* debug */

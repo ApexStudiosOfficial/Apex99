@@ -156,6 +156,7 @@ VOID IoInitSystem(VOID (*Progress)(PCSTR Text))
         }
     }
     if (!KeHasBootOption("/NODISK")) IoAssignHardDiskLetters(sysvol[0] ? sysvol : NULL);
+    KeLoadKernelSymbols(L"\\SystemRoot\\SYSTEM32\\APEXKRNL.SYM");   /* names on the stop screen (Milestone 35) */
     VidStartGuestDisplay();                              /* VirtualBox's display driver, with Guest Additions */
     DbgPrint("Io: boot drivers started\n");
 }

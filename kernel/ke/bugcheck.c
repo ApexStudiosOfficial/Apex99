@@ -4,6 +4,7 @@
 #include "ki.h"
 
 static volatile LONG KiBugCheckActive;
+static ULONG_PTR KiBugCheckCallerPc, KiBugCheckCallerSp;     /* KeBugCheckEx's caller, when there's no trap frame */
 
 static PCSTR KiBugCheckName(ULONG Code)
 {
@@ -119,10 +120,18 @@ VOID KiBugCheckWithFrame(ULONG Code, ULONG_PTR P1, ULONG_PTR P2, ULONG_PTR P3, U
 
 VOID KeBugCheckEx(ULONG Code, ULONG_PTR P1, ULONG_PTR P2, ULONG_PTR P3, ULONG_PTR P4)
 {
+    if (!KiBugCheckCallerPc) {
+        KiBugCheckCallerPc = (ULONG_PTR)__builtin_return_address(0);
+        KiBugCheckCallerSp = (ULONG_PTR)__builtin_frame_address(0) + 2 * sizeof(PVOID);   /* the caller's stack */
+    }
     KiBugCheckWithFrame(Code, P1, P2, P3, P4, NULL);
 }
 
 VOID KeBugCheck(ULONG Code)
 {
+    if (!KiBugCheckCallerPc) {
+        KiBugCheckCallerPc = (ULONG_PTR)__builtin_return_address(0);
+        KiBugCheckCallerSp = (ULONG_PTR)__builtin_frame_address(0) + 2 * sizeof(PVOID);
+    }
     KiBugCheckWithFrame(Code, 0, 0, 0, 0, NULL);
 }

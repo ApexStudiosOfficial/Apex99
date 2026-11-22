@@ -48,7 +48,7 @@ VOID W32RunOnStack(PVOID Func, PVOID Arg, PVOID StackTop);
 VOID W32ExceptionStub(VOID);
 VOID W32KillStub(VOID);
 VOID W32Continue(PCONTEXT Ctx) DECLSPEC_NORETURN;
-VOID W32LeaveStack(ULONG NewStack, PVOID Func, ULONG Arg) DECLSPEC_NORETURN;
+VOID W32LeaveStack(ULONG_PTR NewStack, PVOID Func, ULONG_PTR Arg) DECLSPEC_NORETURN;
 BOOL W32CallDllMain(PVOID Entry, PVOID Inst, ULONG Reason, PVOID Reserved);
 DWORD W32CallHandler(PVOID Handler, PEXCEPTION_RECORD Rec, PVOID Frame, PCONTEXT Ctx, PVOID Dispatcher);
 
@@ -384,6 +384,7 @@ static const struct { PCSTR Alias, Dll; } DllAliases[] = {
     { "vcruntime140", "msvcrt" }, { "vcruntime140_1", "msvcrt" }, { "vcruntime140d", "msvcrt" }, { "vcruntime140_1d", "msvcrt" }, { "ucrtbased", "msvcrt" }, { "msvcr140", "msvcrt" },
     { "user", "user32" }, { "gdi", "gdi32" }, { "comctl32.ocx", "comctl32" }, { "winspool.drv", "winspool" },
     { "wsock32", "ws2_32" }, { "hhctrl.ocx", "hhctrl" }, { "msvfw32", "msvfw32" },
+    { "xinput1_1", "xinput" }, { "xinput1_2", "xinput" }, { "xinput1_3", "xinput" }, { "xinput1_4", "xinput" }, { "xinput9_1_0", "xinput" },
 };
 
 static VOID DllKey(PCSTR In, PCHAR Out, ULONG Size)

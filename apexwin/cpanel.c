@@ -46,6 +46,8 @@ static const CPL_APPLET Applets[] = {
     { "User Accounts", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, -1 },
     { "Login Screen", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, -1 },
     { "Mouse", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, -1 },
+    { "Devices and Printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, -1 },
+    { "Game Controllers", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, -1 },
     { "Programs and Features", "Uninstall programs you've installed", &ShIcons.Setup, &AppWizWindow, NULL, -1 },
     { "Network", "Your connection, IP address and adapter", &ShIcons.Network, &NetworkWindow, NULL, -1 },
     { "Date and Time", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, -1 },
@@ -79,7 +81,7 @@ typedef struct { PCSTR Title; PAPXIMAGE *Icon; PCSTR Applets[6]; } CPL_CATEGORY;
 static const CPL_CATEGORY Categories[] = {
     { "System and Security", &ShIcons.Security, { "System", "Apex Security", "System Restore", "Administrative Tools", "Server Manager" } },
     { "Network and Internet", &ShIcons.Network, { "Network" } },
-    { "Hardware and Sound", &ShIcons.Speaker, { "Sound", "Display", "Mouse" } },
+    { "Hardware and Sound", &ShIcons.Speaker, { "Devices and Printers", "Sound", "Display", "Mouse", "Game Controllers" } },
     { "Programs", &ShIcons.Setup, { "Programs and Features" } },
     { "User Accounts", &ShIcons.Users, { "User Accounts", "Login Screen" } },
     { "Clock and Region", &ShIcons.Clock, { "Date and Time" } },

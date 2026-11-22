@@ -1057,6 +1057,9 @@ HRESULT WINAPI ole32_CoCreateInstance(REFGUID Clsid, PVOID Outer, DWORD Ctx, REF
     UNREFERENCED_PARAMETER(Outer); UNREFERENCED_PARAMETER(Ctx); UNREFERENCED_PARAMETER(Iid);
     if (Out) *Out = NULL;
     if (!Clsid || !Out) return E_POINTER;
+    LONG W32SapiCreate(const VOID *Clsid, const VOID *Iid, PVOID *Out);
+    HRESULT hr = W32SapiCreate(Clsid, Iid, Out);        /* the Speech API's objects (sapi.c) */
+    if (hr != REGDB_E_CLASSNOTREG) return hr;
     WCHAR g[40];
     GuidText(Clsid, g);
     PW32_PROCESS P = W32CurrentProcess();
@@ -1065,9 +1068,20 @@ HRESULT WINAPI ole32_CoCreateInstance(REFGUID Clsid, PVOID Outer, DWORD Ctx, REF
 }
 HRESULT WINAPI ole32_CoCreateInstanceEx(REFGUID Clsid, PVOID Outer, DWORD Ctx, PVOID Server, DWORD n, PVOID Results)
 {
-    UNREFERENCED_PARAMETER(Server); UNREFERENCED_PARAMETER(n); UNREFERENCED_PARAMETER(Results);
+    UNREFERENCED_PARAMETER(Server);
+    typedef struct { REFGUID Iid; PVOID Itf; HRESULT hr; } MQI;
+    MQI *r = Results;
     PVOID o;
-    return ole32_CoCreateInstance(Clsid, Outer, Ctx, NULL, &o);
+    HRESULT hr = ole32_CoCreateInstance(Clsid, Outer, Ctx, NULL, &o);
+    for (DWORD i = 0; r && i < n; i++) { r[i].Itf = NULL; r[i].hr = hr; }
+    if (hr) return hr;
+    /* each interface asked for from the one object (QueryInterface), then our own reference let go */
+    HRESULT (WINAPI *qi)(PVOID, REFGUID, PVOID *) = (*(PVOID **)o)[0];
+    ULONG (WINAPI *rel)(PVOID) = (*(PVOID **)o)[2];
+    DWORD got = 0;
+    for (DWORD i = 0; r && i < n; i++) { r[i].hr = qi(o, r[i].Iid, &r[i].Itf); if (!r[i].hr) got++; }
+    rel(o);
+    return got == n ? S_OK : got ? 0x00080012 /* CO_S_NOTALLINTERFACES */ : E_NOINTERFACE;
 }
 HRESULT WINAPI ole32_CoGetClassObject(REFGUID Clsid, DWORD Ctx, PVOID Info, REFGUID Iid, PVOID *Out)
 {
@@ -1132,7 +1146,13 @@ HRESULT WINAPI ole32_CLSIDFromString(LPCWSTR s, GUID *g)
     return S_OK;
 }
 HRESULT WINAPI ole32_IIDFromString(LPCWSTR s, GUID *g) { return ole32_CLSIDFromString(s, g); }
-HRESULT WINAPI ole32_CLSIDFromProgID(LPCWSTR p, GUID *g) { UNREFERENCED_PARAMETER(p); if (g) memset(g, 0, sizeof(*g)); return CO_E_CLASSSTRING; }
+HRESULT WINAPI ole32_CLSIDFromProgID(LPCWSTR p, GUID *g)
+{
+    BOOLEAN W32SapiProgId(LPCWSTR ProgId, VOID *Clsid);
+    if (g && W32SapiProgId(p, g)) return S_OK;
+    if (g) memset(g, 0, sizeof(*g));
+    return CO_E_CLASSSTRING;
+}
 BOOL WINAPI ole32_IsEqualGUID(REFGUID a, REFGUID b) { return !memcmp(a, b, sizeof(GUID)); }
 
 /* drag and drop targets: kept per window; the shell offers drops to them (W32DropFiles) */

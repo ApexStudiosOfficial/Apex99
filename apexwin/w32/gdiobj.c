@@ -1354,9 +1354,12 @@ HDC WINAPI gdi32_CreateCompatibleDC(HDC hdc)
     return h;
 }
 
+HDC W32CreatePrinterDc(LPCWSTR Driver, LPCWSTR Device);
 HDC WINAPI gdi32_CreateDCW(LPCWSTR Driver, LPCWSTR Device, LPCWSTR Port, const VOID *Mode)
 {
-    UNREFERENCED_PARAMETER(Device); UNREFERENCED_PARAMETER(Port); UNREFERENCED_PARAMETER(Mode);
+    UNREFERENCED_PARAMETER(Port); UNREFERENCED_PARAMETER(Mode);
+    HDC p = W32CreatePrinterDc(Driver, Device);
+    if (p) return p;
     HDC h;
     PGDI_DC dc = NewDc(&h);
     if (!dc) return NULL;
@@ -1366,10 +1369,11 @@ HDC WINAPI gdi32_CreateDCW(LPCWSTR Driver, LPCWSTR Device, LPCWSTR Port, const V
 }
 HDC WINAPI gdi32_CreateDCA(LPCSTR Driver, LPCSTR Device, LPCSTR Port, const VOID *Mode)
 {
-    WCHAR d[64];
+    WCHAR d[64], v[64];
     if (Driver) W32AtoW(d, 64, Driver, -1);
-    UNREFERENCED_PARAMETER(Device); UNREFERENCED_PARAMETER(Port);
-    return gdi32_CreateDCW(Driver ? d : NULL, NULL, NULL, Mode);
+    if (Device) W32AtoW(v, 64, Device, -1);
+    UNREFERENCED_PARAMETER(Port);
+    return gdi32_CreateDCW(Driver ? d : NULL, Device ? v : NULL, NULL, Mode);
 }
 HDC WINAPI gdi32_CreateICW(LPCWSTR a, LPCWSTR b, LPCWSTR c, const VOID *m) { return gdi32_CreateDCW(a, b, c, m); }
 HDC WINAPI gdi32_CreateICA(LPCSTR a, LPCSTR b, LPCSTR c, const VOID *m) { return gdi32_CreateDCA(a, b, c, m); }
@@ -1378,6 +1382,8 @@ BOOL WINAPI gdi32_DeleteDC(HDC h)
     PGDI_DC dc = GdiDc(h);
     if (!dc) return FALSE;
     if (dc->Wnd && !dc->Memory) { GdiReleaseWindowDc(h); return TRUE; }
+    VOID W32PrinterDcGone(PGDI_DC Dc);
+    if (dc->Printer) W32PrinterDcGone(dc);
     PGDI_OBJ def = dc->DefBitmap;
     FreeDc(h);
     if (def) { HGDIOBJ d = GdiHandleOf(def); if (d) gdi32_DeleteObject(d); }
@@ -1869,9 +1875,11 @@ ULONG GdiClipRects(PGDI_DC dc, PSURFACE *S, POINT *Off, RECT **Rects, BOOLEAN *O
 }
 
 /* device caps */
+int W32PrinterCaps(PGDI_DC Dc, int Index);
 int WINAPI gdi32_GetDeviceCaps(HDC h, int Index)
 {
     PGDI_DC dc = GdiDc(h);
+    if (dc && dc->Printer) return W32PrinterCaps(dc, Index);
     BOOLEAN mono = dc && dc->Memory && dc->Bitmap && dc->Bitmap->Bitmap.Bpp == 1;
     switch (Index) {
     case 0: return 0x300;                     /* DRIVERVERSION */

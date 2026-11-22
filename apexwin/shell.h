@@ -601,6 +601,30 @@ extern BOOLEAN ShPointerPrecision, ShSwapButtons;
 extern ULONG ShDoubleClickMs;
 extern SHWINDOW MousePropsWindow;
 VOID MousePropsInitialize(VOID);
+extern SHWINDOW SpeechWindow;               /* speechcpl.c (Milestone 38) */
+VOID SpeechInitialize(VOID);
+extern SHWINDOW GameCtlWindow;              /* gamectl.c (Milestone 38) */
+VOID GameCtlInitialize(VOID);
+
+/* print.c, printers.c (Milestone 38): printers, the spooler, Devices and Printers and the Print dialog */
+typedef struct _PRN_INFO { CHAR Name[64], Uri[200], Status[64]; BOOLEAN Pdf, Default; USHORT Reserved; ULONG Jobs; } PRN_INFO, *PPRN_INFO;
+ULONG   PrnCount(VOID);                          /* 0 is always the Apex PDF Printer */
+ULONG   PrnDefault(VOID);
+BOOLEAN PrnGetInfo(ULONG Index, PPRN_INFO Info);
+LONG    PrnFind(PCSTR Name);                     /* -1: no such printer */
+VOID    PrnSetDefault(ULONG Index);
+LONG    PrnAdd(PCSTR Name, PCSTR Address);       /* Name NULL: "Printer on <host>"; the new index or -1 */
+BOOLEAN PrnRemove(ULONG Index);
+VOID    PrnLastStatus(PCHAR Out, ULONG Size);
+ULONG   PrnStartJob(ULONG Printer, PCSTR Title, PCWSTR Output);   /* a job number (0: failed); Output: the PDF printer's file (NULL: Documents) */
+BOOLEAN PrnAddPage(ULONG Job, const ULONG *Pixels, ULONG Width, ULONG Height, LONG Stride, ULONG Dpi);   /* 0x00RRGGBB, Stride in pixels */
+VOID    PrnEndJob(ULONG Job, BOOLEAN Cancel);
+ULONG   ShPrintText(ULONG Printer, PCSTR Title, PCSTR Text, ULONG Len);   /* pages printed */
+ULONG   ShPrintSurface(ULONG Printer, PCSTR Title, PSURFACE Picture);
+typedef VOID (*SH_PRINT_CALLBACK)(PVOID Context, LONG Printer);           /* -1: cancelled */
+VOID    ShPrintDialog(PSHWINDOW Owner, PCSTR Title, SH_PRINT_CALLBACK Callback, PVOID Context);
+extern SHWINDOW PrintersWindow, PrintDlgWindow;
+VOID    PrintersInitialize(VOID);
 extern ULONG ShClicks, ShKeysPressed;
 extern CHAR ShLastKey[64];
 extern CHAR ShSettingsStatus[96];

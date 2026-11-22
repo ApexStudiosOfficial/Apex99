@@ -64,6 +64,10 @@ static VOID PaintModern(const KE_PANIC_INFO *i, BOOLEAN Blue)
     FontDraw(s, Apxw.FontUi, x, y + 34, t, fg);
     _snprintf(t, sizeof(t), "Stop code: 0x%08X", i->Code);
     FontDraw(s, Apxw.FontUi, x, y + 56, t, dim);
+    if (i->Culprit) {
+        _snprintf(t, sizeof(t), "Where: %s", i->Culprit);
+        FontDraw(s, Apxw.FontUi, x, y + 78, t, dim);
+    }
     Blit(s);
 }
 
@@ -131,7 +135,9 @@ static VOID PaintClassic(const KE_PANIC_INFO *i)
     FontDraw(s, f, x, y, "*  Anything you hadn't saved is lost.", fg); y += 2 * lh;
     _snprintf(t, sizeof(t), "   Details: %08X %08X %08X %08X", (ULONG)i->Parameters[0], (ULONG)i->Parameters[1],
               (ULONG)i->Parameters[2], (ULONG)i->Parameters[3]);
-    FontDraw(s, f, x, y, t, fg); y += 2 * lh;
+    FontDraw(s, f, x, y, t, fg); y += lh;
+    if (i->Culprit) { _snprintf(t, sizeof(t), "   In:      %s", i->Culprit); FontDraw(s, f, x, y, t, fg); }
+    y += lh;
     if (i->Percent < 100) _snprintf(t, sizeof(t), "Saving the crash record: %u%%", i->Percent);
     else if (i->SecondsLeft == 0xFFFFFFFF) strcpy(t, "Turn the computer off and on to continue _");
     else _snprintf(t, sizeof(t), "ApexOS will restart in %u second%s _", i->SecondsLeft, i->SecondsLeft == 1 ? "" : "s");
@@ -169,6 +175,23 @@ VOID ShCrashScreenUpdate(VOID)
 
 /* ------------------------------------------------------------ the report, at the next start */
 static CHAR ReportPath[64];
+
+/* the stack the stop saw, named when this is still the kernel that stopped (Milestone 35) */
+static PCSTR StackText(const CRASH_RECORD *r)
+{
+    static CHAR t[1100];
+    ULONG n = 0, count = MIN(r->FrameCount, (ULONG)CRASH_FRAMES);
+    if (!count) return "";
+    BOOLEAN same = r->KernelStamp && r->KernelStamp == KeKernelStamp();
+    n += _snprintf(t + n, sizeof(t) - n, "\r\nThe stack, innermost first%s:\r\n",
+                   same ? "" : " (ApexOS has been updated since, so only the addresses)");
+    for (ULONG k = 0; k < count && n + 80 < sizeof(t); k++) {
+        CHAR sym[72];
+        if (same) KeLookupReturnAddress((ULONG_PTR)r->Frames[k], sym, sizeof(sym)); else sym[0] = 0;
+        n += _snprintf(t + n, sizeof(t) - n, "  %2u  %016llX  %s\r\n", k, r->Frames[k], sym[0] && sym[0] != '0' ? sym : "");
+    }
+    return t;
+}
 static WCHAR ReportPathW[64];
 static CHAR ReportName[48];
 
@@ -185,10 +208,10 @@ VOID ShCrashReportAtStart(VOID)
     for (ULONG k = 0; k < sizeof(ReportPath); k++) ReportPathW[k] = (WCHAR)(UCHAR)ReportPath[k];
     strncpy(ReportName, rec.Name, sizeof(ReportName) - 1);
 
-    ULONG cap = 2048 + logLen;
+    ULONG cap = 3200 + logLen;
     PCHAR b = ExAllocatePoolWithTag(NonPagedPool, cap, 'hsrC');
     if (b) {
-        ULONG n = (ULONG)_snprintf(b, 2048,
+        ULONG n = (ULONG)_snprintf(b, 3200,
             "ApexOS crash report\r\n"
             "===================\r\n\r\n"
             "When:        %04u-%02u-%02u %02u:%02u:%02u (%u minutes after it started)\r\n"
@@ -196,13 +219,14 @@ VOID ShCrashReportAtStart(VOID)
             "Stop code:   0x%08X (0x%llX, 0x%llX, 0x%llX, 0x%llX)\r\n"
             "Running:     the thread \"%s\", IRQL %u, %u-bit\r\n"
             "%s%s%s"
+            "%s"
             "\r\nThe last lines of the kernel log before it stopped:\r\n"
             "-----------------------------------------------------\r\n",
             rec.Year, rec.Month, rec.Day, rec.Hour, rec.Minute, rec.Second, (ULONG)(rec.UptimeMs / 60000),
             rec.Name, rec.Code, rec.Parameters[0], rec.Parameters[1], rec.Parameters[2], rec.Parameters[3],
             rec.Thread, rec.Irql, rec.Bits,
-            rec.Detail[0] ? "Details:     " : "", rec.Detail, rec.Detail[0] ? "\r\n" : "");
-        n = MIN(n, 2047u);
+            rec.Detail[0] ? "Details:     " : "", rec.Detail, rec.Detail[0] ? "\r\n" : "", StackText(&rec));
+        n = MIN(n, 3199u);
         for (ULONG k = 0; k < logLen; k++) {                      /* the log has bare \n */
             CHAR c = rec.Log[k];
             if (!c) continue;

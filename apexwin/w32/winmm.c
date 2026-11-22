@@ -1,7 +1,7 @@
 /*
  * winmm.c - winmm for Windows programs: waveOut on ApexOS's audio streams, mmio files,
  * the multimedia timers, PlaySound, and honest "no device" answers for MIDI, mixers,
- * wave input, joysticks and MCI.
+ * wave input and MCI (joysticks: xinput.c).
  *
  * waveOut: each open device has a feeder thread of the program's own (callbacks run on
  * it, as Windows runs them on a thread of the process). It converts queued buffers to
@@ -463,10 +463,6 @@ UINT WINAPI winmm_mixerGetLineControlsA(HANDLE h, PVOID l, DWORD f) { UNREFERENC
 UINT WINAPI winmm_mixerGetControlDetailsA(HANDLE h, PVOID l, DWORD f) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(l); UNREFERENCED_PARAMETER(f); return MMSYSERR_INVALHANDLE; }
 UINT WINAPI winmm_mixerSetControlDetails(HANDLE h, PVOID l, DWORD f) { UNREFERENCED_PARAMETER(h); UNREFERENCED_PARAMETER(l); UNREFERENCED_PARAMETER(f); return MMSYSERR_INVALHANDLE; }
 UINT WINAPI winmm_auxGetNumDevs(VOID) { return 0; }
-UINT WINAPI winmm_joyGetNumDevs(VOID) { return 0; }
-UINT WINAPI winmm_joyGetPos(UINT j, PVOID p) { UNREFERENCED_PARAMETER(j); UNREFERENCED_PARAMETER(p); return 167; /* JOYERR_UNPLUGGED */ }
-UINT WINAPI winmm_joyGetPosEx(UINT j, PVOID p) { UNREFERENCED_PARAMETER(j); UNREFERENCED_PARAMETER(p); return 167; }
-UINT WINAPI winmm_joyGetDevCapsA(UINT_PTR j, PVOID p, UINT n) { UNREFERENCED_PARAMETER(j); UNREFERENCED_PARAMETER(p); UNREFERENCED_PARAMETER(n); return 167; }
 
 /* MCI: no devices, and it says so */
 DWORD WINAPI winmm_mciSendCommandA(UINT id, UINT m, DWORD_PTR f, DWORD_PTR p) { UNREFERENCED_PARAMETER(id); UNREFERENCED_PARAMETER(m); UNREFERENCED_PARAMETER(f); UNREFERENCED_PARAMETER(p); return 263; /* MCIERR_INVALID_DEVICE_NAME */ }

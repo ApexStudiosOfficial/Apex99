@@ -553,6 +553,23 @@ static VOID InputDone(PVOID Ctx, PCSTR Text, BOOLEAN Checked)
     if (copy) ExFreePool(copy);
     ExFreePool(c);
 }
+static VOID PrintDlgDone(PVOID Ctx, LONG Printer)
+{
+    WOW_CB *c = Ctx;
+    ULONG a[2] = { c->Ctx, (ULONG)Printer };
+    if (c->Fn) WowCall32(c->Fn, a, 2);
+    ExFreePool(c);
+}
+ULONGLONG WowC_ShPrintDialog(PULONG a, PULONG Pop)
+{
+    UNREFERENCED_PARAMETER(Pop);
+    /* (Owner, Title, Callback, Context) - Milestone 38 */
+    WOW_CB *c = NewCb(a[2], a[3]);
+    PSHWINDOW owner = WowWin64(a[0]);
+    ShPrintDialog(owner, PTR(a[1]), c ? PrintDlgDone : NULL, c);
+    WowWinBack(a[0]);
+    return 0;
+}
 ULONGLONG WowC_ShInputBox(PULONG a, PULONG Pop)
 {
     UNREFERENCED_PARAMETER(Pop);

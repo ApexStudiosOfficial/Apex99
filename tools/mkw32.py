@@ -17,7 +17,7 @@ DLLS = ['kernel32', 'user32', 'gdi32', 'msvcrt', 'comdlg32', 'shell32', 'advapi3
         'ws2_32', 'ddraw', 'dsound', 'dinput', 'olepro32', 'msacm32', 'hhctrl', 'riched20', 'riched32', 'psapi',
         'setupapi', 'wininet', 'urlmon', 'rpcrt4', 'gdiplus', 'secur32', 'crypt32', 'opengl32', 'glu32', 'dbghelp',
         'userenv', 'powrprof', 'netapi32', 'iphlpapi', 'dwmapi', 'oledlg', 'msvfw32', 'avifil32', 'lz32', 'dciman32', 'shcore',
-        'sensapi', 'wintrust', 'bcrypt']
+        'sensapi', 'wintrust', 'bcrypt', 'xinput']
 
 # exports whose names aren't C identifiers: export name -> C name
 OLDNAMES = set('''access chdir chmod chsize close creat cwait dup dup2 ecvt eof execl execle execlp execv execve execvp
@@ -108,6 +108,8 @@ ORDINALS = {
                 111: 'WSAGetLastError', 112: 'WSASetLastError', 115: 'WSAStartup', 116: 'WSACleanup', 151: '__WSAFDIsSet'},
 }
 ORDINALS['ws2_32'] = ORDINALS['wsock32']
+ORDINALS['xinput'] = {2: 'XInputGetState', 3: 'XInputSetState', 4: 'XInputGetCapabilities', 5: 'XInputEnable',
+                      7: 'XInputGetBatteryInformation', 8: 'XInputGetKeystroke', 100: 'XInputGetStateEx'}
 ORDINALS['dsound'] = {1: 'DirectSoundCreate', 2: 'DirectSoundEnumerateA', 3: 'DirectSoundEnumerateW', 4: 'DllCanUnloadNow',
                       6: 'DirectSoundCaptureCreate', 7: 'DirectSoundCaptureEnumerateA', 8: 'DirectSoundCaptureEnumerateW',
                       11: 'DirectSoundCreate8', 12: 'DirectSoundCaptureCreate8'}
