@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE    := 31
+MILESTONE    := 32
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -290,7 +290,7 @@ $(B)/APEXKRNL.EXE: $(KERNEL_LINK) tools/kmerge.ld
 
 # ------------------------------------------------------------------ CD image
 WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
-$(B)/ApexOS-Full-$(ARCH).iso: $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN

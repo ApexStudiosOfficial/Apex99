@@ -144,7 +144,11 @@ typedef struct _SH_SETTINGS {
     ULONG DeskSort;             /* 0 name, 1 size, 2 type, 3 date */
     BOOLEAN DeskHideIcons;
     BOOLEAN DeskAutoArrange;    /* FALSE: icons stay where they're put (on a grid) */
+    ULONG DeskIcons;            /* DESKICON_* shown on the desktop (Milestone 32) */
 } SH_SETTINGS;
+enum { DESKICON_COMPUTER = 1, DESKICON_USER = 2, DESKICON_EXPLORER = 4, DESKICON_GARBAGE = 8,
+       DESKICON_DEFAULT = DESKICON_COMPUTER | DESKICON_GARBAGE };
+VOID ShSetDesktopIcons(ULONG Icons);   /* DESKICON_* bits: shows them, and saves the choice */
 extern SH_SETTINGS ShSettings;
 
 typedef struct _SH_COLORS {
@@ -617,10 +621,12 @@ BOOLEAN  LogonNeedsFrame(VOID);                   /* the lock screen's clock or 
 BOOLEAN  ShLogonBoxStyle(VOID);                   /* the Log On box instead of the Welcome screen (logon.ini) */
 NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box);
 /* the boot screen's and login screen's looks (bootstyle.c, Milestone 26) */
-enum { SCREEN_FLUENT, SCREEN_METRO8, SCREEN_METRO10, SCREEN_AERO, SCREEN_XP, SCREEN_STYLES };
+enum { SCREEN_FLUENT, SCREEN_METRO8, SCREEN_METRO10, SCREEN_AERO, SCREEN_XP, SCREEN_STYLES,
+       SCREEN_MATCH = SCREEN_STYLES };        /* login screen only: the theme's own (the default, Milestone 32) */
 extern PCSTR const ShScreenStyleNames[SCREEN_STYLES];
 ULONG    ShBootScreenStyle(VOID);
-ULONG    ShLoginScreenStyle(VOID);
+ULONG    ShLoginScreenStyle(VOID);                /* the look in use (SCREEN_MATCH worked out) */
+ULONG    ShLoginScreenChoice(VOID);               /* what's chosen: one of the looks, or SCREEN_MATCH */
 NTSTATUS ShSetBootScreenStyle(ULONG Style);       /* STATUS_NOT_FOUND: saved, but not started from an installed ApexOS */
 NTSTATUS ShSetLoginScreenStyle(ULONG Style);
 extern SHWINDOW LogonStyleWindow;

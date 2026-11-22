@@ -5,7 +5,8 @@
  *   Metro Classic Windows 8's
  *   Metro 2015    Windows 10's
  *   Aero          Windows Vista / 7's
- *   Kid's Toy     Windows XP's
+ *   Kid's Toy     after Windows XP's (our own toy-box look since Milestone 32)
+ *   (login only)  Match the theme: the default since Milestone 32
  *
  * Both are the computer's settings, kept with the Login Box choice in C:\ApexOS\logon.ini.
  * The boot screen shows before any disk can be read, so its choice also goes into the boot
@@ -17,7 +18,7 @@
 
 PCSTR const ShScreenStyleNames[SCREEN_STYLES] = {
     "Fluent - Windows 11 style", "Metro Classic - Windows 8 style", "Metro 2015 - Windows 10 style",
-    "Aero - Windows Vista/7 style", "Kid's Toy - Windows XP style",
+    "Aero - Windows Vista/7 style", "Kid's Toy - after Windows XP",
 };
 
 static const WCHAR LogonIni[] = L"C:\\ApexOS\\logon.ini";
@@ -27,13 +28,13 @@ static VOID ReadIni(BOOLEAN *Box, ULONG *Boot, ULONG *Login)
 {
     PCHAR d;
     ULONG n;
-    *Box = FALSE; *Boot = SCREEN_FLUENT; *Login = SCREEN_FLUENT;
+    *Box = FALSE; *Boot = SCREEN_FLUENT; *Login = SCREEN_MATCH;
     if (!NT_SUCCESS(IoReadWholeFile(LogonIni, (PVOID *)&d, &n))) return;
     for (ULONG i = 0; i < n; i++) {
         if (i && d[i - 1] != '\n') continue;
         if (i + 9 <= n && !_strnicmp(d + i, "Style=Box", 9)) *Box = TRUE;
         if (i + 12 <= n && !_strnicmp(d + i, "BootScreen=", 11) && d[i + 11] >= '0' && d[i + 11] < '0' + SCREEN_STYLES) *Boot = (ULONG)(d[i + 11] - '0');
-        if (i + 13 <= n && !_strnicmp(d + i, "LoginScreen=", 12) && d[i + 12] >= '0' && d[i + 12] < '0' + SCREEN_STYLES) *Login = (ULONG)(d[i + 12] - '0');
+        if (i + 13 <= n && !_strnicmp(d + i, "LoginScreen=", 12) && d[i + 12] >= '0' && d[i + 12] <= '0' + SCREEN_MATCH) *Login = (ULONG)(d[i + 12] - '0');
     }
     ExFreePool(d);
 }
@@ -56,10 +57,23 @@ BOOLEAN ShLogonBoxStyle(VOID)
     BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return b;
 }
 ULONG ShBootScreenStyle(VOID) { BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return x; }
-ULONG ShLoginScreenStyle(VOID) { BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return y; }
+ULONG ShLoginScreenChoice(VOID) { BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return y; }
+/* "Match the theme": the look of the theme last used on this computer */
+ULONG ShLoginScreenStyle(VOID)
+{
+    ULONG y = ShLoginScreenChoice();
+    if (y != SCREEN_MATCH) return y;
+    switch (ShStyle) {
+    case STYLE_FLUENT: return SCREEN_FLUENT;
+    case STYLE_METRO: return ShLook == LOOK_METRO10 ? SCREEN_METRO10 : SCREEN_METRO8;
+    case STYLE_LUNA: return SCREEN_XP;
+    case STYLE_CLASSIC: return SCREEN_AERO;
+    default: return SCREEN_AERO;
+    }
+}
 
 NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box) { BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return WriteIni(Box, x, y); }
-NTSTATUS ShSetLoginScreenStyle(ULONG Style) { if (ShEffectiveEdition() == ED_SERVER) return STATUS_NOT_SUPPORTED; BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return WriteIni(b, x, MIN(Style, SCREEN_STYLES - 1u)); }
+NTSTATUS ShSetLoginScreenStyle(ULONG Style) { if (ShEffectiveEdition() == ED_SERVER) return STATUS_NOT_SUPPORTED; BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return WriteIni(b, x, MIN(Style, (ULONG)SCREEN_MATCH)); }
 
 /* ------------------------------------------------------------ the boot files */
 #define LDR_LBA         1           /* as Setup lays them out (setup.c) */

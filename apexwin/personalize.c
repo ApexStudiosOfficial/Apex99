@@ -7,15 +7,15 @@
 #include "shell.h"
 
 enum { EL_THEME = 200, EL_PAGEPREV = 190, EL_PAGENEXT, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_DARKAPPS, EL_LINK = 40, EL_TAB = 50,
-       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120, CMD_ICONS = 140 };
+       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120, CMD_ICONS = 140, CMD_DESKICON = 150 };
 
 /* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
-static ULONG BootStyle, LoginStyle;
+static ULONG BootStyle, LoginStyle;          /* LoginStyle: may be SCREEN_MATCH */
 static BOOLEAN LoginBox;
 static CHAR ScreenNote[160];
 static PCSTR const ScreenShort[SCREEN_STYLES] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
                                                   "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)" };
-static VOID ReadScreens(VOID) { BootStyle = ShBootScreenStyle(); LoginStyle = ShLoginScreenStyle(); LoginBox = ShLogonBoxStyle(); }
+static VOID ReadScreens(VOID) { BootStyle = ShBootScreenStyle(); LoginStyle = ShLoginScreenChoice(); LoginBox = ShLogonBoxStyle(); }
 
 #define TILE_W  176
 #define TILE_H  150
@@ -253,7 +253,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDraw(s, Apxw.FontUi, x, sy + 36, "Boot screen:", RGB(40, 52, 68));
     ShDrawCombo(s, BootCombo(c), ScreenShort[BootStyle], w->Hot == EL_BOOT, TRUE);
     FontDraw(s, Apxw.FontUi, c.left + 330, sy + 36, "Login screen:", LoginBox ? RGB(150, 156, 166) : RGB(40, 52, 68));
-    ShDrawCombo(s, LoginCombo(c), ScreenShort[LoginStyle], w->Hot == EL_LOGIN && !LoginBox, !LoginBox);
+    ShDrawCombo(s, LoginCombo(c), LoginStyle >= SCREEN_STYLES ? "Match the theme" : ScreenShort[LoginStyle], w->Hot == EL_LOGIN && !LoginBox, !LoginBox);
     if (LoginBox) {                                   /* the Login Box replaces the screen: say how to have it back */
         RECT l = LoginLink(c);
         FontDrawFit(s, Apxw.FontSmall, l.left, l.top + 12, "The Login Box is on, so the login screen isn't used. Click here to turn on Login Screen.",
@@ -366,12 +366,14 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         ShApplyGlass(ShSettings.Intensity, !ShSettings.Transparency);
         ShSaveSettings();
     } else if (id == EL_BOOT || id == EL_LOGIN) {
-        static SH_MENU_ITEM m[SCREEN_STYLES];
+        static SH_MENU_ITEM m[SCREEN_STYLES + 1];
         ULONG cur = id == EL_BOOT ? BootStyle : LoginStyle;
+        int n = 0;
+        if (id == EL_LOGIN) m[n++] = (SH_MENU_ITEM){ "Match the theme", CMD_LOGIN + SCREEN_MATCH, FALSE, cur == SCREEN_MATCH, .Radio = TRUE };
         for (int i = 0; i < SCREEN_STYLES; i++)
-            m[i] = (SH_MENU_ITEM){ ShScreenStyleNames[i], (id == EL_BOOT ? CMD_BOOT : CMD_LOGIN) + i, FALSE, cur == (ULONG)i, .Radio = TRUE };
+            m[n++] = (SH_MENU_ITEM){ ShScreenStyleNames[i], (id == EL_BOOT ? CMD_BOOT : CMD_LOGIN) + i, FALSE, cur == (ULONG)i, .Radio = TRUE };
         RECT r = id == EL_BOOT ? BootCombo(ShClientRect(w)) : LoginCombo(ShClientRect(w));
-        ShShowPopupMenu(w, m, SCREEN_STYLES, r.left, r.bottom + 1);
+        ShShowPopupMenu(w, m, (ULONG)n, r.left, r.bottom + 1);
         return;
     } else if (id == EL_EXIT) {
         static SH_MENU_ITEM m[EXIT_STYLES + 1];
@@ -386,11 +388,17 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         ShOpenWindow(&LogonStyleWindow);
         return;
     } else if (id == EL_LINK + 4) {                   /* Icons (Milestone 29): each era's set, or the theme's */
-        static SH_MENU_ITEM m[ICONSET_COUNT];
+        static SH_MENU_ITEM m[ICONSET_COUNT + 6];
+        int n = 0;
         for (int i = 0; i < ICONSET_COUNT; i++)
-            m[i] = (SH_MENU_ITEM){ ShIconSetNames[i], CMD_ICONS + i, FALSE, ShIconSet == (ULONG)i, .Radio = TRUE };
+            m[n++] = (SH_MENU_ITEM){ ShIconSetNames[i], CMD_ICONS + i, FALSE, ShIconSet == (ULONG)i, .Radio = TRUE };
+        /* and which icons the desktop shows (Milestone 32) */
+        m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+        static const PCSTR deskIcons[4] = { "Computer on the desktop", "User folder on the desktop", "File Explorer on the desktop",
+                                            "Garbage Bin on the desktop" };
+        for (int k = 0; k < 4; k++) m[n++] = (SH_MENU_ITEM){ deskIcons[k], CMD_DESKICON + k, FALSE, (ShSettings.DeskIcons >> k) & 1 };
         RECT r = LinkRect(ShClientRect(w), 4);
-        ShShowPopupMenu(w, m, ICONSET_COUNT, r.left, r.top - 4 - ICONSET_COUNT * 24);
+        ShShowPopupMenu(w, m, (ULONG)n, r.left, r.top - 4 - ICONSET_COUNT * 24 - 5 * 24);
         return;
     } else if (id >= EL_LINK && id < EL_LINK + 4) {
         static PSHWINDOW const targets[4] = { &BackgroundWindow, &WindowColorWindow, &SoundsWindow, &ScreenSaverWindow };
@@ -434,6 +442,10 @@ static VOID OpenedP(PSHWINDOW w)
 
 static VOID ScreenCommand(PSHWINDOW w, int Cmd)
 {
+    if (Cmd >= CMD_DESKICON && Cmd < CMD_DESKICON + 4) {
+        ShSetDesktopIcons(ShSettings.DeskIcons ^ (1u << (Cmd - CMD_DESKICON)));
+        return;
+    }
     if (Cmd >= CMD_ICONS && Cmd < CMD_ICONS + ICONSET_COUNT) {
         ShSetIconSet((ULONG)(Cmd - CMD_ICONS));
         ShSaveSettings();
@@ -455,7 +467,7 @@ static VOID ScreenCommand(PSHWINDOW w, int Cmd)
     }
     BOOLEAN boot = Cmd >= CMD_BOOT && Cmd < CMD_BOOT + SCREEN_STYLES;
     ULONG style = (ULONG)(Cmd - (boot ? CMD_BOOT : CMD_LOGIN));
-    if (style >= SCREEN_STYLES) return;
+    if (style > (boot ? SCREEN_STYLES - 1u : (ULONG)SCREEN_MATCH)) return;
     if (!ShIsAdmin()) {
         ShErrorBox(w, "Personalize", "The boot and login screens are the computer's: only an administrator can change them.");
         return;

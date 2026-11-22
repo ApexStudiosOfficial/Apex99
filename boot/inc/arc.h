@@ -15,7 +15,7 @@
 #define LOADER_BLOCK_MAGIC      0x42585041u   /* 'APXB' */
 #define LOADER_BLOCK_PHYS       0x00022000u
 #define LOADER_STACK_PHYS       0x00090000u
-#define LOADER_PAGEDIR_PHYS     0x00030000u
+#define LOADER_PAGEDIR_PHYS     0x00060000u   /* not 0x30000: SMM firmware may lock 0x30000-0x4FFFF (the default SMBASE) */
 #define LOADER_FILEBUF_PHYS     0x00800000u
 #define KSEG0_BASE              0x80000000u
 

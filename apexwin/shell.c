@@ -30,9 +30,9 @@ enum {
     DESK_SORT_NAME, DESK_SORT_SIZE, DESK_SORT_TYPE, DESK_SORT_DATE, DESK_PASTE, DESK_NEWFOLDER, DESK_NEWTEXT,
     DESK_OPEN, DESK_OPENNOTEPAD, DESK_CUT, DESK_COPY, DESK_DELETE, DESK_RENAME, DESK_PROPERTIES,
     DESK_SOUNDS, DESK_MUTE, DESK_VOLUME, DESK_SHOWDESK, DESK_TBPROPS, DESK_CLOSEWIN, DESK_MINWIN, DESK_RESTOREWIN, DESK_RESOLUTION, DESK_TASKMGR, DESK_EMPTYGARBAGE, DESK_DELETENOW,
-    DESK_AUTOARRANGE, DESK_SELECTALL, DESK_OPENLOCATION,
+    DESK_AUTOARRANGE, DESK_SELECTALL, DESK_OPENLOCATION, DESK_DESKICON, DESK_DESKICON_LAST = DESK_DESKICON + 3,
 };
-enum { DK_COMPUTER, DK_SETUP, DK_GARBAGE, DK_ITEM };       /* desktop icon kinds */
+enum { DK_COMPUTER, DK_USER, DK_EXPLORER, DK_SETUP, DK_GARBAGE, DK_ITEM };       /* desktop icon kinds (User, Explorer: Milestone 32) */
 typedef enum { CUR_ARROW, CUR_WE, CUR_NS, CUR_NWSE, CUR_NESW } CURSOR_KIND;
 typedef enum { DRAG_NONE, DRAG_MOVE_WIN, DRAG_RESIZE, DRAG_CLIENT, DRAG_VOLUME, DRAG_FILES, DRAG_DESKPRESS, DRAG_BAND, DRAG_MENUSCROLL, DRAG_ACSLIDER, DRAG_GADGET } DRAG_MODE;
 
@@ -103,7 +103,7 @@ const APX_THEME ShThemes[SH_THEME_COUNT] = {
 };
 ULONG ShLook;
 
-SH_SETTINGS ShSettings = { SH_DEFAULT_THEME, 55, TRUE, 1, 0, FALSE };
+SH_SETTINGS ShSettings = { SH_DEFAULT_THEME, 55, TRUE, 1, 0, FALSE, FALSE, DESKICON_DEFAULT };
 SH_COLORS ShColors;
 CHAR ShSettingsStatus[96];
 
@@ -518,6 +518,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "SortBy") && v <= 3) ShSettings.DeskSort = v;
         else if (!_stricmp(buf, "HideIcons")) ShSettings.DeskHideIcons = v != 0;
         else if (!_stricmp(buf, "AutoArrange")) ShSettings.DeskAutoArrange = v != 0;
+        else if (!_stricmp(buf, "DesktopIcons")) ShSettings.DeskIcons = v & 15;
         else if (!_stricmp(buf, "AutoHide")) ShTaskbar.AutoHide = v != 0;
         else if (!_stricmp(buf, "Width") && v >= 640 && v <= 4096) ShSavedResW = v;
         else if (!_stricmp(buf, "Scale") && (v == 100 || v == 125 || v == 150 || v == 200)) ShDisplayScale = v;
@@ -566,10 +567,10 @@ NTSTATUS ShSaveSettings(VOID)
         int n = _snprintf(text, sizeof(text),
                           "; ApexOS settings (the registry arrives later)\r\n"
                           "[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\nGlassIntensity=%u\r\nGlassTransparency=%u\r\n"
-                          "[Desktop]\r\nIconSize=%u\r\nSortBy=%u\r\nHideIcons=%u\r\nAutoArrange=%u\r\n",
+                          "[Desktop]\r\nIconSize=%u\r\nSortBy=%u\r\nHideIcons=%u\r\nAutoArrange=%u\r\nDesktopIcons=%u\r\n",
                           ShSettings.Theme, ShThemes[ShSettings.Theme].Name, ShSettings.Intensity,
                           ShSettings.Transparency ? 1 : 0, ShSettings.DeskIconSize, ShSettings.DeskSort,
-                          ShSettings.DeskHideIcons ? 1 : 0, ShSettings.DeskAutoArrange ? 1 : 0);
+                          ShSettings.DeskHideIcons ? 1 : 0, ShSettings.DeskAutoArrange ? 1 : 0, ShSettings.DeskIcons);
         n += _snprintf(text + n, sizeof(text) - n, "[Display]\r\n");
         if (ShSavedResW) n += _snprintf(text + n, sizeof(text) - n, "Width=%u\r\nHeight=%u\r\n", ShSavedResW, ShSavedResH);
         n += _snprintf(text + n, sizeof(text) - n, "Scale=%u\r\n", ShDisplayScale);
@@ -1694,6 +1695,8 @@ static PAPXIMAGE DeskIcon(DESK_ITEM *d)
         if (DeskItemPath((int)(d - Desk), p, ARRAYSIZE(p))) return ShShortcutIcon(p, TRUE);
     }
     if (d->Kind == DK_COMPUTER) return ShIcons.Pc;
+    if (d->Kind == DK_USER) return ShIcons.Users;
+    if (d->Kind == DK_EXPLORER) return ShIcons.Folder;
     if (d->Kind == DK_SETUP) return ShIcons.Setup;
     if (d->Kind == DK_GARBAGE) return ShGarbageCount() ? ShIcons.GarbageFull : ShIcons.Garbage;
     if (d->Attr & FILE_ATTRIBUTE_DIRECTORY) return ShIcons.Folder;
@@ -2686,11 +2689,26 @@ static VOID ReloadDesktop(VOID)
     WCHAR focus[128] = L"";
     if (IconSelected >= 0 && IconSelected < DeskCount) wcscpy(focus, Desk[IconSelected].Name);
     DeskCount = 0;
-    memset(Desk, 0, sizeof(DESK_ITEM) * 3);
-    Desk[DeskCount].Kind = DK_COMPUTER;
-    wcscpy(Desk[DeskCount].Name, L"Computer");
-    strcpy(Desk[DeskCount++].Utf8, "Computer");
-    if (!KeHasBootOption("/NODISK")) {
+    memset(Desk, 0, sizeof(DESK_ITEM) * 5);
+    if (ShSettings.DeskIcons & DESKICON_COMPUTER) {
+        Desk[DeskCount].Kind = DK_COMPUTER;
+        wcscpy(Desk[DeskCount].Name, L"Computer");
+        strcpy(Desk[DeskCount++].Utf8, "Computer");
+    }
+    WCHAR home[260];
+    if ((ShSettings.DeskIcons & DESKICON_USER) && ShGetUserFolder(NULL, home, ARRAYSIZE(home), FALSE)) {
+        /* the user's own folder, under their name, as Windows shows it */
+        PCSTR who = ShCurrentAccount >= 0 && ShCurrentAccount < (int)ShAccountCount ? ShAccounts[ShCurrentAccount].Name : "User";
+        Desk[DeskCount].Kind = DK_USER;
+        Utf8ToWide(Desk[DeskCount].Name, ARRAYSIZE(Desk[DeskCount].Name), who);
+        strncpy(Desk[DeskCount++].Utf8, who, sizeof(Desk[0].Utf8) - 1);
+    }
+    if (ShSettings.DeskIcons & DESKICON_EXPLORER) {
+        Desk[DeskCount].Kind = DK_EXPLORER;
+        wcscpy(Desk[DeskCount].Name, L"File Explorer");
+        strcpy(Desk[DeskCount++].Utf8, "File Explorer");
+    }
+    if ((ShSettings.DeskIcons & DESKICON_GARBAGE) && !KeHasBootOption("/NODISK")) {
         Desk[DeskCount].Kind = DK_GARBAGE;
         wcscpy(Desk[DeskCount].Name, L"Garbage Bin");
         strcpy(Desk[DeskCount++].Utf8, "Garbage Bin");
@@ -2829,6 +2847,12 @@ static VOID OpenDeskItem(int i)
 {
     if (i < 0 || i >= DeskCount) return;
     if (Desk[i].Kind == DK_COMPUTER) { ExplorerOpenNew(); return; }
+    if (Desk[i].Kind == DK_USER) {
+        WCHAR home[260];
+        if (ShGetUserFolder(NULL, home, ARRAYSIZE(home), TRUE)) ExplorerOpenFolder(home);
+        return;
+    }
+    if (Desk[i].Kind == DK_EXPLORER) { ShLaunch("fileexplorer.exe"); return; }
     if (Desk[i].Kind == DK_SETUP) { ShOpenWindow(&SetupWindow); return; }
     if (Desk[i].Kind == DK_GARBAGE) { ShOpenWindow(&GarbageWindow); return; }
     WCHAR p[260];
@@ -2895,6 +2919,9 @@ static VOID DesktopCommand(int Cmd)
         ShSettings.DeskHideIcons = FALSE;
         ShSaveSettings();
         InvalidateDesktop();
+        break;
+    case DESK_DESKICON: case DESK_DESKICON + 1: case DESK_DESKICON + 2: case DESK_DESKICON_LAST:
+        ShSetDesktopIcons(ShSettings.DeskIcons ^ (1u << (Cmd - DESK_DESKICON)));
         break;
     case DESK_SHOWICONS:
         ShSettings.DeskHideIcons = !ShSettings.DeskHideIcons;
@@ -2970,7 +2997,7 @@ static VOID DesktopContextMenu(int Icon, LONG x, LONG y)
         if (d->Kind == DK_COMPUTER) {
             static const SH_MENU_ITEM m[] = { { "Open", DESK_OPEN, .Bold = TRUE }, { NULL, 0 }, { "Properties", DESK_PROPERTIES } };
             ShShowPopupMenu(NULL, m, ARRAYSIZE(m), x, y);
-        } else if (d->Kind == DK_SETUP) {
+        } else if (d->Kind == DK_SETUP || d->Kind == DK_USER || d->Kind == DK_EXPLORER) {
             static const SH_MENU_ITEM m[] = { { "Open", DESK_OPEN, .Bold = TRUE } };
             ShShowPopupMenu(NULL, m, ARRAYSIZE(m), x, y);
         } else if (d->Kind == DK_GARBAGE) {
@@ -2991,7 +3018,7 @@ static VOID DesktopContextMenu(int Icon, LONG x, LONG y)
         return;
     }
     /* the desktop background: View, Sort by, Refresh, Paste, New, Personalize */
-    static SH_MENU_ITEM view[7], sort[4], newm[3], m[12];
+    static SH_MENU_ITEM view[12], sort[4], newm[3], m[12];
     ULONG sz = ShSettings.DeskIconSize;
     view[0] = (SH_MENU_ITEM){ "Large icons", DESK_VIEW_LARGE, FALSE, sz == 2, .Radio = TRUE };
     view[1] = (SH_MENU_ITEM){ "Medium icons", DESK_VIEW_MEDIUM, FALSE, sz == 1, .Radio = TRUE };
@@ -2999,6 +3026,9 @@ static VOID DesktopContextMenu(int Icon, LONG x, LONG y)
     view[3] = (SH_MENU_ITEM){ NULL, 0 };
     view[4] = (SH_MENU_ITEM){ "Auto arrange icons", DESK_AUTOARRANGE, FALSE, ShSettings.DeskAutoArrange };
     view[5] = (SH_MENU_ITEM){ "Show desktop icons", DESK_SHOWICONS, FALSE, !ShSettings.DeskHideIcons };
+    view[6] = (SH_MENU_ITEM){ NULL, 0 };                  /* which icons (Milestone 32) */
+    static const PCSTR deskIcons[4] = { "Computer", "User folder", "File Explorer", "Garbage Bin" };
+    for (int k = 0; k < 4; k++) view[7 + k] = (SH_MENU_ITEM){ deskIcons[k], DESK_DESKICON + k, FALSE, (ShSettings.DeskIcons >> k) & 1 };
     static const PCSTR sorts[] = { "Name", "Size", "Item type", "Date modified" };
     for (ULONG i = 0; i < 4; i++)
         sort[i] = (SH_MENU_ITEM){ sorts[i], DESK_SORT_NAME + (int)i, FALSE, ShSettings.DeskSort == i, .Radio = TRUE };
@@ -3007,7 +3037,7 @@ static VOID DesktopContextMenu(int Icon, LONG x, LONG y)
     newm[1] = (SH_MENU_ITEM){ NULL, 0 };
     newm[2] = (SH_MENU_ITEM){ "Text Document", DESK_NEWTEXT, !disk };
     ULONG n = 0;
-    m[n++] = (SH_MENU_ITEM){ "View", 0, .Sub = view, .SubCount = 6 };
+    m[n++] = (SH_MENU_ITEM){ "View", 0, .Sub = view, .SubCount = 11 };
     m[n++] = (SH_MENU_ITEM){ "Sort by", 0, .Sub = sort, .SubCount = 4 };
     m[n++] = (SH_MENU_ITEM){ "Refresh", DESK_REFRESH };
     m[n++] = (SH_MENU_ITEM){ NULL, 0 };
@@ -4826,4 +4856,12 @@ VOID DesktopThread(PVOID Context)
         }
         if (!AnimStep()) Flush();          /* the rest waits while a window animates */
     }
+}
+
+/* Milestone 32: which of Computer, the user's folder, File Explorer and the Garbage Bin the desktop shows */
+VOID ShSetDesktopIcons(ULONG Icons)
+{
+    ShSettings.DeskIcons = Icons & 15;
+    ReloadDesktop();
+    ShSaveSettings();
 }

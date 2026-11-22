@@ -29,7 +29,7 @@ static BOOLEAN Liquid(VOID) { return ShStyle == STYLE_AERO && ShLook == LOOK_LIQ
 static BOOLEAN Aqua(VOID) { return ShStyle == STYLE_AERO && ShLook == LOOK_AQUA; }
 BOOLEAN StyOwnCaptionButtons(VOID) { return Liquid() || Aqua(); }
 ULONG StyClassicFace(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : ShLook == LOOK_80S ? RGB(255, 255, 255) : RGB(192, 192, 192); }
-static ULONG Face(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : ShLook == LOOK_80S ? RGB(255, 255, 255) : Face(); }
+static ULONG Face(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : ShLook == LOOK_80S ? RGB(255, 255, 255) : RGB(192, 192, 192); }
 ULONG StyClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : RGB(0, 0, 128); }
 static ULONG ClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : RGB(0, 0, 128); }
 static ULONG LunaHot(VOID) { return Cow() ? (ShColors.Accent | 0xFF000000) : RGB(49, 106, 197); }
