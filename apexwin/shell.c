@@ -230,6 +230,7 @@ VOID ShSetClipboardText(PCSTR Text, ULONG Length)
     if (ClipText) ExFreePool(ClipText);
     ClipText = copy;
     ClipLen = Length;
+    if (Length) ShClipHistoryAdd(Text, Length);        /* Win+V (Milestone 36) */
 }
 
 PCSTR ShGetClipboardText(PULONG Length)
@@ -883,6 +884,15 @@ static PSHWINDOW TopWindow(VOID)
 }
 
 BOOLEAN ShIsActive(PSHWINDOW w) { return TopWindow() == w; }
+PSHWINDOW ShTopWindow(VOID) { return DesktopFocused ? NULL : TopWindow(); }
+
+/* a key press as if typed into that window (clipboard history's Ctrl+V) */
+VOID ShSendKey(PSHWINDOW w, USHORT Code, BOOLEAN E0, CHAR Ch, BOOLEAN Shift, BOOLEAN Ctrl, BOOLEAN Alt)
+{
+    if (!w || !w->Key) return;
+    KEY_EVENT ev = { Code, E0, Ch, Shift, Ctrl, Alt };
+    w->Key(w, &ev);
+}
 
 /* the programs that are open (Task Manager's Applications tab) */
 int ShOpenWindows(PSHWINDOW *Out, int Max)
@@ -3558,6 +3568,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
         else if (code == 0x31) ShAcShow(1);                  /* Win+N */
         else if (code == 0x12) ShLaunchProgram(ShFindProgram("explorer.exe"));
         else if (code == 0x13) { ToggleMenu(FALSE); ShShowRunDialog(); }
+        else if (code == 0x2F) { ToggleMenu(FALSE); ShShowClipHistory(); }          /* Win+V (Milestone 36) */
         return;
     }
     if (PopupOpen) {
@@ -4792,6 +4803,7 @@ VOID DesktopThread(PVOID Context)
     DisplayInitialize();
     TaskbarPropsInitialize();
     DateTimeInitialize();
+    ClipHistoryInitialize();
     MousePropsInitialize();
     SystemRestoreInitialize();
     ThemeCreatorInitialize();
@@ -4842,6 +4854,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&DisplayWindow);
     ShRegisterWindow(&TaskbarPropsWindow);
     ShRegisterWindow(&DateTimeWindow);
+    ShRegisterWindow(&ClipHistoryWindow);
     ShRegisterWindow(&MousePropsWindow);
     ShRegisterWindow(&SystemRestoreWindow);
     ShRegisterWindow(&ThemeCreatorWindow);

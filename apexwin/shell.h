@@ -791,6 +791,13 @@ PCSTR DtZoneName(int Zone);
 int  DtCurrentZone(VOID);
 VOID DtSetZone(int Zone);
 VOID InvalidateTaskbarClock(VOID);
+/* cliphist.c (Milestone 36): Win+V */
+extern SHWINDOW ClipHistoryWindow;
+VOID ClipHistoryInitialize(VOID);
+VOID ShClipHistoryAdd(PCSTR Text, ULONG Length);
+VOID ShShowClipHistory(VOID);
+PSHWINDOW ShTopWindow(VOID);                   /* the active window, NULL when the desktop has the focus */
+VOID ShSendKey(PSHWINDOW w, USHORT Code, BOOLEAN E0, CHAR Ch, BOOLEAN Shift, BOOLEAN Ctrl, BOOLEAN Alt);
 VOID TaskbarPropsInitialize(VOID);
 /* your own colours and background (appearance.c) */
 enum { WS_THEME, WS_BUILTIN, WS_FILE, WS_COLOR };                 /* where the wallpaper comes from */
