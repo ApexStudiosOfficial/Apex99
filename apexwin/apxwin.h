@@ -1,0 +1,114 @@
+/*
+ * apxwin.h - ApexWin, the ApexOS graphics and windowing subsystem
+ * (the counterpart of NT's win32k: GDI surfaces, fonts, the desktop).
+ */
+#ifndef _APXWIN_H_
+#define _APXWIN_H_
+#include "../kernel/inc/apex.h"
+
+/* ------------------------------------------------------------ public entry points */
+NTSTATUS ApxwInitialize(VOID);
+VOID     ApxwStartSplash(VOID);
+VOID     ApxwSplashStatus(PCSTR Text);
+VOID     ApxwStartDesktop(VOID);
+
+/* ------------------------------------------------------------ GDI */
+typedef struct _RECT { LONG left, top, right, bottom; } RECT, *PRECT;
+
+#define ARGB(a, r, g, b)   (((ULONG)(a) << 24) | ((ULONG)(r) << 16) | ((ULONG)(g) << 8) | (ULONG)(b))
+#define RGB(r, g, b)       ARGB(255, r, g, b)
+#define GetA(c)            (((c) >> 24) & 0xFF)
+#define GetR(c)            (((c) >> 16) & 0xFF)
+#define GetG(c)            (((c) >> 8) & 0xFF)
+#define GetB(c)            ((c) & 0xFF)
+
+typedef struct _SURFACE {
+    LONG Width, Height;
+    LONG Stride;                /* in pixels */
+    PULONG Bits;                /* 0xAARRGGBB */
+    RECT Clip;
+} SURFACE, *PSURFACE;
+
+typedef struct _APXIMAGE {      /* premultiplied ARGB */
+    LONG Width, Height;
+    LONG HotX, HotY;
+    PULONG Bits;
+} APXIMAGE, *PAPXIMAGE;
+
+static inline RECT MakeRect(LONG x, LONG y, LONG w, LONG h) { RECT r = { x, y, x + w, y + h }; return r; }
+static inline BOOLEAN PtInRect(const RECT *r, LONG x, LONG y) { return x >= r->left && x < r->right && y >= r->top && y < r->bottom; }
+static inline BOOLEAN RectEmpty(const RECT *r) { return r->right <= r->left || r->bottom <= r->top; }
+BOOLEAN IntersectRect(RECT *Out, const RECT *A, const RECT *B);
+VOID    UnionRect(RECT *Inout, const RECT *Add);
+static inline RECT InflateRectR(RECT r, LONG d) { r.left -= d; r.top -= d; r.right += d; r.bottom += d; return r; }
+
+PSURFACE GdiCreateSurface(LONG Width, LONG Height);
+VOID     GdiSetClip(PSURFACE S, const RECT *Clip);         /* NULL = whole surface */
+VOID     GdiFillRect(PSURFACE S, RECT R, ULONG Color);      /* alpha in Color blends */
+VOID     GdiGradientRect(PSURFACE S, RECT R, ULONG Top, ULONG Bottom);
+VOID     GdiRoundRect(PSURFACE S, RECT R, LONG Radius, ULONG Top, ULONG Bottom);
+VOID     GdiRoundFrame(PSURFACE S, RECT R, LONG Radius, ULONG Color);
+VOID     GdiGlass(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, ULONG Gloss);
+VOID     GdiCopySurface(PSURFACE Dst, PSURFACE Src, RECT R);
+VOID     GdiBlit(PSURFACE Dst, LONG X, LONG Y, PSURFACE Src);
+VOID     GdiCrossfade(PSURFACE Dst, PSURFACE A, PSURFACE B, ULONG T);   /* T 0..256 */
+VOID     GdiDrawImage(PSURFACE S, PAPXIMAGE Img, LONG X, LONG Y, ULONG Alpha);
+VOID     GdiDrawImageScaled(PSURFACE S, PAPXIMAGE Img, RECT Dst, ULONG Alpha);
+VOID     GdiLine(PSURFACE S, LONG X0, LONG Y0, LONG X1, LONG Y1, ULONG Color);
+VOID     GdiBoxBlur(PSURFACE Dst, PSURFACE Src, LONG Radius, LONG Passes);
+VOID     GdiSoftGlow(PSURFACE S, LONG Cx, LONG Cy, LONG Radius, ULONG Color);
+LONG     GdiSin(LONG Angle);            /* Angle: 1024 = full turn; result 4.12 fixed point */
+LONG     GdiCos(LONG Angle);
+
+/* ------------------------------------------------------------ fonts */
+typedef struct _APXFONT {
+    SHORT Ascent, Descent, LineHeight, PixelSize;
+    ULONG GlyphCount;
+    struct _APXGLYPH *Glyphs;
+    PUCHAR Bitmaps;
+    struct _APXGLYPH *Ascii[128];
+} APXFONT, *PAPXFONT;
+
+PAPXFONT FontLoad(PCSTR ModuleName);
+LONG     FontDraw(PSURFACE S, PAPXFONT F, LONG X, LONG Baseline, PCSTR Utf8, ULONG Color);
+LONG     FontMeasure(PAPXFONT F, PCSTR Utf8);
+PAPXFONT FontLoadFile(PCWSTR Path);
+LONG     FontMeasureN(PAPXFONT F, PCSTR Utf8, ULONG Length);
+LONG     FontDrawN(PSURFACE S, PAPXFONT F, LONG X, LONG Baseline, PCSTR Utf8, ULONG Length, ULONG Color);
+LONG     FontDrawGlow(PSURFACE S, PAPXFONT F, LONG X, LONG Baseline, PCSTR Utf8, ULONG Color, ULONG Glow);
+LONG     FontDrawFit(PSURFACE S, PAPXFONT F, LONG X, LONG Baseline, PCSTR Utf8, ULONG Color, LONG MaxWidth);
+
+/* ------------------------------------------------------------ images */
+PAPXIMAGE ImgLoad(PCSTR ModuleName);
+PAPXIMAGE ImgFromBuffer(PVOID Data, ULONG Size);
+PAPXIMAGE ImgScale(PAPXIMAGE Src, LONG Width, LONG Height);
+PSURFACE  ImgLoadBitmapScaled(PCSTR ModuleName, LONG Width, LONG Height);
+PSURFACE  ImgDecodeBitmapScaled(PVOID Data, ULONG Size, LONG Width, LONG Height);
+PSURFACE  ImgDecodePictureCover(PVOID Data, ULONG Size, LONG Width, LONG Height);   /* cropped to fit, not stretched */
+BOOLEAN   ImgBitmapSize(PVOID Data, ULONG Size, PLONG Width, PLONG Height);
+VOID      GdiFreeSurface(PSURFACE S);
+
+/* ------------------------------------------------------------ shared state */
+typedef struct _APXW_GLOBALS {
+    VIDEO_FRAMEBUFFER_INFO Video;
+    LONG Width, Height;
+    PSURFACE Back;              /* composition buffer */
+    PSURFACE Wallpaper;
+    PSURFACE WallBlur;
+    PSURFACE Scratch;
+    PAPXFONT FontUi, FontUiBold, FontDisplay, FontSmall, FontMono;
+    PAPXIMAGE Cursor, Orb, OrbHot, OrbBig;
+    PAPXIMAGE CursorWE, CursorNS, CursorNWSE, CursorNESW;
+    PVOID StartupWave, ClickWave;
+    ULONG StartupWaveSize, ClickWaveSize;
+    PDEVICE_OBJECT WaveDevice;
+    FAST_MUTEX ScreenLock;      /* serializes access to the framebuffer */
+} APXW_GLOBALS;
+extern APXW_GLOBALS Apxw;
+
+VOID ApxwPresent(PSURFACE Src, RECT R);     /* copy to the framebuffer (no cursor) */
+VOID ApxwPlaySound(PVOID Wave, ULONG Size, ULONG Volume);
+NTSTATUS ApxwQueryModes(VIDEO_MODE_LIST *Out);
+NTSTATUS ApxwSetMode(ULONG Width, ULONG Height);   /* switches the display and recreates the back buffers */
+
+#endif

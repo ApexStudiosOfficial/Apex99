@@ -1,0 +1,1 @@
+ClassiCube, https://github.com/ClassiCube/ClassiCube at 2461728 (2026-10-22). Changes for ApexOS are marked with __APEXOS__ / CC_BUILD_APEXOS; the ApexOS window and audio backends are in games/classicube.

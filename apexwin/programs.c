@@ -1,0 +1,254 @@
+/*
+ * programs.c - the list of programs and settings pages ApexOS has, and
+ * starting them by name. The start menu (All Programs, search, recently
+ * used), Task Manager's New Task, the Run dialog and the Command Prompt's
+ * START command all go through here, like Windows' App Paths.
+ */
+#include "shell.h"
+#include "asp.h"
+
+static VOID OpenSystem(VOID) { ShOpenWindow(&SysCheckWindow); }
+static VOID OpenDiskMgmt(VOID) { AdminToolsShow(0); }
+static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
+
+static const SH_PROGRAM BuiltIn[] = {
+    { "Computer", "explorer.exe", "Browse drives, folders and files", &ShIcons.Pc, &ExplorerWindow, NULL, PC_MAIN, FALSE },
+    { "Notepad", "notepad.exe", "Write and edit text files", &ShIcons.Notepad, &NotepadWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Apex Paint", "mspaint.exe", "Draw pictures and save them as BMP files", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Apex Browser", "iexplore.exe", "Browse the web: search, read and follow links", &ShIcons.Browser, &BrowserWindow, NULL, PC_MAIN, FALSE },
+    { "Photos", "photos.exe", "Look at your pictures, and the Sample Pictures", &ShIcons.Photos, &PhotosWindow, NULL, PC_MAIN, FALSE },
+    { "Apex Media Center", "ehshell.exe", "Your pictures, music and videos on the big screen", &ShIcons.MediaCenter, &MediaCenterWindow, NULL, PC_MAIN, FALSE },
+    { "Media Player", "wmplayer.exe", "Play music: WAV files and the Sample Music", &ShIcons.Media, &MediaPlayerWindow, NULL, PC_MAIN, FALSE },
+    { "Command Prompt", "cmd.exe", "Type commands: dir, cd, copy, type...", &ShIcons.Cmd, &CmdWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Solitaire", "sol.exe", "Klondike: build each suit from Ace to King", &ShIcons.Cards, &SolitaireWindow, NULL, PC_GAMES, FALSE },
+    { "3D Pinball", "pinball.exe", "3D Pinball for Windows - Space Cadet (needs the game files from Windows XP)", &ShIcons.Pinball, &PinballWindow, NULL, PC_GAMES, FALSE },
+    { "Minesweeper", "winmine.exe", "Clear the field without hitting a mine", &ShIcons.Mine, &MineWindow, NULL, PC_GAMES, FALSE },
+    { "Task Manager", "taskmgr.exe", "See running programs and how busy the computer is", &ShIcons.TaskMgr, &TaskManagerWindow, NULL, PC_SYSTEM, FALSE },
+    { "Administrative Tools", "admintools", "Disk Management, Event Viewer, network tests and maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, PC_SYSTEM, FALSE },
+    { "Disk Management", "diskmgmt.msc", "Disks, partitions and volumes", &ShIcons.Hdd, NULL, OpenDiskMgmt, PC_CONTROL, FALSE },
+    { "Event Viewer", "eventvwr.exe", "The system's event log: errors, warnings and information", &ShIcons.Events, NULL, OpenEventViewer, PC_CONTROL, FALSE },
+    { "Apex Security", "apexsec.exe", "Antivirus: scan for threats, quarantine, real-time protection", &ShIcons.Security, &SecurityWindow, NULL, PC_SYSTEM, FALSE },
+    { "System Information", "msinfo32.exe", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, PC_SYSTEM, FALSE },
+    { "Control Panel", "control.exe", "Display, background, sounds, taskbar...", &ShIcons.CPanel, &ControlPanelWindow, NULL, PC_MAIN, FALSE },
+    { "Garbage Bin", "garbage", "Deleted files, until you empty it", &ShIcons.Garbage, &GarbageWindow, NULL, PC_SYSTEM, FALSE },
+    { "Server Manager", "servermanager.exe", "This server's roles: file shares, the web site and remote administration", &ShIcons.Server, &ServerManagerWindow, NULL, PC_SYSTEM, FALSE },
+    { "SysAdmin Console", "sysadmin.exe", "Look after ApexOS Servers on your network: roles, events, sessions, restart", &ShIcons.SysAdmin, &SysAdminWindow, NULL, PC_SYSTEM, FALSE },
+    { "Apex Server Connect", "srvconnect.exe", "Open an ApexOS Server's shared folders: browse, download and upload", &ShIcons.Connect, &ServerConnectWindow, NULL, PC_MAIN, FALSE },
+    { "Install ApexOS", "setup.exe", "Put ApexOS on this computer's hard disk", &ShIcons.Setup, &SetupWindow, NULL, PC_SYSTEM, TRUE },
+    /* settings pages */
+    { "Personalization", "personalize", "Themes: pictures, colours and sounds together", &ShIcons.CPanel, &PersonalizeWindow, NULL, PC_CONTROL, FALSE },
+    { "Desktop Background", "background", "A picture or a colour for your desktop", &ShIcons.Picture, &BackgroundWindow, NULL, PC_CONTROL, FALSE },
+    { "Window Color", "colors", "The colour of windows, Start menu and taskbar", &ShIcons.Palette, &WindowColorWindow, NULL, PC_CONTROL, FALSE },
+    { "Display", "desk.cpl", "Screen resolution", &ShIcons.Display, &DisplayWindow, NULL, PC_CONTROL, FALSE },
+    { "Screen Saver", "scrnsave", "Pick a screen saver and when it starts", &ShIcons.ScrSave, &ScreenSaverWindow, NULL, PC_CONTROL, FALSE },
+    { "Programs and Features", "appwiz.cpl", "Uninstall programs you've installed, like Apex Office", &ShIcons.Setup, &AppWizWindow, NULL, PC_CONTROL, FALSE },
+    { "Network", "ncpa.cpl", "Network adapters, your IP address and connection status", &ShIcons.Network, &NetworkWindow, NULL, PC_CONTROL, FALSE },
+    { "Sound", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
+    { "User Accounts", "nusrmgr.cpl", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
+    { "Taskbar and Start Menu", "taskbar", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, PC_CONTROL, FALSE },
+};
+SH_PROGRAM ShPrograms[SH_MAX_PROGRAMS];
+ULONG ShProgramCount;
+ULONG ShProgramUses[SH_MAX_PROGRAMS];               /* for the start menu's recently used list */
+
+VOID ShLoadInstalledPrograms(VOID);                 /* installed.c */
+
+VOID ShProgramsInitialize(VOID)
+{
+    memcpy(ShPrograms, BuiltIn, sizeof(BuiltIn));
+    ShProgramCount = ARRAYSIZE(BuiltIn);
+    ShLoadInstalledPrograms();
+}
+
+/* the optional parts Setup lets you leave out (setup.ini Components=) */
+static PCSTR ProgramComponent(const SH_PROGRAM *p)
+{
+    static const struct { PCSTR Exe, Component; } map[] = {
+        { "mspaint.exe", "Paint" }, { "iexplore.exe", "Browser" }, { "photos.exe", "Media" }, { "wmplayer.exe", "Media" },
+        { "sol.exe", "Games" }, { "winmine.exe", "Games" }, { "pinball.exe", "Games" },
+    };                                  /* Administrative Tools and Apex Security aren't Setup choices: always there */
+    if (!p->Exe || p->Category == PC_INSTALLED) return NULL;
+    for (ULONG i = 0; i < ARRAYSIZE(map); i++) if (!_stricmp(p->Exe, map[i].Exe)) return map[i].Component;
+    return NULL;
+}
+
+/* what the edition (the product key) comes with: Home has no Administrative Tools; Workstation
+   adds the tools for ApexOS Servers; Server is bare: no games, Paint, Photos, Media or Browser */
+static int ProgramFeature(const SH_PROGRAM *p)
+{
+    static const struct { PCSTR Exe; int Feature; } map[] = {
+        { "mspaint.exe", FEAT_DESKTOP_APPS }, { "iexplore.exe", FEAT_DESKTOP_APPS }, { "photos.exe", FEAT_DESKTOP_APPS },
+        { "wmplayer.exe", FEAT_DESKTOP_APPS }, { "sol.exe", FEAT_DESKTOP_APPS }, { "winmine.exe", FEAT_DESKTOP_APPS },
+        { "pinball.exe", FEAT_DESKTOP_APPS },
+        { "admintools", FEAT_ADMIN_TOOLS }, { "diskmgmt.msc", FEAT_ADMIN_TOOLS }, { "eventvwr.exe", FEAT_ADMIN_TOOLS },
+        { "sysadmin.exe", FEAT_SYSADMIN }, { "srvconnect.exe", FEAT_SYSADMIN },
+        { "servermanager.exe", FEAT_SERVER }, { "ehshell.exe", FEAT_MEDIACENTER },
+    };
+    if (!p->Exe || p->Category == PC_INSTALLED) return -1;
+    for (ULONG i = 0; i < ARRAYSIZE(map); i++) if (!_stricmp(p->Exe, map[i].Exe)) return map[i].Feature;
+    return -1;
+}
+
+BOOLEAN ShProgramAvailable(const SH_PROGRAM *p)
+{
+    if (p->DiscOnly && !KeHasBootOption("/BOOTMEDIA=CD")) return FALSE;
+    int f = ProgramFeature(p);
+    if (f >= 0 && !ShEditionHas((ULONG)f)) return FALSE;
+    PCSTR c = ProgramComponent(p);
+    return !c || ShComponentInstalled(c);
+}
+
+static BOOLEAN NameMatches(const SH_PROGRAM *p, PCSTR n)
+{
+    if (!_stricmp(n, p->Name) || !_stricmp(n, p->Exe)) return TRUE;
+    /* "notepad" for "notepad.exe" */
+    CHAR b[40];
+    strncpy(b, p->Exe, sizeof(b) - 1);
+    b[sizeof(b) - 1] = 0;
+    SIZE_T el = strlen(b);
+    if (el > 4 && !_stricmp(b + el - 4, ".exe")) { b[el - 4] = 0; return !_stricmp(b, n); }
+    return FALSE;
+}
+
+const SH_PROGRAM *ShFindProgram(PCSTR Name)
+{
+    static const struct { PCSTR Alias, Exe; } aliases[] = {
+        { "minesweeper", "winmine.exe" }, { "mine", "winmine.exe" }, { "computer", "explorer.exe" },
+        { "syscheck", "msinfo32.exe" }, { "winver", "msinfo32.exe" }, { "sounds", "mmsys.cpl" }, { "display", "desk.cpl" },
+        { "themes", "personalize" }, { "control panel", "control.exe" }, { "setup", "setup.exe" },
+        { "netplwiz", "nusrmgr.cpl" }, { "recycle bin", "garbage" }, { "paint", "mspaint.exe" }, { "solitaire", "sol.exe" }, { "music", "wmplayer.exe" }, { "pinball", "pinball.exe" }, { "pictures", "photos.exe" }, { "photo viewer", "photos.exe" }, { "mplayer", "wmplayer.exe" }, { "klondike", "sol.exe" }, { "pbrush", "mspaint.exe" }, { "trash", "garbage" }, { "users", "nusrmgr.cpl" }, { "user accounts", "nusrmgr.cpl" },
+        { "browser", "iexplore.exe" }, { "internet explorer", "iexplore.exe" }, { "internet", "iexplore.exe" }, { "web", "iexplore.exe" },
+        { "edge", "iexplore.exe" }, { "msedge", "iexplore.exe" }, { "network", "ncpa.cpl" }, { "uninstall", "appwiz.cpl" }, { "add or remove programs", "appwiz.cpl" }, { "network connections", "ncpa.cpl" },
+    };
+    for (ULONG i = 0; i < ShProgramCount; i++) if (ShProgramAvailable(&ShPrograms[i]) && NameMatches(&ShPrograms[i], Name)) return &ShPrograms[i];
+    for (ULONG a = 0; a < ARRAYSIZE(aliases); a++)
+        if (!_stricmp(Name, aliases[a].Alias)) return ShFindProgram(aliases[a].Exe);
+    return NULL;
+}
+
+VOID ShLaunchProgram(const SH_PROGRAM *p)
+{
+    if (!p) return;
+    ULONG i = (ULONG)(p - ShPrograms);
+    if (i < ShProgramCount && ShProgramUses[i] < 1000000) ShProgramUses[i]++;
+    if (p->Window == &ExplorerWindow) ExplorerOpenNew();      /* each "Computer" is a window of its own, like Windows */
+    else if (p->Window) ShOpenWindow(p->Window);
+    else if (p->Open) p->Open();
+    else if (p->Path) ShRunProgramFile(p->Path, NULL, FALSE);
+    ShProgramsChanged();
+}
+
+/* a program name, or a file or folder path */
+/* one quoted argument loses its quotes; several (a program's argument list) keep them */
+static PCHAR Unquote(PCHAR Arg)
+{
+    ULONG al = (ULONG)strlen(Arg), quotes = 0;
+    for (ULONG i = 0; i < al; i++) quotes += Arg[i] == '"';
+    if (al > 1 && quotes == 2 && Arg[0] == '"' && Arg[al - 1] == '"') { Arg[al - 1] = 0; Arg++; }
+    return Arg;
+}
+
+NTSTATUS ShRunProgramArgs(PCWSTR Path, PCWSTR Args, PCWSTR Document);
+BOOLEAN ShLaunch(PCSTR Command)
+{
+    CHAR n[260];
+    ULONG len = 0;
+    while (*Command == ' ') Command++;
+    while (Command[len] && len < sizeof(n) - 1) { n[len] = Command[len]; len++; }
+    while (len && n[len - 1] == ' ') len--;
+    n[len] = 0;
+    /* "C:\Program Files\Game\Game.exe" arguments...: a quoted program with something after it */
+    if (n[0] == '"') {
+        PCHAR close = strchr(n + 1, '"');
+        if (close && close[1] == ' ') {
+            PCHAR arg = close + 1;
+            while (*arg == ' ') arg++;
+            *close = 0;
+            if (*arg && n[2] == ':') {
+                WCHAR exe[260], doc[260];
+                RtlAnsiToUnicode(exe, ARRAYSIZE(exe), n + 1);
+                WCHAR raw[260];
+                RtlAnsiToUnicode(raw, ARRAYSIZE(raw), arg);
+                RtlAnsiToUnicode(doc, ARRAYSIZE(doc), Unquote(arg));
+                HANDLE h;
+                if (!NT_SUCCESS(ZwOpenFile(&h, exe, 0))) return FALSE;
+                ZwClose(h);
+                ShRunProgramArgs(exe, raw, doc);
+                return TRUE;
+            }
+            *close = '"';
+        }
+    }
+    if (n[0] == '"' && len > 1 && n[len - 1] == '"') { memmove(n, n + 1, len - 2); n[len - 2] = 0; }
+    if (!n[0]) return FALSE;
+    /* a web address, or "iexplore <address>" */
+    if (!_strnicmp(n, "http://", 7) || !_strnicmp(n, "https://", 8) || !_strnicmp(n, "www.", 4)) { BrowserOpenUrl(n); return TRUE; }
+    PCHAR sp = strchr(n, ' ');
+    if (sp) {
+        *sp = 0;
+        const SH_PROGRAM *bp = ShFindProgram(n);
+        if (bp && bp->Window == &BrowserWindow) { ShProgramUses[bp - ShPrograms]++; BrowserOpenUrl(sp + 1); return TRUE; }
+        if (bp && bp->Path) {                            /* "write C:\letter.rtf" */
+            PCHAR arg = sp + 1;
+            while (*arg == ' ') arg++;
+            arg = Unquote(arg);
+            WCHAR w[260];
+            RtlAnsiToUnicode(w, ARRAYSIZE(w), arg);
+            ShProgramUses[bp - ShPrograms]++;
+            ShRunProgramFile(bp->Path, w, FALSE);
+            return TRUE;
+        }
+        *sp = ' ';
+    }
+    const SH_PROGRAM *p = ShFindProgram(n);
+    if (p) { ShLaunchProgram(p); return TRUE; }
+    if (n[1] == ':') {
+        /* "C:\folder\PROGRAM.EXE document": a program with a file to open */
+        for (PCHAR q = n; *q; q++) {
+            if (_strnicmp(q, ".exe ", 5)) continue;
+            q[4] = 0;
+            PCHAR arg = q + 5;
+            while (*arg == ' ') arg++;
+            WCHAR exe[260], doc[260], raw[260];
+            RtlAnsiToUnicode(raw, ARRAYSIZE(raw), arg);
+            arg = Unquote(arg);
+            RtlAnsiToUnicode(exe, ARRAYSIZE(exe), n);
+            RtlAnsiToUnicode(doc, ARRAYSIZE(doc), arg);
+            ShRunProgramArgs(exe, raw, doc);
+            return TRUE;
+        }
+    }
+    if (n[1] == ':') {                                   /* a path: open it like a double-click */
+        WCHAR w[260];
+        RtlAnsiToUnicode(w, ARRAYSIZE(w), n);
+        HANDLE h;
+        if (!NT_SUCCESS(ZwOpenFile(&h, w, 0))) return FALSE;
+        ZwClose(h);
+        ShOpenPath(NULL, w);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* "Run as administrator": ask first, then open the window elevated */
+static VOID ElevateAnswer(PVOID Ctx, BOOLEAN Allowed)
+{
+    const SH_PROGRAM *p = Ctx;
+    if (!Allowed) return;
+    if (p->Window) p->Window->Elevated = ShCurrentAccount >= 0;
+    ShLaunchProgram(p);
+}
+
+VOID ShLaunchProgramElevated(const SH_PROGRAM *p)
+{
+    if (!p) return;
+    if (p->Window && p->Window->Open) {
+        if (p->Window->Elevated) { ShLaunchProgram(p); return; }
+        CHAR m[200];
+        _snprintf(m, sizeof(m), "%s is already running. Close it first, then run it as administrator.", p->Name);
+        static PCSTR const ok[] = { "OK" };
+        ShMessageBox(NULL, p->Name, m, MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
+        return;
+    }
+    ShElevate(p->Name, *p->Icon, ElevateAnswer, (PVOID)p);
+}

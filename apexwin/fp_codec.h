@@ -1,0 +1,38 @@
+/*
+ * fp_codec.h - the plain-C interface between the shell and the bundled codecs
+ * (fp_image.c, fp_mp3.c). No kernel headers here: the codec files build with
+ * their own small libc shims.
+ */
+#ifndef _FP_CODEC_H_
+#define _FP_CODEC_H_
+#include <stddef.h>
+void *ShCodecAlloc(size_t n);
+void *ShCodecRealloc(void *p, size_t oldn, size_t n);
+void  ShCodecFree(void *p);
+void  ShFpuEnable(void);
+
+typedef struct {
+    int Width, Height, Frames;      /* frames are stacked: Height rows each */
+    unsigned int *Pixels;           /* 0xAARRGGBB, straight alpha */
+    int *Delays;                    /* ms per frame (animated GIFs), or 0 */
+} ApxImageInfo;
+int  ApxDecodeImage(const unsigned char *Data, int Size, ApxImageInfo *Out);
+void ApxFreeImage(ApxImageInfo *I);
+const char *ApxImageError(void);
+unsigned char *ApxEncodePng(const unsigned int *Argb, int W, int H, int *Len);     /* free with ShCodecFree */
+unsigned char *ApxEncodeJpg(const unsigned int *Argb, int W, int H, int Quality, int *Len);
+
+/* MP3 */
+typedef struct ApxMp3 ApxMp3;
+ApxMp3 *ApxMp3Open(const unsigned char *Data, int Size, int *Rate, int *Channels, int *TotalFrames);
+int     ApxMp3Decode(ApxMp3 *M, short *Out, int MaxFrames);   /* PCM frames written, 0 at the end */
+void    ApxMp3Close(ApxMp3 *M);
+
+/* MPEG-1 video (fp_mpeg.c, pl_mpeg) */
+typedef struct ApxMpeg ApxMpeg;
+/* no floating point here: the kernel's own code is built without it */
+ApxMpeg *ApxMpegOpen(const unsigned char *Data, int Size, int *W, int *H, int *FrameMs, int *Rate, int *HasAudio, int *DurationMs);
+int      ApxMpegNextVideo(ApxMpeg *M, unsigned int *Argb, int *TimeMs);
+int      ApxMpegNextAudio(ApxMpeg *M, short *Out);                   /* up to 1152 stereo frames */
+void     ApxMpegClose(ApxMpeg *M);
+#endif

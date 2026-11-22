@@ -1,0 +1,79 @@
+ApexOS product keys (Milestone 21)
+==================================
+
+Every edition has its own disc, and every key belongs to one edition and one
+architecture: a disc takes only its own keys. Any other key - another edition's,
+the other architecture's, or a key from Milestone 19 or before - is turned down
+as incorrect. tools/mkkeys.py makes more ("mkkeys.py Ultimate x86-64 3").
+
+  Home          everything for home and play: Apex Browser, Paint, Photos, Media
+                Player, the games, Notepad, Command Prompt, Apex Security.
+  Professional  Home, plus Administrative Tools (Disk Management, Event Viewer,
+                Network Utilities, System).
+  Workstation   Professional, plus SysAdmin Console and Apex Server Connect.
+  Server        bare: Server Manager and its roles (File Server, Web Server,
+                Remote Administration), Administrative Tools, the SysAdmin tools.
+  Media Center  Professional, plus Apex Media Center (like Windows XP Media
+                Center Edition).
+  Ultimate      Home and Professional, plus Apex Media Center, with Apex Office
+                and Apex Games built in.
+
+x86 keys
+  1   44H7W-WXRV2-H4DWK-JV7J4-884R2   ApexOS Home          ApexOS-Home-x86.iso
+  2   GXWF8-7HX42-9XCWC-RJF28-8BDKT   ApexOS Home          ApexOS-Home-x86.iso
+  3   D4MGB-62PWK-PY66W-KYC4Y-YCMF9   ApexOS Professional  ApexOS-Professional-x86.iso
+  4   47K9K-3PPG9-VT4PH-8WR6F-R6TC2   ApexOS Professional  ApexOS-Professional-x86.iso
+  5   DK3K2-2Y6CY-FGCRK-2W8FV-D3V3H   ApexOS Workstation   ApexOS-Workstation-x86.iso
+  6   6KXQ7-WDJQR-BYX46-4462T-6BFT7   ApexOS Server        ApexOS-Server-x86.iso
+  7   T7M78-6DQFX-4T2RK-49BT7-QRT83   ApexOS Server        ApexOS-Server-x86.iso
+  8   FMYQ4-WRDYG-9VBBX-G2TBD-7BP4C   ApexOS Media Center  ApexOS-MediaCenter-x86.iso
+  9   JFMYY-WMHVK-BW8RD-439K8-G6KWX   ApexOS Ultimate      ApexOS-Ultimate-x86.iso
+  10  7W624-PTJT2-3TX9K-7GRD3-38P4P   ApexOS Ultimate      ApexOS-Ultimate-x86.iso
+
+x86-64 keys
+  11  8WTX2-TP9D9-2VYWQ-4RJGW-YJKFT   ApexOS Home          ApexOS-Home-x86-64.iso
+  12  WMVQR-XPWR2-J9Q6Y-22XTD-746J7   ApexOS Home          ApexOS-Home-x86-64.iso
+  13  K3QTV-8R4MW-QBGY8-4CWYB-G7M22   ApexOS Professional  ApexOS-Professional-x86-64.iso
+  14  T2HK9-QWG67-Y7WR4-289T9-W7KVK   ApexOS Professional  ApexOS-Professional-x86-64.iso
+  15  J3QMC-VPXF2-K3VHY-XVT2H-WPBTV   ApexOS Workstation   ApexOS-Workstation-x86-64.iso
+  16  7MH9F-M2BW2-Q2VF9-GB4KG-VG4VB   ApexOS Server        ApexOS-Server-x86-64.iso
+  17  3M43H-V4PDV-6JKW7-92G27-VFJM9   ApexOS Server        ApexOS-Server-x86-64.iso
+  18  4R7WX-MHCY8-3P8JP-D9MTT-JGJM3   ApexOS Media Center  ApexOS-MediaCenter-x86-64.iso
+  19  B44WQ-T6XFH-RVPP8-36P77-GBBHX   ApexOS Ultimate      ApexOS-Ultimate-x86-64.iso
+  20  YPB2D-MTQDR-HCF3P-VBK2X-DR39Q   ApexOS Ultimate      ApexOS-Ultimate-x86-64.iso
+
+
+Apex Office product keys (Milestone 21)
+=======================================
+
+Apex Office 2.0 comes in four editions, each on its own disc. Like ApexOS, a key
+belongs to one edition and one architecture: Setup-x86.exe takes the x86 keys and
+Setup-x86-64.exe the x86-64 keys of its disc's edition. ApexOS Ultimate has Apex
+Office Complete built in and needs no Office key.
+
+  Personal      Apex Write, Sheets, Show, Mail and Pages.
+  Professional  Write, Sheets, Show, Mail, Forms (Designer and Filler), Publish,
+                Base and Notebook.
+  Web           Apex Mail, Pages and Publish.
+  Complete      everything: Write, Sheets, Show, Mail, Pages, Forms, Publish,
+                Notebook and Base, plus Apex Workspace.
+
+x86 keys
+  O1  T62MK-6CWX3-DQMPX-DHHC9-M388D   Apex Office Personal      ApexOffice-Personal.iso (Setup-x86.exe)
+  O2  F782P-C27WF-J46W6-MYQ7R-QDD46   Apex Office Personal      ApexOffice-Personal.iso (Setup-x86.exe)
+  O3  T8FKK-WWXF6-2KWXP-GMBB2-786YY   Apex Office Professional  ApexOffice-Professional.iso (Setup-x86.exe)
+  O4  KJHKT-V36R8-MCMDD-H3W8K-2CRPX   Apex Office Professional  ApexOffice-Professional.iso (Setup-x86.exe)
+  O5  3G6VT-MVH6V-G48XP-FRBW2-9TRFD   Apex Office Web           ApexOffice-Web.iso (Setup-x86.exe)
+  O6  PR6FD-YDVQ3-F9FHT-HRJGD-9RBKJ   Apex Office Web           ApexOffice-Web.iso (Setup-x86.exe)
+  O7  FBQ9Q-2C2M9-B2397-VH9FC-MFXJR   Apex Office Complete      ApexOffice-Complete.iso (Setup-x86.exe)
+  O8  BVQC4-TYXR2-KM4YM-QHV3R-737KX   Apex Office Complete      ApexOffice-Complete.iso (Setup-x86.exe)
+
+x86-64 keys
+  O9  YTH2Q-DHKB4-XYG3W-7KQ62-WVHBJ   Apex Office Personal      ApexOffice-Personal.iso (Setup-x86-64.exe)
+  O10 2HCQY-HPH8R-J8BRM-CJV3D-FVDXM   Apex Office Personal      ApexOffice-Personal.iso (Setup-x86-64.exe)
+  O11 PHVYX-CK6Q9-9FW8G-MQFVM-2FRJ3   Apex Office Professional  ApexOffice-Professional.iso (Setup-x86-64.exe)
+  O12 9K738-6YC7P-WXPWT-WPV87-RFR4Y   Apex Office Professional  ApexOffice-Professional.iso (Setup-x86-64.exe)
+  O13 Y92TB-2GT28-MPRMM-4KCM9-CGGQY   Apex Office Web           ApexOffice-Web.iso (Setup-x86-64.exe)
+  O14 3MTFF-9B6KT-YM96H-W332K-TR9BC   Apex Office Web           ApexOffice-Web.iso (Setup-x86-64.exe)
+  O15 D6GM3-MX72M-VX83F-Y9GGH-JJMD6   Apex Office Complete      ApexOffice-Complete.iso (Setup-x86-64.exe)
+  O16 QQH9J-WRW9C-G2GJR-7RG9X-9TKF9   Apex Office Complete      ApexOffice-Complete.iso (Setup-x86-64.exe)

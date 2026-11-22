@@ -1,0 +1,85 @@
+/*
+ * arc.h - ApexOS loader <-> kernel interface.
+ *
+ * APXLDR fills in a LOADER_PARAMETER_BLOCK and hands it to the kernel
+ * entry point (KiSystemStartup), in the same spirit as NT's
+ * LOADER_PARAMETER_BLOCK built by NTLDR/winload.
+ *
+ * The block lives at physical LOADER_BLOCK_PHYS. The 16-bit stub writes
+ * the memory map, framebuffer and module fields at fixed offsets, so the
+ * layout below is frozen; the static asserts keep C and asm in sync.
+ */
+#ifndef _ARC_H_
+#define _ARC_H_
+
+#define LOADER_BLOCK_MAGIC      0x42585041u   /* 'APXB' */
+#define LOADER_BLOCK_PHYS       0x00022000u
+#define LOADER_STACK_PHYS       0x00090000u
+#define LOADER_PAGEDIR_PHYS     0x00030000u
+#define LOADER_FILEBUF_PHYS     0x00800000u
+#define KSEG0_BASE              0x80000000u
+
+#define LOADER_MAX_MEMDESC      64
+#define LOADER_MAX_MODULES      16
+
+typedef unsigned char       LUCHAR;
+typedef unsigned short      LUSHORT;
+typedef unsigned int        LULONG;
+typedef unsigned long long  LULONGLONG;
+
+#pragma pack(push, 1)
+
+typedef struct _BOOT_MEMORY_DESCRIPTOR {     /* identical to an E820 entry */
+    LULONGLONG BaseAddress;
+    LULONGLONG Length;
+    LULONG     Type;                           /* 1 = usable RAM */
+    LULONG     ExtendedAttributes;
+} BOOT_MEMORY_DESCRIPTOR;
+
+typedef struct _BOOT_FRAMEBUFFER {
+    LULONG  PhysicalBase;
+    LULONG  Width;
+    LULONG  Height;
+    LULONG  Pitch;
+    LULONG  BitsPerPixel;
+    LUCHAR  RedPosition, RedSize;
+    LUCHAR  GreenPosition, GreenSize;
+    LUCHAR  BluePosition, BlueSize;
+    LUSHORT Reserved;
+    LULONG  VbeMode;
+} BOOT_FRAMEBUFFER;
+
+typedef struct _BOOT_MODULE {
+    char    Name[40];                          /* e.g. "\APEX\SYSTEM32\APEXKRNL.EXE" */
+    LULONG  PhysicalBase;
+    LULONG  Size;
+} BOOT_MODULE;
+
+typedef struct _LOADER_PARAMETER_BLOCK {
+    LULONG  Magic;                             /*   0 */
+    LULONG  Size;                              /*   4 */
+    LULONG  KernelPhysicalBase;                /*   8 */
+    LULONG  KernelImageBase;                   /*  12 */
+    LULONG  KernelImageSize;                   /*  16 */
+    LULONG  KernelEntry;                       /*  20 */
+    LULONG  BootDrive;                         /*  24 */
+    LULONG  HighestPhysicalUsed;               /*  28 */
+    BOOT_FRAMEBUFFER Framebuffer;              /*  32 */
+    LULONG  MemoryDescriptorCount;             /*  64 */
+    LULONG  BootOptions;                       /*  68: boot menu choice 1..5 */
+    BOOT_MEMORY_DESCRIPTOR MemoryDescriptors[LOADER_MAX_MEMDESC];   /*  72 */
+    LULONG  ModuleCount;                       /* 1608 */
+    LULONG  BootMedia;                         /* 1612: 1 = disc, 2 = hard disk */
+    BOOT_MODULE Modules[LOADER_MAX_MODULES];   /* 1616 */
+    char    CommandLine[128];                  /* 2384 */
+} LOADER_PARAMETER_BLOCK, *PLOADER_PARAMETER_BLOCK;
+
+#pragma pack(pop)
+
+_Static_assert(sizeof(BOOT_FRAMEBUFFER) == 32, "fb layout");
+_Static_assert(__builtin_offsetof(LOADER_PARAMETER_BLOCK, MemoryDescriptors) == 72, "memdesc offset");
+_Static_assert(__builtin_offsetof(LOADER_PARAMETER_BLOCK, ModuleCount) == 1608, "module offset");
+_Static_assert(__builtin_offsetof(LOADER_PARAMETER_BLOCK, Modules) == 1616, "modules offset");
+_Static_assert(sizeof(LOADER_PARAMETER_BLOCK) == 2512, "block size");
+
+#endif

@@ -1,0 +1,683 @@
+/*
+ * shell.h - the ApexOS desktop shell: window manager, taskbar, start menu, themes
+ */
+#ifndef _SHELL_H_
+#define _SHELL_H_
+#include "apxwin.h"
+
+#define TASKBAR_H   40
+#define TITLE_H     30
+#define FRAME       8
+#define MAX_WINDOWS 160
+
+/* element ids inside a window's client area start at this value */
+#define EL_FIRST    10
+
+typedef struct _KEY_EVENT {
+    USHORT Code;
+    BOOLEAN E0;
+    CHAR Ch;                    /* printable character, '\b', '\n', or 0 */
+    BOOLEAN Shift, Ctrl, Alt;
+    BOOLEAN Up;                 /* a key release (only for windows with WantKeyUp) */
+} KEY_EVENT, *PKEY_EVENT;
+
+typedef enum { DRAG_BEGIN, DRAG_MOVE, DRAG_END } DRAG_PHASE;
+
+typedef struct _SHWINDOW SHWINDOW, *PSHWINDOW;
+struct _SHWINDOW {
+    PCSTR Title;
+    PAPXIMAGE Icon;
+    RECT Rect;
+    LONG MinW, MinH;
+    BOOLEAN Open;               /* has a taskbar button */
+    BOOLEAN Minimized;
+    BOOLEAN Maximized;
+    BOOLEAN Snapped;            /* half-screen via Aero Snap */
+    BOOLEAN FixedSize;
+    BOOLEAN Dialog;             /* fixed size, close button only, no taskbar button */
+    BOOLEAN Frameless;          /* no frame or title bar: the window draws all of itself (skinned programs) */
+    PSHWINDOW Owner;            /* dialogs: the window that opened it */
+    PSHWINDOW ModalChild;       /* an open dialog that blocks input to this window */
+    RECT Restore;               /* size/position before maximize or snap */
+    int Hot, Pressed;           /* client element ids (0 = none) */
+    VOID (*Paint)(PSHWINDOW w, PSURFACE s, RECT client);
+    int  (*HitTest)(PSHWINDOW w, LONG x, LONG y, RECT client);
+    VOID (*Click)(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN DoubleClick);
+    VOID (*Drag)(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase);  /* optional: sliders etc. */
+    VOID (*Key)(PSHWINDOW w, PKEY_EVENT k);
+    VOID (*Wheel)(PSHWINDOW w, LONG Delta);
+    VOID (*Tick)(PSHWINDOW w);          /* called every pass of the input loop */
+    VOID (*Opened)(PSHWINDOW w);        /* called when shown from the closed state */
+    VOID (*ContextMenu)(PSHWINDOW w, int id, LONG x, LONG y);
+    VOID (*MenuCommand)(PSHWINDOW w, int Command);
+    BOOLEAN (*QueryClose)(PSHWINDOW w);     /* FALSE = not now (for example "save changes?") */
+    BOOLEAN Elevated;           /* "Run as administrator": may change protected places (uac.c) */
+    BOOLEAN WantKeyUp;          /* games: also send key releases */
+    CHAR ElevTitle[96];
+#ifdef APEX_WOW64
+    ULONG WowShadow;            /* WoW64: the 64-bit kernel's copy of this window (apexwin/wow64.c) */
+#endif
+};
+
+/* popup (context) menus */
+typedef struct _SH_MENU_ITEM {
+    PCSTR Text;                 /* NULL = separator; "Text\tCtrl+S" shows a shortcut on the right */
+    int Command;
+    BOOLEAN Disabled;
+    BOOLEAN Checked;            /* a tick; with Radio, a dot */
+    const struct _SH_MENU_ITEM *Sub;    /* a submenu that opens to the side ("View  >") */
+    ULONG SubCount;
+    BOOLEAN Radio;
+    BOOLEAN Bold;               /* the default action (Open) */
+} SH_MENU_ITEM;
+
+/* themes */
+typedef struct _APX_THEME {
+    PCSTR Name;
+    PCSTR Description;
+    PCWSTR Wallpaper;           /* on the CD, under \SystemRoot\WEB */
+    PCWSTR Thumbnail;
+    UCHAR Tint[3];              /* window glass */
+    UCHAR Taskbar[3];
+    UCHAR Accent[3];            /* selections, highlights */
+    UCHAR Style;                /* STYLE_* */
+    BOOLEAN Dark;
+} APX_THEME;
+
+/* theme families (style.c) */
+enum { STYLE_AERO, STYLE_FLUENT, STYLE_METRO, STYLE_LUNA, STYLE_CLASSIC, STYLE_COUNT };
+extern const PCSTR ShStyleNames[STYLE_COUNT];
+extern ULONG ShStyle;           /* the current theme's family */
+extern BOOLEAN ShDark;
+
+#define SH_THEME_COUNT 14
+#define SH_DEFAULT_THEME 5      /* Fluent Dark */
+extern const APX_THEME ShThemes[SH_THEME_COUNT];
+#define SH_WALL_PICTURES 12     /* the theme pictures (Fluent's two themes share one; Classic has none) */
+ULONG ShWallPictureTheme(ULONG Slot);   /* the n-th of them: its theme number */
+
+typedef struct _SH_SETTINGS {
+    ULONG Theme;                /* 0..4 */
+    ULONG Intensity;            /* glass colour intensity 0..100 */
+    BOOLEAN Transparency;
+    ULONG DeskIconSize;         /* 0 small, 1 medium, 2 large */
+    ULONG DeskSort;             /* 0 name, 1 size, 2 type, 3 date */
+    BOOLEAN DeskHideIcons;
+    BOOLEAN DeskAutoArrange;    /* FALSE: icons stay where they're put (on a grid) */
+} SH_SETTINGS;
+extern SH_SETTINGS ShSettings;
+
+typedef struct _SH_COLORS {
+    ULONG GlassActive, GlassInactive, Taskbar, MenuGlass;
+    ULONG SelTop, SelBottom, SelBorder;
+    ULONG HotTop, HotBottom, HotBorder;
+    ULONG Heading, Accent;
+    ULONG TitleBar, TitleBarInactive, TitleText, TitleTextInactive;
+} SH_COLORS;
+extern SH_COLORS ShColors;
+
+/* programs.c: every program and settings page, started by name */
+enum { PC_MAIN, PC_ACCESSORIES, PC_GAMES, PC_SYSTEM, PC_CONTROL, PC_INSTALLED };
+typedef struct _SH_PROGRAM {
+    PCSTR Name, Exe, Description;
+    PAPXIMAGE *Icon;
+    struct _SHWINDOW *Window;   /* opened with ShOpenWindow, or ... */
+    VOID (*Open)(VOID);         /* ... this, or ... */
+    ULONG Category;
+    BOOLEAN DiscOnly;
+    PCWSTR Path;                /* ... an installed program's file (installed.c) */
+    UCHAR Folder;               /* PC_INSTALLED: its Start menu folder (ShProgramFolders) */
+    PCSTR Extensions;           /* installed: the file types it opens, ".rtf .txt" */
+} SH_PROGRAM;
+#define SH_MAX_PROGRAMS 96
+extern SH_PROGRAM ShPrograms[SH_MAX_PROGRAMS];
+extern ULONG ShProgramCount;
+extern ULONG ShProgramUses[SH_MAX_PROGRAMS];
+VOID    ShProgramsInitialize(VOID);                  /* the built-in ones, then the installed ones */
+
+/* installed programs (installed.c): C:\ApexOS\programs.ini */
+#define SH_MAX_FOLDERS 8
+extern CHAR ShProgramFolders[SH_MAX_FOLDERS][48];
+extern ULONG ShProgramFolderCount;
+/* ABI: programs built since Milestone 13 pass these to ShInstallProduct, so the layout of
+   SH_INSTALL_PROGRAM never changes (an older Apex Office disc must still install). New fields
+   go in SH_INSTALL_PROGRAM_EX, which ShInstallProductEx takes. */
+typedef struct _SH_INSTALL_PROGRAM {
+    PCSTR Name;                 /* "Apex Write" */
+    PCSTR Exe;                  /* the name Run knows it by: "write.exe" */
+    PCSTR File;                 /* in the product's folder: "WRITE.EXE" */
+    PCSTR Icon;                 /* in the product's folder: "WRITE.AIM" (48x48), or NULL */
+    PCSTR Description;
+    PCSTR Extensions;           /* ".rtf .awd", or NULL */
+} SH_INSTALL_PROGRAM;
+typedef struct _SH_INSTALL_PROGRAM_EX {
+    PCSTR Name, Exe, File, Icon, Description, Extensions;
+    PCSTR Flags;                /* "startup": also started (with Document L"/startup") each time ApexOS starts */
+} SH_INSTALL_PROGRAM_EX;
+typedef struct _SH_PRODUCT {
+    CHAR Name[48], Publisher[48], Version[16], Installed[24];
+    WCHAR Folder[200];
+    ULONG SizeKB;
+    PAPXIMAGE Icon;
+} SH_PRODUCT;
+#define SH_MAX_PRODUCTS 16
+extern SH_PRODUCT ShProducts[SH_MAX_PRODUCTS];
+extern ULONG ShProductCount;
+NTSTATUS ShInstallProduct(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWSTR Folder, ULONG SizeKB,
+                          const SH_INSTALL_PROGRAM *Programs, ULONG Count);
+NTSTATUS ShInstallProductEx(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWSTR Folder, ULONG SizeKB,
+                            const SH_INSTALL_PROGRAM_EX *Programs, ULONG Count);
+NTSTATUS ShUninstallProduct(PCSTR Product);         /* removes its files and its Start menu entries */
+VOID     ShInstalledChanged(VOID);                  /* re-read programs.ini, rebuild the Start menu */
+VOID     ShRunStartupPrograms(VOID);                /* the installed programs marked "startup" (at boot) */
+BOOLEAN  ShProductInstalled(PCSTR Product);
+NTSTATUS ShRunProgramFile(PCWSTR Path, PCWSTR Document, BOOLEAN Elevated);   /* an Apex program (.EXE) */
+const SH_PROGRAM *ShProgramForFile(PCWSTR Name);    /* the installed program that opens this kind of file */
+NTSTATUS ShDeleteTree(PCWSTR Path);                 /* a folder and everything in it */
+extern SHWINDOW AppWizWindow;                       /* Control Panel: Programs and Features */
+VOID     AppWizInitialize(VOID);
+PAPXIMAGE ShLoadImageFile(PCWSTR Path);
+#define SH_MOD_SHIFT 1
+#define SH_MOD_CTRL  2
+#define SH_MOD_ALT   4
+ULONG    ShModifiers(VOID);
+VOID     ShSetFullScreen(PSHWINDOW w, BOOLEAN On);   /* the window covers the whole screen (slide shows) */                         /* which of Shift, Ctrl and Alt are held now */             /* an .AIM picture (icons) */
+BOOLEAN ShProgramAvailable(const SH_PROGRAM *p);
+const SH_PROGRAM *ShFindProgram(PCSTR Name);
+VOID    ShLaunchProgram(const SH_PROGRAM *p);
+BOOLEAN ShLaunch(PCSTR Command);
+VOID    ShRunOnDesktop(VOID (*Fn)(PVOID), PVOID Ctx);   /* runs Fn on the desktop thread (now, or soon) */
+BOOLEAN ExplorerFolderAt(LONG X, LONG Y, PWCHAR Out, ULONG Chars);   /* the folder window under a point */
+VOID    ShNotify(PCSTR Title, PCSTR Text);           /* a balloon over the notification area */
+VOID    ShProgramsChanged(VOID);                  /* shell.c: the recent list changed */
+
+/* the Start menu (startmenu.c); shell.c opens and closes it */
+enum { SM_ALLPROGS = 1, SM_SEARCH, SM_SHUTDOWN, SM_ARROW, SM_PICTURE, SM_SCROLLUP, SM_SCROLLDOWN, SM_PAGEUP, SM_PAGEDOWN, SM_THUMB,
+       SM_LIST = 100, SM_LINK = 200 };
+enum { SM_CMD_SHUTDOWN = 900, SM_CMD_RESTART, SM_CMD_LOGOFF, SM_CMD_LOCK, SM_CMD_SWITCH, SM_CMD_OPEN, SM_CMD_RUNAS, SM_CMD_SHORTCUT };
+LONG    SmWidth(VOID);
+LONG    SmHeight(VOID);
+VOID    SmOpened(VOID);
+VOID    SmPaint(PSURFACE s, RECT m, int Hot, int Pressed);
+int     SmHitTest(RECT m, LONG x, LONG y);
+VOID    SmInvalidateElement(RECT m, int Id);
+BOOLEAN SmClick(RECT m, int Id);
+BOOLEAN SmKey(RECT m, PKEY_EVENT k);
+VOID    SmContextMenu(RECT m, int Id, LONG x, LONG y);
+VOID    SmWheel(RECT m, LONG Delta);                /* the mouse wheel over the menu */
+VOID    SmThumbDown(RECT m, LONG y);               /* All Programs' scroll box: pressed, dragged */
+VOID    SmThumbDrag(RECT m, LONG y);
+VOID    SmCommand(int Cmd);                       /* SM_CMD_OPEN, SM_CMD_RUNAS */
+BOOLEAN ShStartMenuSetting(PCSTR Key, PCSTR Value);
+ULONG   ShStartMenuWriteSettings(PCHAR Out, ULONG Size);
+#define SH_USER_PICTURES 20
+extern ULONG ShUserPictureIndex;                  /* 1..SH_USER_PICTURES */
+PAPXIMAGE ShUserPicture(ULONG Index);
+VOID    ShShowRunDialog(VOID);
+VOID    ShCloseStartMenu(VOID);                   /* shell.c */
+VOID    ShInvalidateStartMenu(VOID);
+VOID    ShPowerCommand(int Cmd);                  /* SM_CMD_* */
+BOOLEAN ShAccountsAvailable(VOID);                /* Log off, Lock and Switch user */
+VOID    ShPictureClicked(VOID);
+
+/* style.c: drawing for each family */
+VOID    StyBevel(PSURFACE s, RECT r, BOOLEAN Raised);
+RECT    StyCaptionRect(PSHWINDOW w, int Kind);         /* 0 minimize, 1 maximize, 2 close */
+VOID    StyDrawCaptionButton(PSURFACE s, RECT r, int Kind, BOOLEAN Hot, BOOLEAN Pressed, BOOLEAN Maximized, BOOLEAN Active);
+VOID    StyDrawShadow(PSURFACE s, RECT r, BOOLEAN Maximized, BOOLEAN Active);
+VOID    StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right);
+VOID    StyDrawClientBack(PSURFACE s, RECT cr);
+BOOLEAN StyCentered(VOID);
+BOOLEAN StyIconButtons(VOID);
+LONG    StyStartWidth(LONG TbH);
+VOID    StyDrawTaskbar(PSURFACE s, RECT tb, BOOLEAN Top);
+VOID    StyDrawTray(PSURFACE s, RECT r);
+ULONG   StyTrayText(VOID);
+BOOLEAN StyTrayGlow(VOID);
+VOID    StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN Hot, BOOLEAN Small);
+VOID    StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open);
+BOOLEAN StyMenuCentered(VOID);
+VOID    StyDrawStartMenu(PSURFACE s, RECT m, RECT Left);
+ULONG   StyMenuText(BOOLEAN Hot, BOOLEAN Sub);
+ULONG   StyMenuHeading(VOID);
+VOID    StyDrawMenuHot(PSURFACE s, RECT r);
+VOID    StyDrawPopup(PSURFACE s, RECT R);
+VOID    StyDrawPopupHot(PSURFACE s, RECT r);
+ULONG   StyPopupText(BOOLEAN Disabled, BOOLEAN Hot);
+ULONG   StyPopupSeparator(VOID);
+BOOLEAN StyPopupGutter(VOID);
+BOOLEAN StyDrawButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Pressed);
+BOOLEAN StyDrawCheckbox(PSURFACE s, LONG x, LONG y, BOOLEAN Checked, BOOLEAN Hot);
+
+/* shell services */
+VOID ShRegisterWindow(PSHWINDOW w);
+RECT ShClientRect(PSHWINDOW w);
+RECT ShWorkArea(VOID);
+VOID ShInvalidate(RECT r);
+VOID ShInvalidateWindow(PSHWINDOW w);
+VOID ShOpenWindow(PSHWINDOW w);
+VOID ShCloseWindow(PSHWINDOW w);
+BOOLEAN ShRequestClose(PSHWINDOW w);       /* asks QueryClose first */
+VOID ShBringToFront(PSHWINDOW w);
+VOID ShDing(VOID);                        /* the Default Beep */
+VOID ShInvalidateTaskbar(VOID);
+VOID ShWantFrames(VOID);                  /* games: run the loop at ~60 Hz for a moment */
+BOOLEAN ShIsActive(PSHWINDOW w);
+VOID ShShowPopupMenu(PSHWINDOW Owner, const SH_MENU_ITEM *Items, ULONG Count, LONG X, LONG Y);
+BOOLEAN ShPopupMenuOpen(VOID);                 /* a popup menu is showing */
+VOID ShClosePopupMenu(VOID);
+PSHWINDOW ShWindowAtPoint(LONG X, LONG Y, BOOLEAN *InClient);   /* the window under a point, if any */
+BOOLEAN ShWindowBlocked(PSHWINDOW w);           /* an open dialog blocks it */
+VOID ShWakeDesktop(VOID);                       /* gamewin.c: run the desktop loop now */
+VOID ShApplyTheme(ULONG Index, BOOLEAN Animate);
+VOID ShApplyGlass(ULONG Intensity, BOOLEAN Transparency);
+NTSTATUS ShSaveSettings(VOID);
+VOID ShDrawButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Pressed);
+VOID ShDrawFlatButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Pressed, BOOLEAN Enabled);
+VOID ShDrawSelection(PSURFACE s, RECT r, BOOLEAN Selected, BOOLEAN Hot);
+VOID ShDrawStatusDot(PSURFACE s, LONG x, LONG y, ULONG Color);
+VOID ShDrawCheckbox(PSURFACE s, LONG x, LONG y, BOOLEAN Checked, BOOLEAN Hot);
+ULONG ShUtf16ToUtf8(PCHAR Out, ULONG OutSize, PCWSTR In, ULONG InChars);
+VOID ShFormatSize(PCHAR Out, ULONG Size, ULONGLONG Bytes);
+VOID ShFormatTime(PCHAR Out, ULONG Size, LARGE_INTEGER Time);
+ULONGLONG ShTicks(VOID);
+ULONG ShMix(ULONG A, ULONG B, ULONG T);     /* T 0..255 */
+
+/* ------------------------------------------------------------ system sounds (sound.c) */
+typedef enum {
+    SND_STARTUP, SND_SHUTDOWN, SND_CRITICAL, SND_EXCLAIM, SND_ASTERISK, SND_QUESTION, SND_DING, SND_NOTIFY,
+    SND_RECYCLE, SND_NAVIGATE, SND_MINIMIZE, SND_MAXIMIZE, SND_RESTORE, SND_MENU, SND_OPEN, SND_CLOSE,
+    SND_LOGON, SND_LOGOFF,      /* Milestone 22 (added at the end: programs built before keep their numbers) */
+    SND_COUNT
+} SH_SOUND;
+/* SND_STARTUP is ApexOS's own startup sound (MEDIA\STARTUP.WAV): like Windows 7's, no scheme
+   changes it; the Sound window can only turn it off */
+VOID    ShPlaySound(SH_SOUND Event);
+ULONG   ShSoundLengthMs(SH_SOUND Event);
+VOID    ShSoundsInitialize(VOID);
+VOID    ShSoundsDefaults(VOID);
+BOOLEAN ShSoundSetting(PCSTR Key, PCSTR Value);       /* settings.ini [Sounds] */
+ULONG   ShSoundWriteSettings(PCHAR Out, ULONG Size);
+ULONG   ShGetVolume(VOID);
+VOID    ShSetVolume(ULONG Percent);
+BOOLEAN ShGetMute(VOID);
+VOID    ShSetMute(BOOLEAN Mute);
+BOOLEAN ShSoundAvailable(VOID);
+VOID    ShVolumeChanged(VOID);                        /* repaint the taskbar speaker and the Sound window */
+VOID    ShDrawSpeaker(PSURFACE s, LONG x, LONG y, ULONG Color, BOOLEAN Muted, ULONG Waves);
+VOID    ShDrawCombo(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Enabled);
+extern SHWINDOW SoundsWindow;
+VOID    SoundsInitialize(VOID);
+
+/* ------------------------------------------------------------ errors */
+VOID ShStatusText(NTSTATUS Status, PCHAR Out, ULONG Size);   /* "Access is denied." */
+VOID ShErrorBox(PSHWINDOW Owner, PCSTR Title, PCSTR Text);    /* red X, OK, Critical Stop sound */
+
+/* ------------------------------------------------------------ files (fileops.c, drvprops.c) */
+typedef enum { FO_COPY, FO_MOVE, FO_DELETE, FO_RECYCLE } SH_FILEOP;
+#define FO_MAX_ITEMS 32
+BOOLEAN ShFileOperation(SH_FILEOP Op, PCWSTR const *Sources, ULONG Count, PCWSTR DestDir);
+VOID    ShFileClipboardSet(PCWSTR const *Paths, ULONG Count, BOOLEAN Cut);
+BOOLEAN ShFileClipboardHas(VOID);
+BOOLEAN ShFileClipboardIsCut(PCWSTR Path);           /* draw cut items faded */
+VOID    ShPasteFiles(PCWSTR DestDir);
+VOID    ShFilesChanged(VOID);                         /* refresh Computer and the desktop */
+VOID    ShDesktopSelect(PCWSTR Name);
+VOID    ShConfirmDelete(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count);              /* to the Garbage Bin when it can */
+VOID    ShConfirmDeleteEx(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count, BOOLEAN Permanent);   /* Shift+Delete */
+/* the Garbage Bin (garbage.c) */
+extern SHWINDOW GarbageWindow;
+VOID    GarbageInitialize(VOID);
+BOOLEAN ShGarbageDir(PWCHAR Out, ULONG Chars, BOOLEAN Create);
+BOOLEAN ShIsInGarbage(PCWSTR Path);
+BOOLEAN ShCanRecycle(PCWSTR Path);
+NTSTATUS ShRecycle(PCWSTR Path);
+VOID    ShRecycleItems(PCWSTR const *Paths, ULONG Count);
+ULONG   ShGarbageCount(VOID);
+VOID    ShEmptyGarbage(PSHWINDOW Owner);
+/* M10 apps */
+extern SHWINDOW PaintWindow;
+VOID    PaintInitialize(VOID);
+VOID    PaintOpenFile(PCWSTR Path);
+/* pictures (codec.c over the bundled stb_image) */
+#include "fp_codec.h"
+BOOLEAN  ShDecodePictureFile(PCWSTR Path, ApxImageInfo *Out);
+BOOLEAN  ShDecodePictureData(PVOID Data, ULONG Size, ApxImageInfo *Out);
+VOID     ShFreePicture(ApxImageInfo *I);
+NTSTATUS ShSavePicture(PCWSTR Path, PSURFACE S);       /* .png .jpg .gif .bmp, by extension */
+BOOLEAN  ShIsPictureFileName(PCWSTR Name);
+BOOLEAN  ShIsAudioFileName(PCWSTR Name);
+extern SHWINDOW SolitaireWindow;
+VOID    SolitaireInitialize(VOID);
+extern SHWINDOW MediaPlayerWindow;
+VOID    MediaPlayerInitialize(VOID);
+VOID    MediaPlayerOpenFile(PCWSTR Path);
+extern SHWINDOW PinballWindow;
+VOID    PinballInitialize(VOID);
+extern SHWINDOW BrowserWindow;
+VOID    BrowserInitialize(VOID);
+VOID    BrowserOpenUrl(PCSTR Url);
+VOID    BrowserOpenFile(PCWSTR Path);
+extern SHWINDOW NetworkWindow;
+VOID    NetworkInitialize(VOID);
+VOID    ShDrawNetworkTray(PSURFACE s, LONG x, LONG y, ULONG Color);
+extern SHWINDOW PhotosWindow;
+VOID    PhotosInitialize(VOID);
+VOID    PhotosOpenFile(PCWSTR Path);
+VOID    ShOpenPath(PSHWINDOW Owner, PCWSTR Path);     /* like double-clicking it */
+BOOLEAN ShGetDesktopPath(PWCHAR Out, ULONG Chars, BOOLEAN Create);
+BOOLEAN ShGetUserFolder(PCWSTR Sub, PWCHAR Out, ULONG Chars, BOOLEAN Create);   /* Sub NULL = the profile folder */
+BOOLEAN ShCreateNewItem(PCWSTR Dir, BOOLEAN Folder, PWCHAR NameOut, ULONG NameChars);
+VOID    ShRenamePrompt(PSHWINDOW Owner, PCWSTR Path);
+NTSTATUS ShRenameItem(PCWSTR Path, PCWSTR NewName);   /* STATUS_PENDING while UAC asks */
+VOID    ShJoinPath(PWCHAR Out, ULONG Chars, PCWSTR Dir, PCWSTR Name);
+/* shortcuts (shortcut.c): Name.lnk files that start a program */
+BOOLEAN ShIsShortcutName(PCWSTR Name);
+BOOLEAN ShReadShortcut(PCWSTR Path, PCHAR Target, ULONG Size);
+NTSTATUS ShCreateShortcut(PCWSTR Dir, PCSTR Name, PCSTR Target);
+NTSTATUS ShCreateDesktopShortcut(PCSTR Name, PCSTR Target);
+VOID    ShDeleteShortcutsTo(PCWSTR Dir, PCSTR Target);
+VOID    ShOpenShortcut(PSHWINDOW Owner, PCWSTR Path);
+PAPXIMAGE ShShortcutIcon(PCWSTR Path, BOOLEAN Big);
+VOID    ShShortcutsChanged(VOID);
+VOID    ShMakeMissingShortcuts(VOID);              /* installed.c: shortcuts for installed programs, once per account */
+VOID    ShDrawShortcutArrow(PSURFACE s, RECT Icon);
+/* the user's folders (C:\Users\<you>\...), as Computer shows them */
+enum { UF_DESKTOP, UF_DOWNLOADS, UF_DOCUMENTS, UF_MUSIC, UF_PICTURES, UF_VIDEOS, UF_COUNT };
+extern const PCWSTR ShUserFolderNames[UF_COUNT];
+PAPXIMAGE ShUserFolderIcon(ULONG Which, BOOLEAN Big);
+int     ShWhichUserFolder(PCWSTR Path);               /* UF_*, or -1 */
+VOID    ShEnsureUserFolders(VOID);
+/* dragging files and folders (shell.c): between Computer, the desktop, folders and the Garbage Bin */
+typedef enum { SH_DROP_NONE, SH_DROP_FOLDER, SH_DROP_GARBAGE } SH_DROP_KIND;
+VOID    ShBeginFileDrag(PSHWINDOW Source, PCWSTR const *Paths, ULONG Count, PAPXIMAGE Icon);
+BOOLEAN ShFileDragging(VOID);
+/* a window that takes dropped files says where they'd go (Dir), with Hover TRUE while they're
+   over it (it highlights the folder under the pointer); X < 0 = they left. Kept outside SHWINDOW
+   so programs built for older ApexOS still fit. */
+typedef SH_DROP_KIND (*SH_DROP_TARGET)(PSHWINDOW w, LONG x, LONG y, PWCHAR Dir, ULONG Chars, BOOLEAN Hover);
+VOID    ShSetDropTarget(PSHWINDOW w, SH_DROP_TARGET Fn);
+PCWSTR  ShLeafName(PCWSTR Path);
+extern SHWINDOW FileOpWindow;
+VOID    FileOpsInitialize(VOID);
+VOID    ShFileOpsTick(VOID);
+VOID    ShShowDriveProperties(WCHAR Letter);
+VOID    ShShowFileProperties(PCWSTR Path);           /* fileprops.c: a file, folder or shortcut */
+PAPXIMAGE ShNamedIcon(PCSTR Key, BOOLEAN Big);       /* a shortcut's Icon= picture */
+extern SHWINDOW FilePropsWindow;
+VOID    FilePropsInitialize(VOID);
+extern SHWINDOW MediaCenterWindow;
+VOID    MediaCenterInitialize(VOID);
+VOID    ShToggleMaximize(PSHWINDOW w);
+extern SHWINDOW DrivePropsWindow;
+VOID    DrivePropsInitialize(VOID);
+
+/* the clipboard (text only, UTF-8) */
+VOID  ShSetClipboardText(PCSTR Text, ULONG Length);
+PCSTR ShGetClipboardText(PULONG Length);   /* NULL when empty */
+
+/* ------------------------------------------------------------ common dialogs (comdlg.c) */
+/* single-line text box */
+typedef struct _SH_EDIT {
+    CHAR Text[260];
+    ULONG Len, Caret;
+    BOOLEAN AllSelected;        /* typing replaces everything */
+    LONG Scroll;                /* pixels */
+    BOOLEAN Password;           /* shows dots, can't be copied */
+} SH_EDIT, *PSH_EDIT;
+VOID    ShEditSet(PSH_EDIT e, PCSTR Text, BOOLEAN SelectAll);
+BOOLEAN ShEditKey(PSH_EDIT e, PKEY_EVENT k);                /* TRUE = changed or moved */
+VOID    ShEditClick(PSH_EDIT e, RECT r, LONG x);
+VOID    ShEditPaint(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused, BOOLEAN CaretOn);
+
+typedef enum { MB_ICON_NONE, MB_ICON_INFO, MB_ICON_QUESTION, MB_ICON_WARNING, MB_ICON_ERROR } SH_MB_ICON;
+/* Buttons: up to 3 labels. The callback gets the button index, or Cancel when closed with X/Esc. */
+typedef VOID (*SH_MSGBOX_CALLBACK)(PVOID Context, int Button);
+VOID ShMessageBox(PSHWINDOW Owner, PCSTR Title, PCSTR Text, SH_MB_ICON Icon, PCSTR const *Buttons, int Count,
+                  int Default, int Cancel, SH_MSGBOX_CALLBACK Callback, PVOID Context);
+/* Open / Save As. The callback gets the full path, or NULL when cancelled. */
+typedef VOID (*SH_FILEDLG_CALLBACK)(PVOID Context, PCWSTR Path);
+VOID ShFileDialog(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, PCWSTR Name,
+                  SH_FILEDLG_CALLBACK Callback, PVOID Context);
+VOID ShFileDialogEx(PSHWINDOW Owner, BOOLEAN Save, PCSTR Title, PCWSTR Folder, PCWSTR Name, PCWSTR DefaultExt, PCSTR Hint,
+                    SH_FILEDLG_CALLBACK Callback, PVOID Context);
+/* one-line question ("Go To Line", "Find"). Text is NULL when cancelled. */
+typedef VOID (*SH_INPUT_CALLBACK)(PVOID Context, PCSTR Text, BOOLEAN Checked);
+VOID ShInputBox(PSHWINDOW Owner, PCSTR Title, PCSTR Prompt, PCSTR Initial, PCSTR OkText,
+                PCSTR CheckText, BOOLEAN Checked, SH_INPUT_CALLBACK Callback, PVOID Context);
+VOID ComDlgInitialize(VOID);
+
+/* shell-wide input state the windows can read */
+extern LONG ShMouseX, ShMouseY;
+extern ULONG ShClicks, ShKeysPressed;
+extern CHAR ShLastKey[64];
+extern CHAR ShSettingsStatus[96];
+
+/* the windows */
+extern SHWINDOW SysCheckWindow;
+extern SHWINDOW ExplorerWindow;
+extern SHWINDOW PersonalizeWindow;
+extern SHWINDOW NotepadWindow;
+VOID SysCheckInitialize(VOID);
+VOID SysCheckNoteKey(VOID);
+VOID ExplorerInitialize(VOID);
+VOID PersonalizeInitialize(VOID);
+VOID NotepadInitialize(VOID);
+extern SHWINDOW CmdWindow;
+extern SHWINDOW MineWindow;
+VOID CmdInitialize(VOID);
+extern SHWINDOW SetupWindow;
+VOID SetupInitialize(VOID);
+extern BOOLEAN ShAnimations, ShAccelerate3d, ShAutoResize;   /* [Display] in settings.ini */
+extern BOOLEAN ShSetupMode;                  /* started from the disc: the Setup environment (shell.c) */
+VOID ShLeaveSetupMode(VOID);                 /* on to the desktop ("Try ApexOS") */
+extern BOOLEAN ShFirstBoot;                  /* setup.ini FirstBoot=1: the account, theme and network are still to be chosen */
+VOID SetupBeginFirstBoot(VOID);              /* setup.c: the First Boot pages, in the Setup environment */
+VOID ShFirstBootDone(BOOLEAN HasPassword);   /* shell.c: load what First Boot saved and go to the desktop */
+PSURFACE SetupBuildBackground(LONG W, LONG H);
+/* product keys (prodkey.c) */
+enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_COUNT };
+enum { ARCH_X86, ARCH_X64, ARCH_LEGACY = -1 };
+extern const PCSTR ShEditionNames[ED_COUNT];
+extern const PCSTR ShArchNames[2];           /* "x86", "x86-64" */
+extern BOOLEAN ShServerDisc;                 /* booted from (or installed from) the ApexOS Server disc */
+extern int ShDiscEdition, ShDiscArch;        /* the disc's \APEX\EDITION.INI (ED_NONE: a disc without one) */
+enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE };
+VOID ShLoadDiscEdition(VOID);
+int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
+int     ShEffectiveEdition(VOID);
+BOOLEAN ShEditionHas(ULONG Feature);         /* what this edition comes with */
+PCSTR   ShEditionName(VOID);                 /* "ApexOS Professional" */
+int  ShCheckProductKey(PCSTR Key);           /* the edition, or ED_NONE */
+VOID ShFormatProductKey(PCSTR In, PCHAR Out); /* XXXXX-XXXXX-... from what was typed */
+extern int  ShEdition;                       /* from setup.ini */
+extern CHAR ShComponents[200];               /* "Paint,Browser,..." from setup.ini; empty = everything */
+BOOLEAN ShComponentInstalled(PCSTR Name);
+VOID ShHashPassword(PCSTR Folder, PCSTR Password, PCHAR Out);   /* accounts.c, 16 hex digits */
+extern CHAR ShUserName[64], ShComputerName[64];     /* from Setup (C:\ApexOS\setup.ini) */
+/* user accounts (accounts.c) */
+#define SH_MAX_ACCOUNTS 8
+typedef struct _SH_ACCOUNT {
+    CHAR Name[32];
+    CHAR Folder[40];            /* under C:\Users */
+    BOOLEAN Admin;
+    CHAR Hash[17];              /* empty = no password */
+    ULONG Picture;              /* 1..8 */
+} SH_ACCOUNT;
+extern SH_ACCOUNT ShAccounts[SH_MAX_ACCOUNTS];
+extern ULONG ShAccountCount;
+extern int ShCurrentAccount;                        /* -1 = nobody (the disc, or not installed) */
+extern CHAR ShUserFolder[64];
+VOID     ShLoadAccounts(VOID);
+NTSTATUS ShSaveAccounts(VOID);
+int      ShAutoLogonAccount(VOID);
+VOID     ShSelectAccount(int i);
+int      ShFindAccount(PCSTR Name);
+int      ShCreateAccount(PCSTR Name, BOOLEAN Admin);
+VOID     ShDeleteAccount(int i);
+BOOLEAN  ShRenameAccount(int i, PCSTR Name);
+BOOLEAN  ShAccountHasPassword(int i);
+BOOLEAN  ShCheckPassword(int i, PCSTR Password);
+VOID     ShSetPassword(int i, PCSTR Password);
+ULONG    ShAdminCount(VOID);
+BOOLEAN  ShIsAdmin(VOID);                           /* the signed-in user */
+BOOLEAN  ShValidAccountName(PCSTR Name, PCHAR Why, ULONG WhySize);
+VOID     ShAccountsChanged(VOID);                   /* shell.c: save, and repaint what shows them */
+/* User Account Control (uac.c) */
+typedef VOID (*SH_UAC_CALLBACK)(PVOID Context, BOOLEAN Allowed);
+VOID     ShElevate(PCSTR Program, PAPXIMAGE Icon, SH_UAC_CALLBACK Callback, PVOID Context);
+BOOLEAN  ShElevated(PSHWINDOW w);                   /* TRUE without accounts */
+BOOLEAN  ShPathProtected(PCWSTR Path);              /* C:\ApexOS, other people's folders */
+BOOLEAN  ShPathPrivate(PCWSTR Path);                /* other people's folders */
+BOOLEAN  ShMayWrite(PSHWINDOW w, PCWSTR Path);
+PCSTR    ShTitle(PSHWINDOW w);                      /* "Administrator: ..." when elevated */
+extern BOOLEAN ShProfilesUnlocked;
+BOOLEAN  ShUacShowing(VOID);
+VOID     UacPaint(PSURFACE s, LONG W, LONG H);
+VOID     UacMouse(LONG x, LONG y, BOOLEAN Down);
+VOID     UacKey(PKEY_EVENT k);
+VOID     ShUacShow(BOOLEAN On);                     /* shell.c: dim the screen and hand it input */
+VOID     ShLaunchProgramElevated(const SH_PROGRAM *p);
+/* the Welcome screen (logon.c) */
+enum { LOGON_WELCOME, LOGON_LOCKED, LOGON_SWITCH };
+VOID     LogonBegin(ULONG Mode, LONG W, LONG H);
+VOID     LogonSetMessage(PCSTR Text);             /* NULL = back to the tiles */
+VOID     LogonSetBusy(BOOLEAN Busy);              /* the spinning ring beside "Welcome" / "Logging off..." */
+RECT     LogonSpinnerRect(VOID);                  /* where it is (to redraw just that) */
+VOID     LogonPaint(PSURFACE s, LONG W, LONG H);
+VOID     LogonMouse(LONG x, LONG y, BOOLEAN Down);
+VOID     LogonKey(PKEY_EVENT k);
+VOID     ShLogonFinished(int Account);              /* shell.c: sign in (or unlock) */
+VOID     ShLogonPower(int Cmd);                     /* shell.c: shut down or restart from the Welcome screen */
+extern SHWINDOW UserAccountsWindow;
+VOID     UserAccountsInitialize(VOID);
+VOID     UserAccountsOpen(int Account);             /* opens on that account's page (-1 = the list) */
+VOID MineInitialize(VOID);
+extern SHWINDOW ControlPanelWindow;
+extern SHWINDOW TaskManagerWindow;
+VOID TaskManagerInitialize(VOID);
+/* Screen Resolution (display.c) */
+extern SHWINDOW DisplayWindow;
+extern ULONG ShSavedResW, ShSavedResH;
+VOID     DisplayInitialize(VOID);
+NTSTATUS ShChangeResolution(ULONG Width, ULONG Height);   /* shell.c: switch and re-lay-out everything */
+/* Taskbar Properties (tbprops.c) */
+typedef struct _SH_TASKBAR_SETTINGS {
+    BOOLEAN AutoHide, Small, Top, Clock, Speaker, ShowDesktop;
+} SH_TASKBAR_SETTINGS;
+extern SH_TASKBAR_SETTINGS ShTaskbar;
+VOID ShApplyTaskbar(VOID);
+extern SHWINDOW TaskbarPropsWindow;
+VOID TaskbarPropsInitialize(VOID);
+/* your own colours and background (appearance.c) */
+enum { WS_THEME, WS_BUILTIN, WS_FILE, WS_COLOR };                 /* where the wallpaper comes from */
+enum { WP_FILL, WP_FIT, WP_STRETCH, WP_TILE, WP_CENTER };         /* picture position */
+typedef struct _SH_APPEARANCE {
+    BOOLEAN CustomColor;        /* the glass colour is Color instead of the theme's */
+    ULONG Color;
+    ULONG WallSource, WallIndex;
+    WCHAR WallPath[260];
+    ULONG WallColor, WallPos;
+} SH_APPEARANCE;
+extern SH_APPEARANCE ShAppearance;
+extern const PCSTR ShWallPositions[5];
+PSURFACE ShBuildWallpaper(VOID);                    /* NULL = use the theme's */
+BOOLEAN ShAppearanceSetting(PCSTR Key, PCSTR Value);
+ULONG   ShAppearanceWriteSettings(PCHAR Out, ULONG Size);
+VOID    ShApplyAppearance(BOOLEAN Background);      /* shell.c: recolour, and rebuild the wallpaper */
+VOID    ShRgbToHsv(ULONG c, PULONG H, PULONG S, PULONG V);
+ULONG   ShHsvToRgb(ULONG H, ULONG S, ULONG V);
+VOID    ShCustomPalette(ULONG Tint, PULONG Accent, PULONG Taskbar);
+extern SHWINDOW BackgroundWindow, WindowColorWindow;
+VOID    AppearanceInitialize(VOID);
+/* screen savers (scrsave.c) */
+enum { SS_NONE, SS_BUBBLES, SS_AURORA, SS_STARFIELD, SS_MYSTIFY, SS_LOGO, SS_BLANK, SS_COUNT };
+extern const PCSTR ShSaverNames[SS_COUNT];
+extern ULONG ShSaverKind, ShSaverWait;
+VOID    ShSaverBegin(ULONG Kind, PSURFACE Screen);
+VOID    ShSaverFrame(PSURFACE Screen);
+BOOLEAN ShScreenSaverSetting(PCSTR Key, PCSTR Value);
+ULONG   ShScreenSaverWriteSettings(PCHAR Out, ULONG Size);
+VOID    ShStartScreenSaver(ULONG Kind);            /* shell.c: runs it full screen until input */
+extern SHWINDOW ScreenSaverWindow;
+VOID    ScreenSaverInitialize(VOID);
+VOID ControlPanelInitialize(VOID);
+/* Administrative Tools (admintools.c): 0 Disk Management, 1 Event Viewer, 2 Network Utilities, 3 System */
+extern SHWINDOW AdminToolsWindow;
+VOID AdminToolsInitialize(VOID);
+VOID AdminToolsShow(ULONG Which);
+/* Apex Security (security.c) */
+extern SHWINDOW SecurityWindow;
+VOID SecurityInitialize(VOID);
+BOOLEAN SecCheckNewFile(PCWSTR Path);       /* a file that just arrived: TRUE = it was a threat and is in quarantine */
+VOID ShExitWindows(BOOLEAN Restart);       /* asks apps with unsaved work first */
+VOID NotepadOpenFile(PCWSTR Path);         /* from Computer: opens it (asks to save first) */
+VOID ExplorerRefresh(VOID);                /* re-read the current folder if Computer is open */
+VOID ExplorerOpenFolder(PCWSTR Path);       /* opens a Computer window at a folder (a new one if one is open) */
+VOID ExplorerOpenNew(VOID);                  /* "Computer": a new window when one is open already */
+PSHWINDOW ExplorerActiveWindow(VOID);        /* the Computer window used last */
+BOOLEAN ShIsTextFileName(PCWSTR Name);
+
+/* icons loaded from \SystemRoot\SYSTEM32\ICONS */
+typedef struct _SH_ICONS {
+    PAPXIMAGE Folder, Folder16, Doc, Doc16, Txt, Txt16, Hdd, Hdd16, Cd, Cd16, Pc, Pc16, Notepad, Notepad16;
+    PAPXIMAGE Cmd, Cmd16, Mine, Mine16, Setup, Setup16;
+    PAPXIMAGE Speaker, Speaker16, Copy, Copy16;
+    PAPXIMAGE MbError, MbWarn, MbInfo, MbQuestion;   /* 32x32, NULL if missing */
+    PAPXIMAGE Display, Display16, ScrSave, ScrSave16, Taskbar, Taskbar16, Palette, Palette16;
+    PAPXIMAGE Picture, Picture16, CPanel, CPanel16, TaskMgr, TaskMgr16, Users, Users16, Shield, Shield16,
+              Garbage, Garbage16, GarbageFull, GarbageFull16, Paint, Paint16, Cards, Cards16, Media, Media16, Pinball, Pinball16, Photos, Photos16,
+              Floppy, Floppy16, Usb, Usb16, Browser, Browser16, Network, Network16,
+              Admin, Admin16, Events, Events16, Security, Security16,
+              FDesktop, FDesktop16, FDownloads, FDownloads16, FDocuments, FDocuments16, FMusic, FMusic16,
+              FPictures, FPictures16, FVideos, FVideos16,
+              Server, Server16, SysAdmin, SysAdmin16, Connect, Connect16, MediaCenter, MediaCenter16;
+} SH_ICONS;
+extern SH_ICONS ShIcons;
+
+
+/* windows for ported programs (gamewin.c): usable from the program's own threads */
+typedef struct _APEX_EVENT {
+    int Type;                   /* APEX_EV_* */
+    int Key;                    /* keys: the scan code, | 0x100 for E0 keys */
+    int Ch;                     /* keys: the character typed, or 0 */
+    int Mods;                   /* APEX_MOD_* */
+    int X, Y;                   /* mouse: position in the client area */
+    int DX, DY;                 /* mouse: movement (what a captured mouse sends) */
+    int Button;                 /* 1 left, 2 right, 3 middle */
+    int Wheel;                  /* +120 = one notch away from you */
+    int W, H;                   /* resize: the new client size */
+} APEX_EVENT;
+enum { APEX_EV_NONE, APEX_EV_KEYDOWN, APEX_EV_KEYUP, APEX_EV_MOUSEMOVE, APEX_EV_BUTTONDOWN, APEX_EV_BUTTONUP,
+       APEX_EV_WHEEL, APEX_EV_RESIZE, APEX_EV_FOCUS, APEX_EV_BLUR, APEX_EV_CLOSE, APEX_EV_MOUSELOST };
+#define APEX_MOD_SHIFT 1
+#define APEX_MOD_CTRL  2
+#define APEX_MOD_ALT   4
+int  ApexWinCreate(const char *Title, int Width, int Height, unsigned Flags);   /* a handle, or 0 */
+void ApexWinDestroy(int h);
+void ApexWinGetSize(int h, int *Width, int *Height);
+void ApexWinSetSize(int h, int Width, int Height);
+void ApexWinSetTitle(int h, const char *Title);
+void ApexWinSetFullscreen(int h, int On);
+int  ApexWinIsFullscreen(int h);
+void ApexWinCaptureMouse(int h, int On);
+int  ApexWinHasFocus(int h);
+int  ApexWinPollEvent(int h, APEX_EVENT *Out);
+int  ApexWinWaitEvent(int h, APEX_EVENT *Out, int TimeoutMs);       /* -1 = wait for ever */
+void ApexWinPresent(int h, const uint32_t *Pixels, int Width, int Height, int Pitch);
+void ApexWinSetIcon(int h, const char *Path);                                 /* an .AIM picture */
+void ApexScreenGetSize(int *Width, int *Height);
+void ApexMessageBox(int h, const char *Title, const char *Text);              /* waits for OK */
+int  ApexClipboardGetText(char *Out, int Size);                               /* its length */
+void ApexClipboardSetText(const char *Text, int Length);
+void ApexOpenUrl(const char *Url);                                            /* in Apex Browser */
+/* the shell's side */
+VOID    ShGameInitialize(VOID);
+VOID    ShGameDesktopTick(VOID);
+PKEVENT ShGameWakeEvent(VOID);
+BOOLEAN ShGameMouse(PMOUSE_INPUT_DATA m, LONG X, LONG Y, LONG DX, LONG DY, PSHWINDOW Top, BOOLEAN Free);
+BOOLEAN ShGameIsCaptured(PSHWINDOW Top);
+VOID    ShGameReleaseMouse(VOID);
+VOID    ShSetPointerHidden(BOOLEAN Hidden);
+
+#endif

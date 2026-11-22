@@ -1,0 +1,15 @@
+# The tools UZDoom's build runs on the build machine (lemon, re2c, zipdir), built
+# natively first; the ApexOS build imports them (IMPORT_EXECUTABLES).
+cmake_minimum_required(VERSION 3.16)
+project(uzdoom_host_tools C CXX)
+set(CMAKE_CXX_STANDARD 20)
+macro(make_release_only)
+endmacro()
+add_subdirectory(${UZ}/libraries/miniz miniz)
+add_subdirectory(${UZ}/libraries/bzip2 bzip2)
+add_subdirectory(${UZ}/libraries/lzma lzma)
+set(BZIP2_INCLUDE_DIR ${UZ}/libraries/bzip2)
+set(BZIP2_LIBRARIES bz2)
+set(LZMA_INCLUDE_DIR ${UZ}/libraries/lzma/C)
+add_subdirectory(${UZ}/tools tools)
+export(TARGETS ${CROSS_EXPORTS} FILE "${CMAKE_BINARY_DIR}/ImportExecutables.cmake")

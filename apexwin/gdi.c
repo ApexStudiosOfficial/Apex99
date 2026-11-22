@@ -1,0 +1,400 @@
+/*
+ * gdi.c - ApexWin GDI: 32-bit surfaces, alpha blending, anti-aliased rounded
+ * rectangles, the glass material, image blits and blur.
+ * Integer-only: the kernel is built without floating point.
+ */
+#include "apxwin.h"
+
+BOOLEAN IntersectRect(RECT *Out, const RECT *A, const RECT *B)
+{
+    Out->left = MAX(A->left, B->left);
+    Out->top = MAX(A->top, B->top);
+    Out->right = MIN(A->right, B->right);
+    Out->bottom = MIN(A->bottom, B->bottom);
+    if (RectEmpty(Out)) { Out->left = Out->top = Out->right = Out->bottom = 0; return FALSE; }
+    return TRUE;
+}
+
+VOID UnionRect(RECT *Io, const RECT *Add)
+{
+    if (RectEmpty(Add)) return;
+    if (RectEmpty(Io)) { *Io = *Add; return; }
+    Io->left = MIN(Io->left, Add->left);
+    Io->top = MIN(Io->top, Add->top);
+    Io->right = MAX(Io->right, Add->right);
+    Io->bottom = MAX(Io->bottom, Add->bottom);
+}
+
+PSURFACE GdiCreateSurface(LONG Width, LONG Height)
+{
+    PSURFACE s = ExAllocatePoolZero(NonPagedPool, sizeof(SURFACE), 'frSG');
+    if (!s) return NULL;
+    s->Bits = ExAllocatePoolWithTag(NonPagedPool, Width * Height * 4, 'xpSG');
+    if (!s->Bits) { ExFreePool(s); return NULL; }
+    s->Width = Width;
+    s->Height = Height;
+    s->Stride = Width;
+    GdiSetClip(s, NULL);
+    return s;
+}
+
+VOID GdiFreeSurface(PSURFACE S)
+{
+    if (!S) return;
+    ExFreePool(S->Bits);
+    ExFreePool(S);
+}
+
+VOID GdiSetClip(PSURFACE S, const RECT *Clip)
+{
+    RECT full = { 0, 0, S->Width, S->Height };
+    if (Clip) IntersectRect(&S->Clip, &full, Clip);
+    else S->Clip = full;
+}
+
+/* ------------------------------------------------------------ blending */
+static inline ULONG Blend(ULONG d, ULONG s, ULONG a)
+{
+    if (a == 0) return d;
+    if (a >= 255) return s | 0xFF000000;
+    ULONG ia = 255 - a;
+    ULONG rb = (s & 0xFF00FF) * a + (d & 0xFF00FF) * ia + 0x800080;
+    rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+    ULONG g = (s & 0x00FF00) * a + (d & 0x00FF00) * ia + 0x008000;
+    g = ((g + ((g >> 8) & 0x00FF00)) >> 8) & 0x00FF00;
+    return 0xFF000000 | rb | g;
+}
+
+static inline ULONG Mul255(ULONG x, ULONG a) { x = x * a + 128; return (x + (x >> 8)) >> 8; }
+
+/* premultiplied source over destination, with an extra global alpha */
+static inline ULONG BlendPremul(ULONG d, ULONG s, ULONG Alpha)
+{
+    if (Alpha < 255) {
+        ULONG rb = (s & 0xFF00FF) * Alpha + 0x800080;
+        rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+        ULONG ag = ((s >> 8) & 0xFF00FF) * Alpha + 0x800080;
+        ag = ((ag + ((ag >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+        s = (ag << 8) | rb;
+    }
+    ULONG a = s >> 24;
+    if (a == 0) return d;
+    ULONG ia = 255 - a;
+    ULONG rb = (d & 0xFF00FF) * ia + 0x800080;
+    rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+    ULONG g = (d & 0x00FF00) * ia + 0x008000;
+    g = ((g + ((g >> 8) & 0x00FF00)) >> 8) & 0x00FF00;
+    ULONG orb = (s & 0xFF00FF) + rb;
+    ULONG og = (s & 0x00FF00) + g;
+    if (orb & 0x01000000) orb |= 0x00FF0000;          /* saturate (rounding slop) */
+    if (orb & 0x00000100) orb |= 0x000000FF;
+    if (og & 0x00010000) og |= 0x0000FF00;
+    return 0xFF000000 | (orb & 0xFF00FF) | (og & 0xFF00);
+}
+
+static inline ULONG LerpColor(ULONG a, ULONG b, ULONG t /*0..255*/)
+{
+    ULONG A = Mul255(GetA(a), 255 - t) + Mul255(GetA(b), t);
+    ULONG c = Blend(a, b, t) & 0xFFFFFF;
+    return (A << 24) | c;
+}
+
+static BOOLEAN ClipRect(PSURFACE S, RECT *R)
+{
+    return IntersectRect(R, R, &S->Clip);
+}
+
+VOID GdiFillRect(PSURFACE S, RECT R, ULONG Color)
+{
+    RECT c = R;
+    if (!ClipRect(S, &c)) return;
+    ULONG a = GetA(Color);
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        if (a == 255)
+            for (LONG x = c.left; x < c.right; x++) row[x] = Color;
+        else
+            for (LONG x = c.left; x < c.right; x++) row[x] = Blend(row[x], Color, a);
+    }
+}
+
+VOID GdiGradientRect(PSURFACE S, RECT R, ULONG Top, ULONG Bottom)
+{
+    RECT c = R;
+    if (!ClipRect(S, &c)) return;
+    LONG h = R.bottom - R.top;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        ULONG t = h > 1 ? (ULONG)((y - R.top) * 255 / (h - 1)) : 0;
+        ULONG col = LerpColor(Top, Bottom, t);
+        ULONG a = GetA(col);
+        PULONG row = S->Bits + y * S->Stride;
+        for (LONG x = c.left; x < c.right; x++) row[x] = Blend(row[x], col, a);
+    }
+}
+
+/* coverage (0..255) of pixel (px,py) inside a rounded rectangle */
+static inline ULONG RrCoverage(LONG px, LONG py, const RECT *R, LONG Rad)
+{
+    LONG cx, cy;
+    if (px < R->left + Rad) cx = R->left + Rad;
+    else if (px >= R->right - Rad) cx = R->right - Rad;
+    else return 255;
+    if (py < R->top + Rad) cy = R->top + Rad;
+    else if (py >= R->bottom - Rad) cy = R->bottom - Rad;
+    else return 255;
+    LONG r8 = Rad * 8, n = 0;
+    for (LONG sy = 0; sy < 4; sy++) {
+        LONG dy = (py - cy) * 8 + sy * 2 + 1;
+        for (LONG sx = 0; sx < 4; sx++) {
+            LONG dx = (px - cx) * 8 + sx * 2 + 1;
+            if (dx * dx + dy * dy <= r8 * r8) n++;
+        }
+    }
+    return n >= 16 ? 255 : (ULONG)(n * 16);
+}
+
+VOID GdiRoundRect(PSURFACE S, RECT R, LONG Radius, ULONG Top, ULONG Bottom)
+{
+    RECT c = R;
+    if (!ClipRect(S, &c)) return;
+    LONG h = R.bottom - R.top;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        ULONG t = h > 1 ? (ULONG)((y - R.top) * 255 / (h - 1)) : 0;
+        ULONG col = (Top == Bottom) ? Top : LerpColor(Top, Bottom, t);
+        ULONG a = GetA(col);
+        PULONG row = S->Bits + y * S->Stride;
+        BOOLEAN cornerRow = y < R.top + Radius || y >= R.bottom - Radius;
+        for (LONG x = c.left; x < c.right; x++) {
+            ULONG cov = cornerRow ? RrCoverage(x, y, &R, Radius) : 255;
+            if (cov) row[x] = Blend(row[x], col, Mul255(a, cov));
+        }
+    }
+}
+
+VOID GdiRoundFrame(PSURFACE S, RECT R, LONG Radius, ULONG Color)
+{
+    RECT c = R;
+    if (!ClipRect(S, &c)) return;
+    RECT in = { R.left + 1, R.top + 1, R.right - 1, R.bottom - 1 };
+    LONG rin = Radius > 1 ? Radius - 1 : 0;
+    ULONG a = GetA(Color);
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        BOOLEAN edgeRow = y <= R.top + Radius || y >= R.bottom - Radius - 1;
+        for (LONG x = c.left; x < c.right; x++) {
+            if (!edgeRow && x > R.left && x < R.right - 1) { x = R.right - 2; continue; }
+            ULONG outer = RrCoverage(x, y, &R, Radius);
+            ULONG inner = PtInRect(&in, x, y) ? RrCoverage(x, y, &in, rin) : 0;
+            ULONG cov = outer > inner ? outer - inner : 0;
+            if (cov) row[x] = Blend(row[x], Color, Mul255(a, cov));
+        }
+    }
+}
+
+/*
+ * The glass material: blurred backdrop, tinted, with a soft gloss on the
+ * upper half and a bright inner edge. Gloss is the gloss strength (0..255).
+ */
+VOID GdiGlass(PSURFACE S, PSURFACE Blur, RECT R, LONG Radius, ULONG Tint, ULONG Gloss)
+{
+    RECT c = R;
+    if (!ClipRect(S, &c)) return;
+    LONG h = R.bottom - R.top;
+    ULONG ta = GetA(Tint);
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        PULONG brow = Blur->Bits + y * Blur->Stride;
+        LONG ry = y - R.top;
+        /* gloss: strong at the very top, fading out by mid-height, then a faint lift near the bottom */
+        ULONG gl = 0;
+        if (ry < h / 2) gl = Gloss * (ULONG)(h / 2 - ry) / (ULONG)(h / 2 ? h / 2 : 1) / 3 + Gloss / 10;
+        else gl = Gloss * (ULONG)(ry - h / 2) / (ULONG)(h ? h : 1) / 8;
+        BOOLEAN cornerRow = y < R.top + Radius || y >= R.bottom - Radius;
+        for (LONG x = c.left; x < c.right; x++) {
+            ULONG cov = cornerRow ? RrCoverage(x, y, &R, Radius) : 255;
+            if (!cov) continue;
+            ULONG g = Blend(brow[x], Tint, ta);
+            g = Blend(g, 0xFFFFFFFF, gl);
+            row[x] = Blend(row[x], g, cov);
+        }
+    }
+    GdiRoundFrame(S, R, Radius, ARGB(170, 8, 20, 36));
+    RECT inner = { R.left + 1, R.top + 1, R.right - 1, R.bottom - 1 };
+    GdiRoundFrame(S, inner, Radius > 1 ? Radius - 1 : 0, ARGB(110, 255, 255, 255));
+}
+
+VOID GdiCopySurface(PSURFACE Dst, PSURFACE Src, RECT R)
+{
+    RECT c = R;
+    if (!ClipRect(Dst, &c)) return;
+    for (LONG y = c.top; y < c.bottom; y++)
+        memcpy(Dst->Bits + y * Dst->Stride + c.left, Src->Bits + y * Src->Stride + c.left,
+               (c.right - c.left) * 4);
+}
+
+/* copy all of Src to Dst at (X, Y), clipped to Dst's clip rectangle */
+VOID GdiBlit(PSURFACE Dst, LONG X, LONG Y, PSURFACE Src)
+{
+    RECT c = MakeRect(X, Y, Src->Width, Src->Height);
+    if (!ClipRect(Dst, &c)) return;
+    for (LONG y = c.top; y < c.bottom; y++)
+        memcpy(Dst->Bits + y * Dst->Stride + c.left, Src->Bits + (y - Y) * Src->Stride + (c.left - X),
+               (c.right - c.left) * 4);
+}
+
+VOID GdiCrossfade(PSURFACE Dst, PSURFACE A, PSURFACE B, ULONG T)
+{
+    ULONG t = T >= 256 ? 255 : T;
+    LONG n = Dst->Width * Dst->Height;
+    for (LONG i = 0; i < n; i++)
+        Dst->Bits[i] = Blend(A->Bits[i], B->Bits[i], t);
+}
+
+VOID GdiDrawImage(PSURFACE S, PAPXIMAGE Img, LONG X, LONG Y, ULONG Alpha)
+{
+    if (!Img) return;
+    RECT c = MakeRect(X, Y, Img->Width, Img->Height);
+    if (!ClipRect(S, &c)) return;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        PULONG src = Img->Bits + (y - Y) * Img->Width - X;
+        for (LONG x = c.left; x < c.right; x++)
+            row[x] = BlendPremul(row[x], src[x], Alpha);
+    }
+}
+
+/* bilinear scaling of a premultiplied image */
+VOID GdiDrawImageScaled(PSURFACE S, PAPXIMAGE Img, RECT D, ULONG Alpha)
+{
+    if (!Img) return;
+    LONG dw = D.right - D.left, dh = D.bottom - D.top;
+    if (dw <= 0 || dh <= 0) return;
+    RECT c = D;
+    if (!ClipRect(S, &c)) return;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        LONG sy = ((y - D.top) * 2 + 1) * Img->Height * 128 / dh - 128;   /* 8.8 fixed */
+        if (sy < 0) sy = 0;
+        LONG y0 = sy >> 8, fy = sy & 0xFF;
+        LONG y1 = MIN(y0 + 1, Img->Height - 1);
+        PULONG row = S->Bits + y * S->Stride;
+        for (LONG x = c.left; x < c.right; x++) {
+            LONG sx = ((x - D.left) * 2 + 1) * Img->Width * 128 / dw - 128;
+            if (sx < 0) sx = 0;
+            LONG x0 = sx >> 8, fx = sx & 0xFF;
+            LONG x1 = MIN(x0 + 1, Img->Width - 1);
+            ULONG p00 = Img->Bits[y0 * Img->Width + x0], p01 = Img->Bits[y0 * Img->Width + x1];
+            ULONG p10 = Img->Bits[y1 * Img->Width + x0], p11 = Img->Bits[y1 * Img->Width + x1];
+            ULONG out = 0;
+            for (int sh = 0; sh < 32; sh += 8) {
+                ULONG a = (p00 >> sh) & 0xFF, b = (p01 >> sh) & 0xFF;
+                ULONG c0 = (p10 >> sh) & 0xFF, d = (p11 >> sh) & 0xFF;
+                ULONG top = a * (256 - fx) + b * fx;
+                ULONG bot = c0 * (256 - fx) + d * fx;
+                ULONG v = (top * (256 - fy) + bot * fy) >> 16;
+                out |= MIN(v, 255u) << sh;
+            }
+            row[x] = BlendPremul(row[x], out, Alpha);
+        }
+    }
+}
+
+/* anti-aliased line (Wu-style, 8-bit coverage) */
+VOID GdiLine(PSURFACE S, LONG X0, LONG Y0, LONG X1, LONG Y1, ULONG Color)
+{
+    LONG dx = X1 - X0, dy = Y1 - Y0;
+    LONG adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    LONG steps = MAX(adx, ady);
+    ULONG a = GetA(Color);
+    if (steps == 0) steps = 1;
+    for (LONG i = 0; i <= steps; i++) {
+        LONG fx = X0 * 256 + dx * 256 * i / steps;
+        LONG fy = Y0 * 256 + dy * 256 * i / steps;
+        LONG ix = fx >> 8, iy = fy >> 8;
+        LONG f = (adx >= ady) ? (fy & 0xFF) : (fx & 0xFF);
+        for (int k = 0; k < 2; k++) {
+            LONG px = ix + ((adx < ady) ? k : 0);
+            LONG py = iy + ((adx >= ady) ? k : 0);
+            ULONG cov = k ? (ULONG)f : (ULONG)(255 - f);
+            if (px >= S->Clip.left && px < S->Clip.right && py >= S->Clip.top && py < S->Clip.bottom) {
+                PULONG p = &S->Bits[py * S->Stride + px];
+                *p = Blend(*p, Color, Mul255(a, cov));
+            }
+        }
+    }
+}
+
+/* separable box blur, repeated: approximates a gaussian */
+VOID GdiBoxBlur(PSURFACE Dst, PSURFACE Src, LONG Radius, LONG Passes)
+{
+    LONG w = Src->Width, h = Src->Height, n = Radius * 2 + 1;
+    PULONG tmp = ExAllocatePoolWithTag(NonPagedPool, MAX(w, h) * 4, 'rlBG');
+    if (!tmp) return;
+    if (Dst != Src) memcpy(Dst->Bits, Src->Bits, w * h * 4);
+    for (LONG pass = 0; pass < Passes; pass++) {
+        for (LONG y = 0; y < h; y++) {                /* horizontal */
+            PULONG row = Dst->Bits + y * Dst->Stride;
+            ULONG sr = 0, sg = 0, sb = 0;
+            for (LONG i = -Radius; i <= Radius; i++) {
+                ULONG p = row[CLAMP(i, 0, w - 1)];
+                sr += GetR(p); sg += GetG(p); sb += GetB(p);
+            }
+            for (LONG x = 0; x < w; x++) {
+                tmp[x] = RGB(sr / n, sg / n, sb / n);
+                ULONG pa = row[CLAMP(x - Radius, 0, w - 1)], pb = row[CLAMP(x + Radius + 1, 0, w - 1)];
+                sr += GetR(pb) - GetR(pa); sg += GetG(pb) - GetG(pa); sb += GetB(pb) - GetB(pa);
+            }
+            memcpy(row, tmp, w * 4);
+        }
+        for (LONG x = 0; x < w; x++) {                /* vertical */
+            ULONG sr = 0, sg = 0, sb = 0;
+            for (LONG i = -Radius; i <= Radius; i++) {
+                ULONG p = Dst->Bits[CLAMP(i, 0, h - 1) * Dst->Stride + x];
+                sr += GetR(p); sg += GetG(p); sb += GetB(p);
+            }
+            for (LONG y = 0; y < h; y++) {
+                tmp[y] = RGB(sr / n, sg / n, sb / n);
+                ULONG pa = Dst->Bits[CLAMP(y - Radius, 0, h - 1) * Dst->Stride + x];
+                ULONG pb = Dst->Bits[CLAMP(y + Radius + 1, 0, h - 1) * Dst->Stride + x];
+                sr += GetR(pb) - GetR(pa); sg += GetG(pb) - GetG(pa); sb += GetB(pb) - GetB(pa);
+            }
+            for (LONG y = 0; y < h; y++) Dst->Bits[y * Dst->Stride + x] = tmp[y];
+        }
+    }
+    ExFreePool(tmp);
+}
+
+/* radial soft glow (additive-looking screen blend), used by the splash */
+VOID GdiSoftGlow(PSURFACE S, LONG Cx, LONG Cy, LONG Radius, ULONG Color)
+{
+    RECT c = MakeRect(Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
+    if (!ClipRect(S, &c)) return;
+    ULONG a = GetA(Color);
+    LONG r2 = Radius * Radius;
+    for (LONG y = c.top; y < c.bottom; y++) {
+        PULONG row = S->Bits + y * S->Stride;
+        LONG dy = y - Cy;
+        for (LONG x = c.left; x < c.right; x++) {
+            LONG dx = x - Cx;
+            LONG d2 = dx * dx + dy * dy;
+            if (d2 >= r2) continue;
+            ULONG t = (ULONG)(255 - d2 * 255 / r2);       /* 1 - d^2/r^2 */
+            t = t * t / 255;                               /* soften the falloff */
+            row[x] = Blend(row[x], Color, Mul255(a, t));
+        }
+    }
+}
+
+/* sine of Angle (1024 = a full turn) in 4.12 fixed point, interpolated from a 64-step table */
+LONG GdiSin(LONG Angle)
+{
+    static const SHORT t[64] = {
+        0, 401, 799, 1189, 1567, 1931, 2276, 2598, 2896, 3166, 3406, 3612, 3784, 3920, 4017, 4076,
+        4096, 4076, 4017, 3920, 3784, 3612, 3406, 3166, 2896, 2598, 2276, 1931, 1567, 1189, 799, 401,
+        0, -401, -799, -1189, -1567, -1931, -2276, -2598, -2896, -3166, -3406, -3612, -3784, -3920, -4017, -4076,
+        -4096, -4076, -4017, -3920, -3784, -3612, -3406, -3166, -2896, -2598, -2276, -1931, -1567, -1189, -799, -401 };
+    Angle &= 1023;
+    LONG i = Angle >> 4, f = Angle & 15;
+    return t[i] + ((t[(i + 1) & 63] - t[i]) * f) / 16;
+}
+
+LONG GdiCos(LONG Angle) { return GdiSin(Angle + 256); }

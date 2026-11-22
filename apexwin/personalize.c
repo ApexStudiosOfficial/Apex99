@@ -1,0 +1,287 @@
+/*
+ * personalize.c - the Personalize window: pick a theme from one of the five
+ * families (Fluent, Aero, Metro, Kid's Toy, Classic), set the colour intensity
+ * and turn transparency on or off.
+ * Changes apply immediately and are saved to C:\ApexOS\settings.ini.
+ */
+#include "shell.h"
+
+enum { EL_THEME = EL_FIRST, EL_SLIDER = EL_FIRST + 16, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_LINK = 40, EL_TAB = 50 };
+
+#define TILE_W  176
+#define TILE_H  150
+#define TILE_G  14
+
+SHWINDOW PersonalizeWindow;
+
+static PAPXIMAGE Thumbs[SH_THEME_COUNT];
+static ULONG Family = STYLE_FLUENT;         /* the tab being shown */
+static const ULONG TabOrder[STYLE_COUNT] = { STYLE_FLUENT, STYLE_AERO, STYLE_METRO, STYLE_LUNA, STYLE_CLASSIC };
+
+/* the themes in the family being shown */
+static ULONG FamilyThemes(ULONG *Out)
+{
+    ULONG n = 0;
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemes[i].Style == Family) Out[n++] = i;
+    return n;
+}
+static BOOLEAN ThumbsLoaded;
+static ULONG DragStartIntensity;
+
+/* ------------------------------------------------------------ layout */
+static RECT TileRect(RECT c, ULONG i)
+{
+    /* rows of three, each row centred (five themes: three over two; six: three over three) */
+    ULONG list[SH_THEME_COUNT];
+    ULONG n = FamilyThemes(list), row = i / 3, inRow = MIN(3u, n > row * 3 ? n - row * 3 : 1u);
+    LONG rowW = (LONG)inRow * TILE_W + ((LONG)inRow - 1) * TILE_G;
+    LONG left = c.left + (c.right - c.left - rowW) / 2;
+    LONG top = c.top + 100 + (LONG)row * (TILE_H + TILE_G);
+    return MakeRect(left + (LONG)(i % 3) * (TILE_W + TILE_G), top, TILE_W, TILE_H);
+}
+
+static LONG GlassTop(RECT c) { return c.top + 100 + 2 * TILE_H + TILE_G + 16; }
+static RECT TabRect(RECT c, int i) { return MakeRect(c.left + 24 + i * 116, c.top + 62, 112, 26); }
+static RECT SwatchRect(RECT c) { return MakeRect(c.left + 24, GlassTop(c) + 22, 64, 46); }
+static RECT TrackRect(RECT c) { return (RECT){ c.left + 230, GlassTop(c) + 34, c.right - 40, GlassTop(c) + 38 }; }
+static RECT SliderHitRect(RECT c) { RECT t = TrackRect(c); return (RECT){ t.left - 10, t.top - 12, t.right + 10, t.bottom + 12 }; }
+static RECT CheckRect(RECT c) { return MakeRect(c.left + 108, GlassTop(c) + 58, 200, 18); }
+static RECT DefaultsRect(RECT c) { return MakeRect(c.right - 156, GlassTop(c) + 52, 140, 28); }
+static RECT LinkRect(RECT c, int i) { return MakeRect(c.left + 16 + i * 150, c.bottom - 58, 142, 50); }
+static RECT StatusRectP(RECT c) { return MakeRect(c.left + 24, c.bottom - 74, c.right - c.left - 200, 14); }
+
+static VOID LoadThumbs(VOID)
+{
+    if (ThumbsLoaded) return;
+    ThumbsLoaded = TRUE;
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++) {
+        PVOID data;
+        ULONG size;
+        if (NT_SUCCESS(IoReadWholeFile(ShThemes[i].Thumbnail, &data, &size))) {
+            Thumbs[i] = ImgFromBuffer(data, size);
+            if (!Thumbs[i]) ExFreePool(data);
+        }
+    }
+}
+
+/* ------------------------------------------------------------ painting */
+static VOID PaintTile(PSHWINDOW w, PSURFACE s, RECT c, ULONG slot, ULONG i)
+{
+    RECT r = TileRect(c, slot);
+    const APX_THEME *t = &ShThemes[i];
+    BOOLEAN sel = ShSettings.Theme == i, hot = w->Hot == (int)(EL_THEME + i);
+    ShDrawSelection(s, r, sel, hot);
+    RECT img = MakeRect(r.left + 8, r.top + 8, 160, 120);
+    if (Thumbs[i]) GdiDrawImage(s, Thumbs[i], img.left, img.top, 255);
+    else GdiGradientRect(s, img, RGB(t->Accent[0], t->Accent[1], t->Accent[2]), RGB(t->Taskbar[0], t->Taskbar[1], t->Taskbar[2]));
+    /* a tiny taskbar and window in the theme's own style, like the Windows 7 theme previews */
+    GdiFillRect(s, MakeRect(img.left, img.bottom - 10, 160, 10), ARGB(220, t->Taskbar[0], t->Taskbar[1], t->Taskbar[2]));
+    RECT mini = MakeRect(img.left + 92, img.top + 14, 56, 42);
+    ULONG tint = RGB(t->Tint[0], t->Tint[1], t->Tint[2]);
+    switch (t->Style) {
+    case STYLE_FLUENT:
+        GdiRoundRect(s, mini, 4, t->Dark ? RGB(36, 36, 38) : RGB(243, 243, 245), t->Dark ? RGB(32, 32, 34) : RGB(240, 240, 242));
+        GdiFillRect(s, MakeRect(mini.left + 2, mini.top + 9, 52, 31), RGB(250, 252, 255));
+        GdiFillRect(s, MakeRect(img.left + 72, img.bottom - 8, 16, 6), ARGB(200, 255, 255, 255));    /* the centred icons */
+        break;
+    case STYLE_METRO:
+        GdiFillRect(s, mini, t->Dark ? ShMix(RGB(43, 43, 43), tint, 120) : tint);
+        GdiFillRect(s, MakeRect(mini.left + 2, mini.top + 9, 52, 31), RGB(250, 252, 255));
+        break;
+    case STYLE_LUNA:
+        GdiRoundRect(s, mini, 3, ShMix(tint, RGB(255, 255, 255), 100), tint);
+        GdiFillRect(s, MakeRect(mini.left + 2, mini.top + 9, 52, 31), RGB(250, 252, 255));
+        GdiRoundRect(s, MakeRect(img.left, img.bottom - 10, 22, 10), 4, RGB(90, 180, 75), RGB(50, 130, 40));   /* start */
+        break;
+    case STYLE_CLASSIC:
+        GdiFillRect(s, mini, RGB(192, 192, 192));
+        StyBevel(s, mini, TRUE);
+        GdiGradientRect(s, MakeRect(mini.left + 2, mini.top + 2, 52, 6), RGB(0, 0, 128), RGB(0, 0, 128));
+        GdiFillRect(s, MakeRect(mini.left + 3, mini.top + 10, 50, 29), RGB(255, 255, 255));
+        break;
+    default:
+        GdiRoundRect(s, mini, 3, ARGB(150, t->Tint[0], t->Tint[1], t->Tint[2]), ARGB(110, t->Tint[0], t->Tint[1], t->Tint[2]));
+        GdiFillRect(s, MakeRect(mini.left + 3, mini.top + 9, 50, 30), RGB(250, 252, 255));
+        GdiRoundFrame(s, mini, 3, ARGB(160, 255, 255, 255));
+        break;
+    }
+    GdiRoundFrame(s, img, 0, ARGB(sel ? 200 : 90, 0, 0, 0));
+    LONG nw = FontMeasure(sel ? Apxw.FontUiBold : Apxw.FontUi, t->Name);
+    FontDraw(s, sel ? Apxw.FontUiBold : Apxw.FontUi, r.left + (TILE_W - nw) / 2, r.top + 143, t->Name, RGB(20, 30, 44));
+}
+
+static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    LoadThumbs();
+    LONG x = c.left + 24;
+    FontDraw(s, Apxw.FontUiBold, x, c.top + 28, "Change the look of your desktop", ShColors.Heading);
+    FontDraw(s, Apxw.FontUi, x, c.top + 48, "Pick a family, then click a theme to change the windows, wallpaper and taskbar at once.",
+             RGB(96, 110, 126));
+    /* the five families as tabs */
+    GdiFillRect(s, MakeRect(c.left + 16, c.top + 88, c.right - c.left - 32, 1), RGB(190, 204, 222));
+    for (int i = 0; i < STYLE_COUNT; i++) {
+        RECT r = TabRect(c, i);
+        BOOLEAN cur = TabOrder[i] == Family, hot = w->Hot == EL_TAB + i;
+        if (cur) {
+            GdiRoundRect(s, MakeRect(r.left, r.top, r.right - r.left, r.bottom - r.top + 2), 3, RGB(255, 255, 255), RGB(255, 255, 255));
+            GdiRoundFrame(s, MakeRect(r.left, r.top, r.right - r.left, r.bottom - r.top + 4), 3, RGB(190, 204, 222));
+            GdiFillRect(s, MakeRect(r.left + 1, r.bottom, r.right - r.left - 2, 2), RGB(255, 255, 255));
+            GdiFillRect(s, MakeRect(r.left + 2, r.top, r.right - r.left - 4, 2), ShColors.Accent);
+        } else if (hot) ShDrawSelection(s, r, FALSE, TRUE);
+        PCSTR n = ShStyleNames[TabOrder[i]];
+        PAPXFONT f = cur ? Apxw.FontUiBold : Apxw.FontUi;
+        FontDraw(s, f, r.left + (r.right - r.left - FontMeasure(f, n)) / 2, r.top + 18, n, cur ? ShColors.Heading : RGB(60, 74, 92));
+    }
+    ULONG list[SH_THEME_COUNT], n = FamilyThemes(list);
+    for (ULONG i = 0; i < n; i++) PaintTile(w, s, c, i, list[i]);
+
+    /* glass */
+    LONG gy = GlassTop(c);
+    FontDraw(s, Apxw.FontUiBold, x, gy + 8, ShStyle == STYLE_AERO ? "Window glass" : "Colour and transparency", RGB(40, 52, 68));
+    LONG hw = FontMeasure(Apxw.FontUiBold, ShStyle == STYLE_AERO ? "Window glass" : "Colour and transparency") + 10;
+    GdiFillRect(s, MakeRect(x + hw, gy + 3, c.right - x - 24 - hw, 1), RGB(214, 224, 236));
+    RECT sw = SwatchRect(c);
+    if (ShStyle == STYLE_AERO) GdiGlass(s, Apxw.WallBlur, sw, 6, ShColors.GlassActive, 255);
+    else GdiRoundRect(s, sw, 6, ShColors.TitleBar | 0xFF000000, ShColors.TitleBar | 0xFF000000);
+    GdiRoundFrame(s, sw, 6, ARGB(160, 30, 40, 60));
+
+    FontDraw(s, Apxw.FontUi, c.left + 108, gy + 41, "Color intensity", RGB(40, 52, 68));
+    RECT tr = TrackRect(c);
+    LONG tw = tr.right - tr.left;
+    LONG tx = tr.left + tw * (LONG)ShSettings.Intensity / 100;
+    GdiRoundRect(s, InflateRectR(tr, 1), 2, RGB(190, 196, 204), RGB(225, 228, 232));
+    GdiRoundRect(s, (RECT){ tr.left, tr.top, tx, tr.bottom }, 2, ShMix(ShColors.Accent, RGB(255, 255, 255), 60), ShColors.Accent);
+    RECT thumb = MakeRect(tx - 6, tr.top - 9, 12, 22);
+    BOOLEAN hot = w->Hot == EL_SLIDER || w->Pressed == EL_SLIDER;
+    GdiRoundRect(s, thumb, 3, hot ? ShColors.HotTop : RGB(250, 250, 250), hot ? ShColors.SelBottom : RGB(214, 214, 214));
+    GdiRoundFrame(s, thumb, 3, hot ? ShColors.SelBorder : RGB(112, 112, 112));
+    CHAR b[32];
+    _snprintf(b, sizeof(b), "%u%%", ShSettings.Intensity);
+    FontDraw(s, Apxw.FontSmall, tr.right - FontMeasure(Apxw.FontSmall, b), tr.top - 12, b, RGB(110, 120, 132));
+
+    RECT ck = CheckRect(c);
+    ShDrawCheckbox(s, ck.left, ck.top + 2, ShSettings.Transparency, w->Hot == EL_TRANSP);
+    FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 14, "Enable transparency", RGB(20, 30, 44));
+
+    /* footer */
+    ShDrawButton(s, DefaultsRect(c), "Restore defaults", w->Hot == EL_DEFAULTS, w->Pressed == EL_DEFAULTS);
+    /* the links along the bottom, like Windows 7 */
+    GdiFillRect(s, MakeRect(c.left, c.bottom - 64, c.right - c.left, 64), RGB(240, 245, 251));
+    GdiFillRect(s, MakeRect(c.left, c.bottom - 64, c.right - c.left, 1), RGB(214, 224, 236));
+    static const PCSTR links[4] = { "Desktop Background", "Window Color", "Sounds", "Screen Saver" };
+    PAPXIMAGE icons[4] = { ShIcons.Picture, ShIcons.Palette, ShIcons.Speaker, ShIcons.ScrSave };
+    CHAR sub[4][48];
+    strcpy(sub[0], ShAppearance.WallSource == WS_THEME ? ShThemes[ShSettings.Theme].Name
+                   : ShAppearance.WallSource == WS_COLOR ? "Solid colour" : ShAppearance.WallSource == WS_FILE ? "Your picture"
+                   : ShThemes[ShAppearance.WallIndex % SH_THEME_COUNT].Name);
+    strcpy(sub[1], ShAppearance.CustomColor ? "Custom" : ShThemes[ShSettings.Theme].Name);
+    strcpy(sub[2], ShGetMute() ? "Muted" : "Sound scheme");
+    strcpy(sub[3], ShSaverNames[ShSaverKind]);
+    for (int i = 0; i < 4; i++) {
+        RECT r = LinkRect(c, i);
+        if (w->Hot == EL_LINK + i) ShDrawSelection(s, r, FALSE, TRUE);
+        GdiDrawImageScaled(s, icons[i], MakeRect(r.left + 4, r.top + 9, 32, 32), 255);
+        FontDrawFit(s, Apxw.FontUi, r.left + 40, r.top + 22, links[i], RGB(20, 70, 150), r.right - r.left - 44);
+        FontDrawFit(s, Apxw.FontSmall, r.left + 40, r.top + 38, sub[i], RGB(96, 110, 126), r.right - r.left - 44);
+    }
+    BOOLEAN bad = !strncmp(ShSettingsStatus, "Not saved", 9);
+    FontDrawFit(s, Apxw.FontSmall, x, c.bottom - 74, ShSettingsStatus[0] ? ShSettingsStatus : "Using default settings",
+                bad ? RGB(170, 90, 20) : RGB(90, 104, 122), StatusRectP(c).right - x);
+}
+
+/* ------------------------------------------------------------ input */
+static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    for (int i = 0; i < STYLE_COUNT; i++) { RECT r = TabRect(c, i); if (PtInRect(&r, x, y)) return EL_TAB + i; }
+    ULONG list[SH_THEME_COUNT], n = FamilyThemes(list);
+    for (ULONG i = 0; i < n; i++) { RECT r = TileRect(c, i); if (PtInRect(&r, x, y)) return EL_THEME + (int)list[i]; }
+    RECT r = SliderHitRect(c);
+    if (PtInRect(&r, x, y)) return EL_SLIDER;
+    r = CheckRect(c);
+    if (PtInRect(&r, x, y)) return EL_TRANSP;
+    r = DefaultsRect(c);
+    if (PtInRect(&r, x, y)) return EL_DEFAULTS;
+    for (int i = 0; i < 4; i++) { r = LinkRect(c, i); if (PtInRect(&r, x, y)) return EL_LINK + i; }
+    return 0;
+}
+
+static VOID SetIntensityFromX(PSHWINDOW w, LONG x)
+{
+    RECT tr = TrackRect(ShClientRect(w));
+    LONG v = (x - tr.left) * 100 / MAX(1, tr.right - tr.left);
+    v = CLAMP(v, 0, 100);
+    if ((ULONG)v != ShSettings.Intensity) ShApplyGlass((ULONG)v, ShSettings.Transparency);
+}
+
+static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
+{
+    UNREFERENCED_PARAMETER(y);
+    if (id != EL_SLIDER) return;
+    if (Phase == DRAG_BEGIN) DragStartIntensity = ShSettings.Intensity;
+    SetIntensityFromX(w, x);
+    if (Phase == DRAG_END && ShSettings.Intensity != DragStartIntensity) {
+        ShSaveSettings();
+        ShInvalidateWindow(w);
+    }
+}
+
+static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
+{
+    UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
+    if (id >= EL_THEME && id < EL_THEME + SH_THEME_COUNT) {
+        if ((ULONG)(id - EL_THEME) != ShSettings.Theme) {
+            ShApplyTheme((ULONG)(id - EL_THEME), TRUE);
+            ShSaveSettings();
+        }
+    } else if (id == EL_TRANSP) {
+        ShApplyGlass(ShSettings.Intensity, !ShSettings.Transparency);
+        ShSaveSettings();
+    } else if (id >= EL_LINK && id < EL_LINK + 4) {
+        static PSHWINDOW const targets[4] = { &BackgroundWindow, &WindowColorWindow, &SoundsWindow, &ScreenSaverWindow };
+        ShOpenWindow(targets[id - EL_LINK]);
+        return;
+    } else if (id >= EL_TAB && id < EL_TAB + STYLE_COUNT) {
+        Family = TabOrder[id - EL_TAB];
+    } else if (id == EL_DEFAULTS) {
+        if (ShSettings.Theme != SH_DEFAULT_THEME) ShApplyTheme(SH_DEFAULT_THEME, TRUE);
+        Family = ShStyle;
+        ShApplyGlass(55, TRUE);
+        ShSaveSettings();
+    }
+    ShInvalidateWindow(w);
+}
+
+static VOID Key(PSHWINDOW w, PKEY_EVENT k)
+{
+    /* Left / Right pick the previous / next theme */
+    if (k->E0 && (k->Code == 0x4B || k->Code == 0x4D)) {
+        ULONG t = (ShSettings.Theme + (k->Code == 0x4D ? 1 : SH_THEME_COUNT - 1)) % SH_THEME_COUNT;
+        ShApplyTheme(t, TRUE);
+        Family = ShStyle;
+        ShSaveSettings();
+        ShInvalidateWindow(w);
+    }
+}
+
+static VOID OpenedP(PSHWINDOW w)
+{
+    UNREFERENCED_PARAMETER(w);
+    Family = ShStyle;                           /* start on the current theme's family */
+}
+
+VOID PersonalizeInitialize(VOID)
+{
+    SHWINDOW *w = &PersonalizeWindow;
+    w->Title = "Personalize";
+    w->Icon = Apxw.OrbHot;
+    w->Rect = MakeRect(190, 30, 640, 650);
+    w->MinW = 640;
+    w->MinH = 650;
+    w->Paint = Paint;
+    w->Opened = OpenedP;
+    w->HitTest = HitTest;
+    w->Click = Click;
+    w->Drag = Drag;
+    w->Key = Key;
+}
