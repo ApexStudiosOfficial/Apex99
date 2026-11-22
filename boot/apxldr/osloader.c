@@ -130,7 +130,7 @@ void OslMain(PLOADER_PARAMETER_BLOCK lb)
         OslFatal(lb, "no kernel module");
 
     /* Setup stores the boot modules on a hard disk compressed (to fit in front of
-       drive C:): unpack them after everything that was loaded, below 16 MB */
+       drive C:): unpack them after everything that was loaded, below 64 MB */
     u32 top = 0;
     for (u32 i = 0; i < lb->ModuleCount; i++) {
         u32 end = lb->Modules[i].PhysicalBase + lb->Modules[i].Size;
@@ -141,7 +141,7 @@ void OslMain(PLOADER_PARAMETER_BLOCK lb)
         const u8 *src = (const u8 *)lb->Modules[i].PhysicalBase;
         u32 raw = apxlz_size(src, lb->Modules[i].Size);
         if (!raw) continue;
-        if (top + raw > 0x01000000u)
+        if (top + raw > 0x04000000u)
             OslFatal(lb, "the boot files don't fit in memory");
         if (apxlz_decompress(src, lb->Modules[i].Size, (u8 *)top, raw) != raw)
             OslFatal(lb, "a boot file on the hard disk is damaged");

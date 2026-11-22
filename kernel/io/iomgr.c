@@ -24,6 +24,7 @@ extern NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS FloppyDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS UsbDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS TcpipDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
+extern NTSTATUS AcpiDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern VOID IopInitializeFileSystemSupport(VOID);
 
 static const struct {
@@ -36,6 +37,7 @@ static const struct {
     { L"\\Driver\\Null",      NullDriverEntry,      "Null device",                    "Starting system devices...", NULL },
     { L"\\Driver\\ApxVid",    ApxVidDriverEntry,    "Standard VGA display (VESA)", "Starting display...", NULL },
     { L"\\Driver\\Pci",       PciDriverEntry,       "PCI bus driver",                 "Scanning the PCI bus...", NULL },
+    { L"\\Driver\\ACPI",      AcpiDriverEntry,      "ACPI (ACPICA): power, battery, lid and thermal", "Starting power management...", "/NOACPI" },
     { L"\\Driver\\Kbdclass",  KbdClassDriverEntry,  "Keyboard class driver",          "Starting input devices...", NULL },
     { L"\\Driver\\Mouclass",  MouClassDriverEntry,  "Mouse class driver",             NULL, NULL },
     { L"\\Driver\\i8042prt",  I8042DriverEntry,     "i8042 keyboard and PS/2 mouse",  NULL, NULL },

@@ -60,7 +60,8 @@ KCFLAGS   := $(COMMON_CFLAGS) -O2 -fno-omit-frame-pointer -I$(B)/gen -DAPEX_BUIL
 LDRCFLAGS := $(subst $(ARCHC),-m32 -march=i686,$(COMMON_CFLAGS)) -Os
 
 W32_C      := $(wildcard apexwin/w32/*.c)
-KERNEL_C   := $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
+ACPICA_C   := $(filter-out ext/acpica/components/resources/rsdump.c,$(wildcard ext/acpica/components/*/*.c))
+KERNEL_C   := $(ACPICA_C) $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
 W32_ASM    := $(if $(filter x86-64,$(ARCH)),$(wildcard apexwin/w32/amd64/*.asm),$(wildcard apexwin/w32/*.asm))
 KERNEL_ASM := kernel/ke/$(ASMDIR)/trap.asm $(if $(filter x86-64,$(ARCH)),kernel/px/amd64/pxentry.asm apexwin/amd64/wow64.asm,kernel/px/pxentry.asm) $(W32_ASM)
 SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet/port/*.cpp)
@@ -127,6 +128,15 @@ $(B)/APXHYB.BIN: boot/mbr/mbr.asm
 	$(NASM) -f bin -DHYBRID $< -o $@
 
 # ------------------------------------------------------------------ kernel
+# ACPICA (ext/acpica, Milestone 35) and its OS layer (kernel/acpi): ACPICA's headers, not ApexOS's
+ACPICA_FLAGS := -D__APEXOS__ -DACPI_USE_BUILTIN_STDARG -Iext/acpica/include -w -Dsnprintf=AcpiApxSnprintf -Dsprintf=AcpiApxSprintf -Dvsnprintf=AcpiApxVsnprintf -Dtoupper=AcpiApxToupper -Dtolower=AcpiApxTolower -Dstrtoul=AcpiApxStrtoul
+$(B)/obj/ext/acpica/%.o: ext/acpica/%.c $(wildcard ext/acpica/include/*.h) ext/acpica/include/platform/acapex.h
+	@mkdir -p $(dir $@)
+	$(CC) $(KCFLAGS) $(ACPICA_FLAGS) -c $< -o $@
+$(B)/obj/kernel/acpi/%.o: kernel/acpi/%.c kernel/acpi/apxacpi.h $(wildcard ext/acpica/include/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(KCFLAGS) $(ACPICA_FLAGS) -c $< -o $@
+
 $(B)/obj/%.o: %.c $(KERNEL_HDR) $(B)/gen/bootfont.h
 	@mkdir -p $(dir $@)
 	$(CC) $(KCFLAGS) -c $< -o $@

@@ -35,7 +35,7 @@
 
 %define VBE_SEG             0x2100          ; controller info at 0x21000, mode info at 0x21200
 %define BOUNCE_SEG          0x1000          ; 64 KB disk bounce buffer at 0x10000
-%define FILEBUF             0x00800000
+%define FILEBUF             0x01000000      ; 16 MB (Milestone 35: the kernel image may use 1-16 MB)
 %define MAX_BOOT_FILES      16
 
 bits 16

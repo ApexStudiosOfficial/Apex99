@@ -3,6 +3,7 @@
  * which is what VirtualBox's "ACPI shutdown" path expects of a guest.
  */
 #include "../inc/apex.h"
+#include "../acpi/apxacpi.h"
 
 #pragma pack(push, 1)
 typedef struct { char Sig[8]; UCHAR Checksum; char Oem[6]; UCHAR Rev; ULONG Rsdt; } RSDP;
@@ -15,6 +16,7 @@ static USHORT AcpiSlpTypA, AcpiSlpTypB;
 static ULONG  AcpiSmiCmd;
 static UCHAR  AcpiEnableValue;
 static BOOLEAN AcpiReady;
+static PKINTERRUPT AcpiSciInt;
 
 static PVOID MapPhys(ULONG Pa, ULONG Len) { return MmMapIoSpace(Pa, Len, MmCached); }
 
