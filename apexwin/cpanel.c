@@ -51,6 +51,7 @@ static const CPL_APPLET Applets[] = {
     { "System", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, -1 },
     { "Administrative Tools", "Disk Management, Event Viewer, network tests, maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, FEAT_ADMIN_TOOLS },
     { "Apex Security", "Antivirus: scans, real-time protection and quarantine", &ShIcons.Security, &SecurityWindow, NULL, -1 },
+    { "System Restore", "Undo system changes with a restore point", &ShIcons.CPanel, &SystemRestoreWindow, NULL, -1 },
     { "Server Manager", "Roles: file sharing, the web server and remote administration", &ShIcons.Server, &ServerManagerWindow, NULL, FEAT_SERVER },
 };
 /* the applets this edition has (Home has no Administrative Tools; only Server has Server Manager) */
@@ -75,7 +76,7 @@ static int Focus = -1;
 /* ------------------------------------------------------------ the categories */
 typedef struct { PCSTR Title; PAPXIMAGE *Icon; PCSTR Applets[6]; } CPL_CATEGORY;
 static const CPL_CATEGORY Categories[] = {
-    { "System and Security", &ShIcons.Security, { "System", "Apex Security", "Administrative Tools", "Server Manager" } },
+    { "System and Security", &ShIcons.Security, { "System", "Apex Security", "System Restore", "Administrative Tools", "Server Manager" } },
     { "Network and Internet", &ShIcons.Network, { "Network" } },
     { "Hardware and Sound", &ShIcons.Speaker, { "Sound", "Display", "Mouse" } },
     { "Programs", &ShIcons.Setup, { "Programs and Features" } },

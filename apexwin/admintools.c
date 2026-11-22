@@ -886,6 +886,8 @@ static VOID PaintSys(PSHWINDOW w, PSURFACE s, RECT p)
     Row(s, x, y, cw, "Operating system", b); y += 20;
     Row(s, x, y, cw, "Started from", KeHasBootOption("/BOOTMEDIA=HDD") ? "the hard disk (C:)" : "the disc"); y += 20;
     Row(s, x, y, cw, "Processor", KeProcessorInfo.BrandString); y += 20;
+    _snprintf(b, sizeof(b), "%u (%u working)", KeProcessorInfo.ProcessorCount, KeProcessorInfo.ProcessorsOnline);
+    Row(s, x, y, cw, "Logical processors", b); y += 20;
     _snprintf(b, sizeof(b), "%u MB, %u MB free", MmStatistics.InstalledMegabytes, MmStatistics.FreePages / 256);
     Row(s, x, y, cw, "Memory", b); y += 20;
     POOL_STATISTICS ps;

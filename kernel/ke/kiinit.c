@@ -110,6 +110,7 @@ static VOID Phase1Initialization(PVOID Context)
         ApxwStartSplash();
 
     HalpAcpiInitialize();
+    KeStartProcessors();
     PsCreateSystemThread(NULL, KiClockReport, NULL, 4, "ClockReport");
     IoInitSystem(graphics ? ApxwSplashStatus : NULL);
     if (KeHasBootOption("/FSTEST")) {

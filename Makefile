@@ -112,6 +112,13 @@ $(B)/APXLDR.BIN: $(B)/obj/boot/stub.o $(B)/obj/boot/osloader.o boot/apxldr/apxld
 	$(OBJCOPY) -O binary $(B)/apxldr.elf $@
 	@echo "APXLDR.BIN: $$(stat -c %s $@) bytes"
 
+# the other processors' start-up code (Milestone 27), assembled flat and kept in the kernel as bytes
+$(B)/gen/mptramp.h: kernel/ke/$(ASMDIR)/mptramp.asm
+	@mkdir -p $(dir $@)
+	$(NASM) -f bin $< -o $(B)/gen/mptramp.bin
+	$(PY) -c "d=open('$(B)/gen/mptramp.bin','rb').read(); assert len(d) <= 4096; print('static const unsigned char mptramp_bin[%d] = {' % len(d) + ','.join(map(str, d)) + '};')" > $@
+$(B)/obj/kernel/ke/mp.o: $(B)/gen/mptramp.h
+
 $(B)/APXMBR.BIN: boot/mbr/mbr.asm
 	$(NASM) -f bin $< -o $@
 
@@ -515,3 +522,12 @@ release:
 	cp docs/ProductKeys.txt $(REL)/
 	rm -rf $(REL)/discs
 .PHONY: release
+
+# ------------------------------------------------------------------ the automated test run (Milestone 27)
+# Boots both Full discs in QEMU (BIOS, one and two processors; UEFI too when OVMF64 is set) and
+# runs SELFTEST in each. See tools/runtests.py.
+test:
+	$(MAKE) ARCH=x86 build/ApexOS-Full-x86.iso
+	$(MAKE) ARCH=x86-64 build64/ApexOS-Full-x86-64.iso
+	$(PY) tools/runtests.py build/ApexOS-Full-x86.iso build64/ApexOS-Full-x86-64.iso
+.PHONY: test

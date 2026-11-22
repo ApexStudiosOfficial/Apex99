@@ -30,6 +30,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Disk Management", "diskmgmt.msc", "Disks, partitions and volumes", &ShIcons.Hdd, NULL, OpenDiskMgmt, PC_CONTROL, FALSE },
     { "Event Viewer", "eventvwr.exe", "The system's event log: errors, warnings and information", &ShIcons.Events, NULL, OpenEventViewer, PC_CONTROL, FALSE },
     { "Apex Security", "apexsec.exe", "Antivirus: scan for threats, quarantine, real-time protection", &ShIcons.Security, &SecurityWindow, NULL, PC_SYSTEM, FALSE },
+    { "System Restore", "rstrui.exe", "Undo system changes with a restore point", &ShIcons.CPanel, &SystemRestoreWindow, NULL, PC_SYSTEM, FALSE },
     { "System Information", "msinfo32.exe", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, PC_SYSTEM, FALSE },
     { "Control Panel", "control.exe", "Display, background, sounds, taskbar...", &ShIcons.CPanel, &ControlPanelWindow, NULL, PC_MAIN, FALSE },
     { "Garbage Bin", "garbage", "Deleted files, until you empty it", &ShIcons.Garbage, &GarbageWindow, NULL, PC_SYSTEM, FALSE },

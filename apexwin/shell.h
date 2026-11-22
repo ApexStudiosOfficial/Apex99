@@ -738,4 +738,17 @@ BOOLEAN ShGameIsCaptured(PSHWINDOW Top);
 VOID    ShGameReleaseMouse(VOID);
 VOID    ShSetPointerHidden(BOOLEAN Hidden);
 
+/* crashscreen.c (Milestone 27): the stop screen in the theme's style, and the report after a crash */
+VOID ShCrashScreenUpdate(VOID);
+VOID ShCrashReportAtStart(VOID);
+VOID ShCrashNoticeAfterLogon(VOID);
+
+/* restore.c (Milestone 27): System Restore */
+extern SHWINDOW SystemRestoreWindow;
+VOID SystemRestoreInitialize(VOID);
+NTSTATUS ShCreateRestorePoint(PCSTR Description, PCSTR Type);
+VOID ShRestoreWeeklyPoint(VOID);
+VOID ShRestoreAtStart(VOID (*Status)(PCSTR));
+VOID ShRestoreNoticeAfterLogon(VOID);
+
 #endif

@@ -216,6 +216,11 @@ NTSTATUS ShInstallProductEx(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWST
                             const SH_INSTALL_PROGRAM_EX *Programs, ULONG Count)
 {
     if (!Product || !Folder || (Count && !Programs)) return STATUS_INVALID_PARAMETER;
+    {                                       /* System Restore (Milestone 27): a point from before it */
+        CHAR d[80];
+        _snprintf(d, sizeof(d), "Installed %s", Product);
+        ShCreateRestorePoint(d, "Install");
+    }
     /* replace an older install of the same product */
     ULONG k = 0;
     while (k < ShProductCount && _stricmp(ShProducts[k].Name, Product)) k++;

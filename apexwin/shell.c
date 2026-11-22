@@ -520,6 +520,7 @@ static VOID ShComputeColors(VOID)
     /* the family's own frame colours */
     ShStyle = t->Style;
     ShDark = t->Dark;
+    ShCrashScreenUpdate();                         /* a stop now looks like this family's */
     ShColors.TitleText = RGB(8, 16, 28);
     ShColors.TitleTextInactive = RGB(70, 84, 100);
     switch (ShStyle) {
@@ -3902,6 +3903,9 @@ VOID ShLogonFinished(int Account)
     RevealDesktop(welcome);
     if (welcome) GdiFreeSurface(welcome);
     DbgPrint("Shell: \"%s\" signed in (%s)\n", ShUserName, ShIsAdmin() ? "administrator" : "standard user");
+    ShCrashNoticeAfterLogon();
+    ShRestoreNoticeAfterLogon();
+    ShRestoreWeeklyPoint();
 }
 
 /* First Boot saved the account, theme and network: sign the new account in, like Windows after OOBE */
@@ -4087,6 +4091,7 @@ VOID DesktopThread(PVOID Context)
     DisplayInitialize();
     TaskbarPropsInitialize();
     MousePropsInitialize();
+    SystemRestoreInitialize();
     ThemeCreatorInitialize();
     AppearanceInitialize();
     ScreenSaverInitialize();
@@ -4132,6 +4137,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&DisplayWindow);
     ShRegisterWindow(&TaskbarPropsWindow);
     ShRegisterWindow(&MousePropsWindow);
+    ShRegisterWindow(&SystemRestoreWindow);
     ShRegisterWindow(&ThemeCreatorWindow);
     ShRegisterWindow(&BackgroundWindow);
     ShRegisterWindow(&WindowColorWindow);

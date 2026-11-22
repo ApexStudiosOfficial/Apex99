@@ -259,6 +259,11 @@ static VOID InstallAnswer(PVOID Ctx, int Button)
     SH_THEME_DEF t;
     PVOID data;
     if (!ShReadThemeFile(Pending, &t, &data)) return;
+    {                                       /* System Restore (Milestone 27) */
+        CHAR d[80];
+        _snprintf(d, sizeof(d), "Installed the theme %s", t.Name);
+        ShCreateRestorePoint(d, "Theme");
+    }
     LONG idx = Register(&t);
     if (idx < 0) {
         ShErrorBox(NULL, "Theme", "There's no room for another theme. Delete one from C:\\ApexOS\\Themes first.");

@@ -1072,9 +1072,10 @@ static VOID CmdSysteminfo(ARGS *A)
     Out("OS Name:                   ApexOS\n");
     Out("OS Version:                %u.%u.%u\n", APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber);
     Out("Registered Owner:          %s\n", ShUserName[0] ? ShUserName : "(not installed yet)");
-    Out("OS Build Type:             Uniprocessor Free\n");
+    Out("OS Build Type:             %s Free\n", KeProcessorInfo.ProcessorsOnline > 1 ? "Multiprocessor" : "Uniprocessor");
     Out("System Type:               %s\n", APEX_BITS == 64 ? "x64-based PC" : "x86-based PC");
-    Out("Processor:                 %s\n", KeProcessorInfo.BrandString);
+    Out("Processor(s):              %u installed (%u working).\n", KeProcessorInfo.ProcessorCount, KeProcessorInfo.ProcessorsOnline);
+    Out("                           %s\n", KeProcessorInfo.BrandString);
     Out("Total Physical Memory:     %u MB\n", MmStatistics.InstalledMegabytes);
     Out("Available Physical Memory: %u MB\n", MmStatistics.FreePages / 256);
     Out("Display:                   %u x %u, %u-bit (%s)\n", Apxw.Video.Width, Apxw.Video.Height, Apxw.Video.BitsPerPixel,
@@ -1389,6 +1390,18 @@ static VOID PingJob(PVOID Ctx)
                     minT, maxT, sum / got);
     EndJob();
 }
+
+/* SELFTEST (Milestone 27): the kernel's own tests, as a job so the window keeps drawing */
+static VOID SelfTestLine(PCSTR Line) { JobOut("%s", Line); }
+static VOID SelfTestJob(PVOID Ctx)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    JobOut("Running ApexOS's self-tests (about 15 seconds)...\n\n");
+    ULONG failed = KeRunSelfTests(SelfTestLine);
+    JobOut(failed ? "\n%u test(s) failed. The details are in the lines above and in the debug log.\n" : "\nAll the tests passed.\n", failed);
+    EndJob();
+}
+static VOID CmdSelfTest(ARGS *A) { StartJob(SelfTestJob, A, "SelfTest"); }
 
 static VOID CmdPing(ARGS *A)
 {

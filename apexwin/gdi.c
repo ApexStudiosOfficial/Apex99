@@ -324,43 +324,70 @@ VOID GdiLine(PSURFACE S, LONG X0, LONG Y0, LONG X1, LONG Y1, ULONG Color)
 }
 
 /* separable box blur, repeated: approximates a gaussian */
-VOID GdiBoxBlur(PSURFACE Dst, PSURFACE Src, LONG Radius, LONG Passes)
+/* Milestone 27: split into bands handed to every processor (KeParallelFor); each band has
+   its own scratch line, picked by the processor it runs on */
+typedef struct { PSURFACE S; LONG Radius, Bands; PULONG Tmp; LONG TmpLen; BOOLEAN Vertical; } BLUR_JOB;
+
+static VOID BlurBand(PVOID Ctx, ULONG Band)
 {
-    LONG w = Src->Width, h = Src->Height, n = Radius * 2 + 1;
-    PULONG tmp = ExAllocatePoolWithTag(NonPagedPool, MAX(w, h) * 4, 'rlBG');
-    if (!tmp) return;
-    if (Dst != Src) memcpy(Dst->Bits, Src->Bits, w * h * 4);
-    for (LONG pass = 0; pass < Passes; pass++) {
-        for (LONG y = 0; y < h; y++) {                /* horizontal */
-            PULONG row = Dst->Bits + y * Dst->Stride;
+    BLUR_JOB *j = Ctx;
+    PSURFACE d = j->S;
+    LONG w = d->Width, h = d->Height, r = j->Radius, n = r * 2 + 1;
+    PULONG tmp = j->Tmp + KeCurrentProcessorSlot() * j->TmpLen;
+    if (!j->Vertical) {
+        LONG y0 = h * (LONG)Band / j->Bands, y1 = h * ((LONG)Band + 1) / j->Bands;
+        for (LONG y = y0; y < y1; y++) {
+            PULONG row = d->Bits + y * d->Stride;
             ULONG sr = 0, sg = 0, sb = 0;
-            for (LONG i = -Radius; i <= Radius; i++) {
+            for (LONG i = -r; i <= r; i++) {
                 ULONG p = row[CLAMP(i, 0, w - 1)];
                 sr += GetR(p); sg += GetG(p); sb += GetB(p);
             }
             for (LONG x = 0; x < w; x++) {
                 tmp[x] = RGB(sr / n, sg / n, sb / n);
-                ULONG pa = row[CLAMP(x - Radius, 0, w - 1)], pb = row[CLAMP(x + Radius + 1, 0, w - 1)];
+                ULONG pa = row[CLAMP(x - r, 0, w - 1)], pb = row[CLAMP(x + r + 1, 0, w - 1)];
                 sr += GetR(pb) - GetR(pa); sg += GetG(pb) - GetG(pa); sb += GetB(pb) - GetB(pa);
             }
             memcpy(row, tmp, w * 4);
         }
-        for (LONG x = 0; x < w; x++) {                /* vertical */
+    } else {
+        LONG x0 = w * (LONG)Band / j->Bands, x1 = w * ((LONG)Band + 1) / j->Bands;
+        for (LONG x = x0; x < x1; x++) {
             ULONG sr = 0, sg = 0, sb = 0;
-            for (LONG i = -Radius; i <= Radius; i++) {
-                ULONG p = Dst->Bits[CLAMP(i, 0, h - 1) * Dst->Stride + x];
+            for (LONG i = -r; i <= r; i++) {
+                ULONG p = d->Bits[CLAMP(i, 0, h - 1) * d->Stride + x];
                 sr += GetR(p); sg += GetG(p); sb += GetB(p);
             }
             for (LONG y = 0; y < h; y++) {
                 tmp[y] = RGB(sr / n, sg / n, sb / n);
-                ULONG pa = Dst->Bits[CLAMP(y - Radius, 0, h - 1) * Dst->Stride + x];
-                ULONG pb = Dst->Bits[CLAMP(y + Radius + 1, 0, h - 1) * Dst->Stride + x];
+                ULONG pa = d->Bits[CLAMP(y - r, 0, h - 1) * d->Stride + x];
+                ULONG pb = d->Bits[CLAMP(y + r + 1, 0, h - 1) * d->Stride + x];
                 sr += GetR(pb) - GetR(pa); sg += GetG(pb) - GetG(pa); sb += GetB(pb) - GetB(pa);
             }
-            for (LONG y = 0; y < h; y++) Dst->Bits[y * Dst->Stride + x] = tmp[y];
+            for (LONG y = 0; y < h; y++) d->Bits[y * d->Stride + x] = tmp[y];
         }
     }
-    ExFreePool(tmp);
+}
+
+VOID GdiBoxBlur(PSURFACE Dst, PSURFACE Src, LONG Radius, LONG Passes)
+{
+    LONG w = Src->Width, h = Src->Height;
+    BLUR_JOB j = { Dst, Radius, 16, NULL, MAX(w, h), FALSE };
+    ULONG slots = KeParallelSlots();
+    j.Tmp = ExAllocatePoolWithTag(NonPagedPool, (SIZE_T)j.TmpLen * 4 * slots, 'rlBG');
+    if (!j.Tmp) return;
+    if (Dst != Src) for (LONG y = 0; y < h; y++) memcpy(Dst->Bits + y * Dst->Stride, Src->Bits + y * Src->Stride, w * 4);
+    ULONGLONG t0 = KeQueryTickCount();
+    for (LONG pass = 0; pass < Passes; pass++) {
+        j.Vertical = FALSE;
+        KeParallelFor((ULONG)j.Bands, BlurBand, &j);
+        j.Vertical = TRUE;
+        KeParallelFor((ULONG)j.Bands, BlurBand, &j);
+    }
+    ExFreePool(j.Tmp);
+    if ((ULONGLONG)w * h >= 500000)
+        DbgPrint("Gdi: blurred %dx%d in %u ms on %u processor%s (helpers: %u pieces so far)\n", w, h, (ULONG)(KeQueryTickCount() - t0),
+                 KeProcessorInfo.ProcessorsOnline, KeProcessorInfo.ProcessorsOnline == 1 ? "" : "s", KeHelperPieces);
 }
 
 /* radial soft glow (additive-looking screen blend), used by the splash */

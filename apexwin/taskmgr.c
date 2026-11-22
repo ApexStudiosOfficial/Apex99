@@ -229,7 +229,9 @@ static VOID PaintPerf(PSHWINDOW w, PSURFACE s, RECT c)
     _snprintf(upt, sizeof(upt), "%u:%02u:%02u:%02u", (ULONG)(up / 86400), (ULONG)(up / 3600 % 24), (ULONG)(up / 60 % 60), (ULONG)(up % 60));
     _snprintf(b, sizeof(b), "%u", ThreadCount);
     PCSTR labels[] = { "Threads", "Up Time", "Processors" };
-    PCSTR vals[] = { b, upt, "1" };
+    CHAR procs[24];
+    _snprintf(procs, sizeof(procs), KeProcessorInfo.ProcessorsOnline > 1 ? "%u (%u helping)" : "%u", KeProcessorInfo.ProcessorsOnline, KeProcessorInfo.ProcessorsOnline - 1);
+    PCSTR vals[] = { b, upt, procs };
     for (int i = 0; i < 3; i++) {
         FontDraw(s, Apxw.FontUi, half + 12, y + 10 + i * 18, labels[i], RGB(30, 30, 30));
         FontDraw(s, Apxw.FontUi, right - 10 - FontMeasure(Apxw.FontUi, vals[i]), y + 10 + i * 18, vals[i], RGB(30, 30, 30));

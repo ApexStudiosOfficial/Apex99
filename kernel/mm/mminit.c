@@ -37,12 +37,24 @@ typedef ULONG           PDE_T;
 #define MI_VA(pa)       ((PVOID)(ULONG_PTR)(MM_KSEG0_BASE + (ULONG)(pa)))
 
 MM_STATISTICS MmStatistics;
+ULONG MmKernelCr3;                              /* the kernel's own page tables (the other processors use them) */
+
+
+/* the same write-combining setup on another processor */
+VOID MiInitializePatOnThisProcessor(VOID);
 
 static ULONG MiPageBitmap[MAX_PAGES / 32];      /* 1 = in use */
 static ULONG MiHighestPage;                     /* exclusive */
 static PDE_T *MiPageDirectory;                  /* kernel VA of the PD(s) */
 static ULONG MiIoWindowNext = MM_IO_WINDOW_BASE;
 static ULONG MiIoWindowPhys[(MM_IO_WINDOW_END - MM_IO_WINDOW_BASE) >> PDE_SHIFT];
+
+/* the first large page mapped one-to-one, while the other processors start (mp.c) */
+VOID MmSetLowIdentity(BOOLEAN On)
+{
+    MiPageDirectory[0] = On ? (PDE_T)(PDE_PRESENT | PDE_WRITE | PDE_LARGE) : 0;
+    __writecr3(__readcr3());
+}
 
 static inline BOOLEAN MiTest(ULONG p) { return (MiPageBitmap[p >> 5] >> (p & 31)) & 1; }
 static inline VOID MiSet(ULONG p) { MiPageBitmap[p >> 5] |= 1u << (p & 31); }
@@ -63,6 +75,14 @@ static VOID MiMarkRange(ULONG Start, ULONG End, BOOLEAN Used)  /* physical byte 
    BIOS's MTRRs usually leave video memory uncached, and every pixel written to the screen
    is a separate slow bus write - the main cost of drawing games in a virtual machine. */
 static BOOLEAN MiPatWc;
+VOID MiInitializePatOnThisProcessor(VOID)
+{
+    if (!MiPatWc) return;
+    __asm__ volatile("wbinvd" ::: "memory");
+    __asm__ volatile("wrmsr" :: "c"(0x277), "a"(0x00070106), "d"(0x00070106));
+    __asm__ volatile("wbinvd" ::: "memory");
+    __writecr3(__readcr3());
+}
 
 static VOID MiInitializePat(VOID)
 {
@@ -125,6 +145,7 @@ VOID MmInitSystem(PLOADER_PARAMETER_BLOCK Lb)
 #else
     __writecr3(MI_PA(MiPageDirectory));
 #endif
+    MmKernelCr3 = (ULONG)__readcr3();
     MmStatistics.TotalPages = MmStatistics.FreePages;
 
     DbgPrint("Mm: %u MB installed, %u MB usable, kernel %u KB, boot files %u KB\n",

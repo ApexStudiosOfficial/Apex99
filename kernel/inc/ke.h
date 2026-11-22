@@ -290,7 +290,21 @@ typedef struct _KPROCESSOR_INFO {
     ULONG Family, Model, Stepping;
     ULONG FeatureEdx, FeatureEcx;
     ULONGLONG TscPerMs;
+    ULONG ProcessorCount;           /* in the ACPI tables (Milestone 27) */
+    ULONG ProcessorsOnline;         /* started and taking work, this one included */
 } KPROCESSOR_INFO;
+/* the other processors (mp.c): work split across all of them. Routine must only compute on kernel
+   memory: no waiting, no locks, no allocating, no I/O. Runs serially when there's one processor. */
+typedef VOID (*KPARALLEL_ROUTINE)(PVOID Context, ULONG Index);
+VOID KeParallelFor(ULONG Count, KPARALLEL_ROUTINE Routine, PVOID Context);
+VOID KeStartProcessors(VOID);
+extern ULONG KeHelperPieces;
+ULONG KeRunSelfTests(VOID (*Out)(PCSTR Line));   /* selftest.c: the number that failed */
+ULONG KeParallelSlots(VOID);         /* how many may run at once (for per-worker scratch space) */
+ULONG KeCurrentProcessorSlot(VOID);  /* 0 on the boot processor, 1.. on the others */
+extern ULONG MmKernelCr3;
+VOID MmSetLowIdentity(BOOLEAN On);
+VOID MiInitializePatOnThisProcessor(VOID);
 extern KPROCESSOR_INFO KeProcessorInfo;
 
 /* ------------------------------------------------------------ system info */
@@ -339,6 +353,7 @@ VOID    KiUsePmTimer(USHORT Port, BOOLEAN Bits32);
 ULONGLONG KeQueryInterruptTimeNs(VOID);     /* ns since boot, from the PM timer when there is one */
 extern ULONG KiClockInterrupts;
 BOOLEAN HalpAcpiPowerOff(VOID);
+PVOID   HalpAcpiFindTable(PCSTR Signature);
 
 /* ------------------------------------------------------------ Kd (debug output) */
 VOID  KdInitSystem(VOID);
