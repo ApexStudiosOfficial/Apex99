@@ -1991,6 +1991,7 @@ typedef struct _ANIM {
     RECT Last;                  /* what the last frame drew over */
     BOOLEAN Gpu;                /* the host's graphics card draws the frames (svga3d.c) */
     ULONG Frames;
+    ULONGLONG LastFrame;        /* when the last frame was drawn */
 } ANIM;
 static ANIM Anim;
 static PSURFACE AnimBack;       /* the screen without the window */
@@ -2076,10 +2077,14 @@ static VOID AnimStart(PSHWINDOW w, int Kind)
         AnimBack = GdiCreateSurface(W, H);
         if (!AnimBack) { AnimFinish(); return; }
     }
-    /* the screen as it is without the window (anything still waiting to be drawn too) */
-    RECT full = { 0, 0, W, H };
+    /* the screen as it is without the window: only the window's area (and anything still waiting
+       to be drawn) needs drawing again; the rest of the back buffer is the screen already. Drawing
+       and showing the whole screen first took a good part of the animation's 200 ms (Milestone 34). */
+    RECT full = { 0, 0, W, H }, redo = AnimExtent(w);
+    if (BackStale) { BackStale = FALSE; redo = full; }
+    if (!RectEmpty(&Dirty)) UnionRect(&redo, &Dirty);
     Dirty = (RECT){ 0, 0, 0, 0 };
-    RenderRegion(full);
+    RenderRegion(redo);
     GdiCopySurface(AnimBack, Apxw.Back, full);
     Anim.Kind = Kind;
     Anim.Ms = Kind == ANIM_OPEN ? 200 : Kind == ANIM_CLOSE ? 160 : 230;
@@ -2097,8 +2102,8 @@ static VOID AnimStart(PSHWINDOW w, int Kind)
     if (Anim.Gpu) {
         AnimStep();
     } else {
-        AnimStep();                                 /* the first frame, then the rest of the screen */
-        PresentRect(full);
+        AnimStep();                                 /* the first frame, then whatever else changed */
+        PresentRect(redo);
     }
 }
 
@@ -2108,6 +2113,21 @@ static VOID BlendScaled(PSURFACE s, RECT Dst, const ULONG *Img, LONG iw, LONG ih
     RECT r;
     LONG dw = Dst.right - Dst.left, dh = Dst.bottom - Dst.top;
     if (dw <= 0 || dh <= 0 || !IntersectRect(&r, &Dst, &Clip)) return;
+    if (dw == iw && dh == ih) {                     /* not scaled (the Start menu): a plain blend */
+        for (LONG y = r.top; y < r.bottom; y++) {
+            const ULONG *src = Img + (y - Dst.top) * iw + (r.left - Dst.left);
+            PULONG out = s->Bits + y * s->Stride + r.left;
+            for (LONG x = 0; x < r.right - r.left; x++) {
+                ULONG p = src[x], a = (p >> 24) * Alpha >> 8;
+                if (!a) continue;
+                ULONG d = out[x], ia = 255 - a;
+                ULONG cr = GetR(p) * Alpha >> 8, cg = GetG(p) * Alpha >> 8, cb = GetB(p) * Alpha >> 8;
+                out[x] = 0xFF000000 | (MIN(cr + GetR(d) * ia / 255, 255u) << 16) | (MIN(cg + GetG(d) * ia / 255, 255u) << 8) |
+                         MIN(cb + GetB(d) * ia / 255, 255u);
+            }
+        }
+        return;
+    }
     LONG sxStep = (LONG)(((LONGLONG)iw << 16) / dw), syStep = (LONG)(((LONGLONG)ih << 16) / dh);
     for (LONG y = r.top; y < r.bottom; y++) {
         LONG sy = (y - Dst.top) * syStep + syStep / 2 - 32768;
@@ -2143,6 +2163,13 @@ static BOOLEAN AnimStep(VOID)
 {
     if (!Anim.Active) return FALSE;
     ULONGLONG now = KeQueryTickCount();
+    /* the desktop thread was busy (a program starting up in the window that's opening): the
+       animation waits for it instead of skipping to its end, so it's always seen whole */
+    if (Anim.Frames && now - Anim.LastFrame > 33) {
+        Anim.Start += now - Anim.LastFrame - 16;
+        FramesUntil = Anim.Start + Anim.Ms + 100;
+    }
+    Anim.LastFrame = now;
     if (now >= Anim.Start + Anim.Ms || AnimBack->Width != W || AnimBack->Height != H) { AnimFinish(); return FALSE; }
     LONG t = (LONG)((now - Anim.Start) * 4096 / Anim.Ms);           /* 0..4096 */
     /* ease out for things arriving, ease in for things leaving */
