@@ -69,9 +69,16 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     static PCSTR const name[2] = { "Login Screen", "Login Box" };
     static PCSTR const desc[2] = { "The Welcome screen: click your picture, then type your password",
                                    "A plain screen and a box where you type your user name and password, like Windows 2000" };
+    BOOLEAN server = ShEffectiveEdition() == ED_SERVER;
     for (int i = 0; i < 2; i++) {
         RECT r = Radio(c, LS_SCREEN + i);
         BOOLEAN on = PendBox == (i == 1), hot = w->Hot == LS_SCREEN + i;
+        if (server && i == 0) {                     /* Server has only the box */
+            RadioDot(s, r.left, r.top + 4, FALSE, FALSE);
+            FontDraw(s, Apxw.FontUi, r.left + 24, r.top + 16, name[i], RGB(150, 156, 166));
+            FontDrawFit(s, Apxw.FontSmall, r.left + 24, r.top + 34, "Not part of ApexOS Server: it always uses the Login Box.", RGB(150, 156, 166), c.right - r.left - 48);
+            continue;
+        }
         RadioDot(s, r.left, r.top + 4, on, hot);
         FontDraw(s, on ? Apxw.FontUiBold : Apxw.FontUi, r.left + 24, r.top + 16, name[i], RGB(20, 20, 20));
         FontDrawFit(s, Apxw.FontSmall, r.left + 24, r.top + 34, desc[i], RGB(100, 110, 122), c.right - r.left - 48);
@@ -94,7 +101,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    for (int id = LS_SCREEN; id <= LS_BOX; id++) { RECT r = Radio(c, id); if (PtInRect(&r, x, y)) return id; }
+    for (int id = ShEffectiveEdition() == ED_SERVER ? LS_BOX : LS_SCREEN; id <= LS_BOX; id++) { RECT r = Radio(c, id); if (PtInRect(&r, x, y)) return id; }
     for (int id = LS_OK; id <= LS_APPLY; id++) { RECT r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
     return 0;
 }
@@ -132,7 +139,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
     if (k->Code == 0x01 && !k->E0) { ShCloseWindow(w); return; }
-    if (k->E0 && (k->Code == 0x48 || k->Code == 0x50)) { BOOLEAN box = k->Code == 0x50; if (box != PendBox) { PendBox = box; Dirty = TRUE; } }
+    if (k->E0 && (k->Code == 0x48 || k->Code == 0x50)) { BOOLEAN box = k->Code == 0x50 || ShEffectiveEdition() == ED_SERVER; if (box != PendBox) { PendBox = box; Dirty = TRUE; } }
     else if (k->Code == 0x1C) { Click(w, LS_OK, 0, 0, FALSE); return; }
     else return;
     ShInvalidateWindow(w);

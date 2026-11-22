@@ -193,6 +193,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     static ULONGLONG lastRead;
     if (ShTicks() - lastRead > 1500) { lastRead = ShTicks(); ReadScreens(); }
     LONG sy = ScreensTop(c);
+    if (ShEffectiveEdition() == ED_SERVER) goto footer;     /* Server: the Login Box and its own boot screen, always */
     FontDraw(s, Apxw.FontUiBold, x, sy + 8, "Boot and login screens", RGB(40, 52, 68));
     LONG bw2 = FontMeasure(Apxw.FontUiBold, "Boot and login screens") + 10;
     GdiFillRect(s, MakeRect(x + bw2, sy + 3, c.right - x - 24 - bw2, 1), RGB(214, 224, 236));
@@ -206,6 +207,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     w->Hot == EL_LOGINLINK ? RGB(0, 102, 204) : RGB(170, 90, 20), l.right - l.left);
     } else if (ScreenNote[0]) FontDrawFit(s, Apxw.FontSmall, x, sy + 62, ScreenNote, RGB(90, 104, 122), c.right - x - 24);
 
+footer:
     /* footer */
     ShDrawButton(s, DefaultsRect(c), "Restore defaults", w->Hot == EL_DEFAULTS, w->Pressed == EL_DEFAULTS);
     /* the links along the bottom, like Windows 7 */
@@ -245,12 +247,14 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     if (PtInRect(&r, x, y)) return EL_TRANSP;
     r = DefaultsRect(c);
     if (PtInRect(&r, x, y)) return EL_DEFAULTS;
+    if (ShEffectiveEdition() == ED_SERVER) goto links;
     r = BootCombo(c);
     if (PtInRect(&r, x, y)) return EL_BOOT;
     r = LoginCombo(c);
     if (PtInRect(&r, x, y) && !LoginBox) return EL_LOGIN;
     r = LoginLink(c);
     if (PtInRect(&r, x, y) && LoginBox) return EL_LOGINLINK;
+links:
     for (int i = 0; i < 4; i++) { r = LinkRect(c, i); if (PtInRect(&r, x, y)) return EL_LINK + i; }
     return 0;
 }

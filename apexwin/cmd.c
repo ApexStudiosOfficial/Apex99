@@ -980,6 +980,10 @@ static VOID CmdTheme(ARGS *A)
 /* SCREENS: shows or sets the boot and login screens ("screens boot 4", "screens login 2"), like Personalize */
 static VOID CmdScreens(ARGS *A)
 {
+    if (ShEffectiveEdition() == ED_SERVER) {
+        Out("ApexOS Server always starts with its own boot screen and asks you to log on with the Login Box.\n");
+        return;
+    }
     if (A->Count < 3) {
         Out("\nBoot screen:   %s\nLogin screen:  %s%s\n\n", ShScreenStyleNames[ShBootScreenStyle()], ShScreenStyleNames[ShLoginScreenStyle()],
             ShLogonBoxStyle() ? "  (not used: the Login Box is on)" : "");

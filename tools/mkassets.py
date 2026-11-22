@@ -26,11 +26,11 @@ MONO_EXTRA_CP = list(range(0xA0, 0x100)) + [0x2500, 0x2502, 0x250C, 0x2510, 0x25
                                             0x252C, 0x2534, 0x253C, 0x2550, 0x2551, 0x2588, 0x2591, 0x2592, 0x2593]
 
 
-def make_font(path, size, out, extra=()):
+def make_font(path, size, out, extra=(), only=None):
     font = ImageFont.truetype(path, size)
     ascent, descent = font.getmetrics()
-    cps = list(range(32, 127))
-    for cp in sorted(set(EXTRA_CP) | set(extra)):
+    cps = list(only) if only else list(range(32, 127))
+    for cp in ([] if only else sorted(set(EXTRA_CP) | set(extra))):
         try:
             if font.getmask(chr(cp)).getbbox() is not None:
                 cps.append(cp)
@@ -1764,6 +1764,10 @@ def main():
     make_font(FONTDIR + 'InterDisplay-Light.otf', 34, p('APEX', 'FONTS', 'APXDISP.FNT'))
     make_font(FONTDIR + 'Inter-Regular.otf', 11, p('APEX', 'FONTS', 'APXSMALL.FNT'))
     make_font(MONOFONT, 13, p('APEX', 'FONTS', 'APXMONO.FNT'), MONO_EXTRA_CP)
+    # Milestone 26: drawn at their real size, not enlarged, for the lock screens' clock and the
+    # login screens' big names and dates (read from \SystemRoot\FONTS when they're needed)
+    make_font(FONTDIR + 'InterDisplay-Light.otf', 120, p('APEX', 'FONTS', 'APXCLOCK.FNT'), only=[ord(c) for c in ' 0123456789:'])
+    make_font(FONTDIR + 'InterDisplay-Light.otf', 48, p('APEX', 'FONTS', 'APXLARGE.FNT'))
     make_web_fonts(p)
     make_cursor(p('APEX', 'CURSORS', 'ARROW.AIM'))
     import mklogo                                   # the orb and the logo in every style (Milestone 22)

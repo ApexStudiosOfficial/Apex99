@@ -198,40 +198,27 @@ static VOID ClassicButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Default, BOOLE
     FontDraw(s, Apxw.FontUi, (r.left + r.right) / 2 - w / 2, r.top + (r.bottom - r.top) / 2 + 5, Text, RGB(0, 0, 0));
 }
 
-/* text drawn large: the display font made Scale4/4 times bigger, smoothly (the lock screen's clock) */
-static PSURFACE BigTmp;
-static LONG BigTextWidth(PCSTR t, LONG Scale4) { return (FontMeasure(Apxw.FontDisplay, t) + 4) * Scale4 / 4; }
+/* large text, drawn at its real size so it stays sharp (Milestone 26): the clock face (120 px,
+   digits and the colon) for "Scale4" 12 and over, the 48 px light face otherwise; both are read
+   from \SystemRoot\FONTS the first time, the display font standing in if they can't be */
+static PAPXFONT ClockFont, LargeFont;
+static BOOLEAN BigFontsTried;
+static PAPXFONT BigFont(LONG Scale4)
+{
+    if (!BigFontsTried) {
+        BigFontsTried = TRUE;
+        ClockFont = FontLoadFile(L"\\SystemRoot\\FONTS\\APXCLOCK.FNT");
+        LargeFont = FontLoadFile(L"\\SystemRoot\\FONTS\\APXLARGE.FNT");
+        if (!ClockFont || !LargeFont) DbgPrint("Logon: the large fonts are missing; using the display font\n");
+    }
+    PAPXFONT f = Scale4 >= 12 ? ClockFont : LargeFont;
+    return f ? f : Apxw.FontDisplay;
+}
+static LONG BigTextWidth(PCSTR t, LONG Scale4) { return FontMeasure(BigFont(Scale4), t); }
 static VOID BigText(PSURFACE s, LONG x, LONG y, PCSTR t, LONG Scale4, ULONG Color)
 {
-    PAPXFONT f = Apxw.FontDisplay;
-    LONG tw = FontMeasure(f, t) + 4, th = f->LineHeight + 4;
-    if (!BigTmp || BigTmp->Width < tw + 1 || BigTmp->Height < th + 1) {
-        if (BigTmp) GdiFreeSurface(BigTmp);
-        BigTmp = GdiCreateSurface(MAX(tw + 1, 600), MAX(th + 1, 80));
-        if (!BigTmp) return;
-    }
-    GdiSetClip(BigTmp, NULL);
-    GdiFillRect(BigTmp, MakeRect(0, 0, tw + 1, th + 1), RGB(0, 0, 0));
-    FontDraw(BigTmp, f, 2, 2 + f->Ascent, t, RGB(255, 255, 255));
-    LONG dw = tw * Scale4 / 4, dh = th * Scale4 / 4;
-    RECT d = MakeRect(x, y, dw, dh), v;
-    if (!IntersectRect(&v, &d, &s->Clip)) return;
-    for (LONG py = v.top; py < v.bottom; py++) {
-        LONG fy = (py - y) * 1024 / Scale4 - 128, iy = MAX(fy >> 8, 0), wy = fy & 255;
-        if (fy < 0) wy = 0;
-        PULONG r0 = BigTmp->Bits + MIN(iy, th) * BigTmp->Stride, r1 = BigTmp->Bits + MIN(iy + 1, th) * BigTmp->Stride;
-        PULONG out = s->Bits + py * s->Stride;
-        for (LONG px = v.left; px < v.right; px++) {
-            LONG fx = (px - x) * 1024 / Scale4 - 128, ix = MAX(fx >> 8, 0), wx = fx < 0 ? 0 : fx & 255;
-            ULONG a00 = GetG(r0[MIN(ix, tw)]), a01 = GetG(r0[MIN(ix + 1, tw)]), a10 = GetG(r1[MIN(ix, tw)]), a11 = GetG(r1[MIN(ix + 1, tw)]);
-            ULONG top = (a00 * (256 - wx) + a01 * wx) >> 8, bot = (a10 * (256 - wx) + a11 * wx) >> 8;
-            ULONG a = (top * (256 - wy) + bot * wy) >> 8;
-            if (!a) continue;
-            ULONG p = out[px];
-            out[px] = 0xFF000000 | RGB((GetR(p) * (255 - a) + GetR(Color) * a) / 255, (GetG(p) * (255 - a) + GetG(Color) * a) / 255,
-                                       (GetB(p) * (255 - a) + GetB(Color) * a) / 255);
-        }
-    }
+    PAPXFONT f = BigFont(Scale4);
+    FontDraw(s, f, x, y + f->Ascent, t, Color);
 }
 
 /* an account picture in a circle, its edge smoothed (Windows 10 / 11) */

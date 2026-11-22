@@ -406,10 +406,66 @@ static VOID ModernSplash(ULONG Style)
     }
 }
 
+/*
+ * ApexOS Server's own boot screen, plain like a server's: dark grey, the logo with "ApexOS" and
+ * "Server", a thin bar with a block going back and forth, and what's being started under it.
+ */
+static VOID ServerSplash(VOID)
+{
+    PSURFACE s = Apxw.Back;
+    LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
+    RECT full = { 0, 0, W, H };
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
+    LONG nw = FontMeasure(Apxw.FontDisplay, "ApexOS"), sw = FontMeasure(Apxw.FontDisplay, "Server");
+    LONG lw = 64 + 16 + nw + 12 + sw, lx = cx - lw / 2, ly = H / 2 - 80;
+    RECT bar = MakeRect(cx - 150, H / 2 + 20, 300, 8);
+    RECT stage = MakeRect(0, bar.top - 4, W, 60);
+    GdiSetClip(s, NULL);
+    GdiGradientRect(s, full, RGB(28, 30, 34), RGB(12, 13, 15));
+    if (mark) GdiDrawImageScaled(s, mark, MakeRect(lx, ly, 64, 64), 255);
+    FontDraw(s, Apxw.FontDisplay, lx + 80, ly + 44, "ApexOS", RGB(240, 240, 240));
+    FontDraw(s, Apxw.FontDisplay, lx + 80 + nw + 12, ly + 44, "Server", RGB(150, 156, 166));
+    GdiFillRect(s, MakeRect(lx, ly + 78, lw, 1), RGB(70, 74, 80));
+    ApxwPresent(s, full);
+    ULONGLONG start = KeQueryTickCount();
+    ULONG frame = 0;
+    while (SplashRunning) {
+        ULONG ms = (ULONG)(KeQueryTickCount() - start);
+        if (DisplayTakenOver || (frame && frame % 15 == 0)) {
+            DisplayTakenOver = FALSE;
+            GdiSetClip(s, NULL);
+            ApxwPresent(s, full);
+        }
+        GdiSetClip(s, &stage);
+        GdiGradientRect(s, full, RGB(28, 30, 34), RGB(12, 13, 15));
+        GdiFillRect(s, bar, RGB(40, 43, 48));
+        GdiRoundFrame(s, InflateRectR(bar, 1), 0, RGB(84, 88, 96));
+        LONG span = bar.right - bar.left - 60, p = (LONG)(ms / 4 % (ULONG)(2 * span));
+        if (p > span) p = 2 * span - p;
+        GdiFillRect(s, MakeRect(bar.left + p, bar.top, 60, bar.bottom - bar.top), RGB(90, 140, 210));
+        CHAR t[96];
+        strcpy(t, SplashText);
+        LONG tw = FontMeasure(Apxw.FontUi, t);
+        FontDraw(s, Apxw.FontUi, cx - tw / 2, bar.bottom + 30, t, RGB(170, 176, 186));
+        GdiSetClip(s, NULL);
+        ApxwPresent(s, stage);
+        frame++;
+        KeSleepMs(30);
+    }
+}
+
 static VOID SplashThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
     ULONG style = BootScreen();
+    CHAR ed[40];
+    PCSTR edition = BootEdition(ed, sizeof(ed));
+    if (edition && !_stricmp(edition, "Server")) {      /* Server: its own, whatever the setting */
+        DbgPrint("Boot: boot screen Server\n");
+        ServerSplash();
+        KeSetEvent(&SplashStopped, 0, FALSE);
+        return;
+    }
     DbgPrint("Boot: boot screen %u\n", style);
     if (style == BS_XP) XpSplash();
     else ModernSplash(style);

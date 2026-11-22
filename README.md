@@ -300,6 +300,13 @@ of five looks for each:
 | **Aero** (Windows Vista/7 style) | four coloured lights swirl together into the glowing logo, "Starting ApexOS" | the Welcome screen as it was: account tiles on the logon picture |
 | **Kid's Toy** (Windows XP style) | the previous boot screen: the logo and three blocks gliding along a bar | blue bands, the logo on the left, the accounts listed on the right, "Turn off ApexOS" in the corner |
 
+The big clock, dates and names on these screens are drawn with fonts made at that size (a
+120-pixel clock face and a 48-pixel light face), so they're as sharp as the rest of the text.
+
+**ApexOS Server** has none of these choices: it always starts with its own plain boot screen (the
+logo, "ApexOS Server", a thin bar and what's being started) and always asks you to log on with the
+Login Box, like Windows Server.
+
 The lock screen of the Windows 8 to 11 looks goes up when you click or press a key. Both choices
 belong to the computer, so only an administrator can change them. If the Login Box (Control
 Panel, Login Screen) is on, the login screen choice is greyed out, with a link to turn Login
