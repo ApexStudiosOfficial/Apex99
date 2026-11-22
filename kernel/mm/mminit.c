@@ -4,7 +4,7 @@
  */
 #include "../inc/apex.h"
 
-#define MAX_PAGES       (MM_KSEG0_LIMIT >> PAGE_SHIFT)     /* 131072 pages = 512 MB */
+#define MAX_PAGES       (MM_KSEG0_LIMIT >> PAGE_SHIFT)     /* 393216 pages = 1.5 GB */
 #define PDE_PRESENT     0x001
 #define PDE_WRITE       0x002
 #define PDE_PWT         0x008
@@ -123,7 +123,7 @@ VOID MmInitSystem(PLOADER_PARAMETER_BLOCK Lb)
     MmStatistics.KernelImagePages = BYTES_TO_PAGES(Lb->KernelImageSize);
     MmStatistics.BootModulePages = BYTES_TO_PAGES(Lb->HighestPhysicalUsed - LOADER_FILEBUF_PHYS);
 
-    /* kernel page directory: KSEG0 maps the first 512 MB with large pages */
+    /* kernel page directory: KSEG0 maps the first 1.5 GB with large pages */
     MiPageDirectory = MiAllocatePages(PD_PAGES);
     if (!MiPageDirectory)
         KeBugCheckEx(PHASE0_INITIALIZATION_FAILED, 1, MmStatistics.FreePages, 0, 0);
@@ -336,8 +336,6 @@ PHYSICAL_ADDRESS MmGetPhysicalAddress(PVOID BaseAddress)
     }
     if (va >= MM_KSEG0_BASE && va < MM_KSEG0_BASE + MM_KSEG0_LIMIT)
         return va - MM_KSEG0_BASE;
-    if (va >= MM_HIGH_MMIO_BASE)
-        return va;
     if (va >= MM_IO_WINDOW_BASE && va < MM_IO_WINDOW_END)
         return MiIoWindowPhys[(va - MM_IO_WINDOW_BASE) >> PDE_SHIFT] + (va & (MI_LARGE - 1));
     return 0;
@@ -346,7 +344,8 @@ PHYSICAL_ADDRESS MmGetPhysicalAddress(PVOID BaseAddress)
 PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes, MEMORY_CACHING_TYPE Cache)
 {
     ULONG pa = (ULONG)PhysicalAddress;
-    ULONG end = pa + (NumberOfBytes ? NumberOfBytes : 1);
+    ULONGLONG end64 = (ULONGLONG)pa + (NumberOfBytes ? NumberOfBytes : 1);
+    ULONG end = end64 > 0xFFFFFFFFull ? 0xFFFFFFFFu : (ULONG)end64;
     ULONG flags = PDE_PRESENT | PDE_WRITE | PDE_LARGE | (Cache == MmNonCached ? (PDE_PCD | PDE_PWT) :
                                                          Cache == MmWriteCombined && MiPatWc ? PDE_PWT : 0);
 
@@ -354,23 +353,9 @@ PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes, MEMOR
         return MI_VA(pa);
 
     ULONG f = KiDisableInterrupts();
-    if (pa >= MM_HIGH_MMIO_BASE) {
-        /* identity map the 4 MB frames that cover the range */
-        for (ULONG frame = pa & ~(MI_LARGE - 1); frame < end && frame >= MM_HIGH_MMIO_BASE;
-             frame += MI_LARGE) {
-            if (!(MiPageDirectory[frame >> PDE_SHIFT] & PDE_PRESENT) || Cache == MmWriteCombined) {
-                MiPageDirectory[frame >> PDE_SHIFT] = frame | flags;
-                __invlpg((PVOID)(ULONG_PTR)frame);
-            }
-            if (frame + MI_LARGE == 0) break;
-        }
-        KiRestoreInterrupts(f);
-        return (PVOID)(ULONG_PTR)pa;
-    }
-
-    /* below 3 GB but above KSEG0: use the I/O window, reusing frames already mapped */
+    /* device memory: the I/O window, reusing frames already mapped */
     ULONG firstFrame = pa & ~(MI_LARGE - 1);
-    ULONG frames = (ALIGN_UP(end, MI_LARGE) - firstFrame) / MI_LARGE;
+    ULONG frames = (ULONG)((((ULONGLONG)end + MI_LARGE - 1) & ~(ULONGLONG)(MI_LARGE - 1)) - firstFrame) / MI_LARGE;
     ULONG slots = (MM_IO_WINDOW_END - MM_IO_WINDOW_BASE) / MI_LARGE;
     for (ULONG s = 0; s + frames <= slots; s++) {
         ULONG va = MM_IO_WINDOW_BASE + s * MI_LARGE;
@@ -380,6 +365,13 @@ PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes, MEMOR
             match = MiIoWindowPhys[s + k] == firstFrame + k * MI_LARGE &&
                     (MiPageDirectory[(va >> PDE_SHIFT) + k] & PDE_PRESENT);
         if (match) {
+            /* the framebuffer is mapped uncached first (the boot screen), write-combined later */
+            if (Cache == MmWriteCombined)
+                for (ULONG k = 0; k < frames; k++)
+                    if ((MiPageDirectory[(va >> PDE_SHIFT) + k] & (PDE_PCD | PDE_PWT)) != (flags & (PDE_PCD | PDE_PWT))) {
+                        MiPageDirectory[(va >> PDE_SHIFT) + k] = (firstFrame + k * MI_LARGE) | flags;
+                        __invlpg((PVOID)(ULONG_PTR)(va + k * MI_LARGE));
+                    }
             KiRestoreInterrupts(f);
             return (PVOID)(ULONG_PTR)(va + (pa - firstFrame));
         }

@@ -2,10 +2,11 @@
  * mm.h - Memory Manager
  *
  * Address space (like classic 32-bit NT, 2 GB / 2 GB split):
- *   0x00000000 - 0x7FFFFFFF   user space (unmapped for now; NULL faults)
- *   0x80000000 - 0x9FFFFFFF   KSEG0: all physical RAM (first 512 MB), 4 MB pages
- *   0xA0000000 - 0xBFFFFFFF   I/O space window for MMIO below 3 GB
- *   0xC0000000 - 0xFFFFFFFF   MMIO above 3 GB, mapped 1:1 (framebuffers, PCI BARs)
+ *   0x00000000 - 0x7FFFFFFF   user space (Windows programs' spaces; NULL faults)
+ *   0x80000000 - 0xDFFFFFFF   KSEG0: physical RAM (the first 1.5 GB), 4 MB pages (2 MB on x86-64)
+ *   0xE0000000 - 0xFFBFFFFF   the I/O window: every device's memory (framebuffers, PCI BARs, the APIC)
+ * Milestone 35: KSEG0 was 512 MB, with a window below 3 GB and devices above it mapped 1:1; now
+ * three times the RAM is used, and all device memory goes through the one window.
  */
 #ifndef _MM_H_
 #define _MM_H_
@@ -14,10 +15,9 @@
 #define PAGE_SHIFT          12
 #define LARGE_PAGE_SIZE     0x400000
 #define MM_KSEG0_BASE       0x80000000u
-#define MM_KSEG0_LIMIT      0x20000000u     /* 512 MB of RAM directly mapped */
-#define MM_IO_WINDOW_BASE   0xA0000000u
-#define MM_IO_WINDOW_END    0xC0000000u
-#define MM_HIGH_MMIO_BASE   0xC0000000u
+#define MM_KSEG0_LIMIT      0x60000000u     /* 1.5 GB of RAM directly mapped (512 MB before Milestone 35) */
+#define MM_IO_WINDOW_BASE   0xE0000000u
+#define MM_IO_WINDOW_END    0xFFC00000u
 
 #define BYTES_TO_PAGES(b)   (((b) + PAGE_SIZE - 1) >> PAGE_SHIFT)
 
