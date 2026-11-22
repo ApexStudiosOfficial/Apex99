@@ -6,7 +6,11 @@
  *   Metro 2015    Windows 10's
  *   Aero          Windows Vista / 7's
  *   Kid's Toy     after Windows XP's (our own toy-box look since Milestone 32)
+ *   Classic       after Windows 2000's (Milestone 32)
  *   (login only)  Match the theme: the default since Milestone 32
+ *
+ * logon.ini keeps "Match the theme" as LoginScreen=M (Milestone 32: an older file's 5 meant it,
+ * before Classic took that number - those files have no ScreenVersion= line).
  *
  * Both are the computer's settings, kept with the Login Box choice in C:\ApexOS\logon.ini.
  * The boot screen shows before any disk can be read, so its choice also goes into the boot
@@ -18,7 +22,7 @@
 
 PCSTR const ShScreenStyleNames[SCREEN_STYLES] = {
     "Fluent - Windows 11 style", "Metro Classic - Windows 8 style", "Metro 2015 - Windows 10 style",
-    "Aero - Windows Vista/7 style", "Kid's Toy - after Windows XP",
+    "Aero - Windows Vista/7 style", "Kid's Toy - after Windows XP", "Classic - after Windows 2000",
 };
 
 static const WCHAR LogonIni[] = L"C:\\ApexOS\\logon.ini";
@@ -30,12 +34,16 @@ static VOID ReadIni(BOOLEAN *Box, ULONG *Boot, ULONG *Login)
     ULONG n;
     *Box = FALSE; *Boot = SCREEN_FLUENT; *Login = SCREEN_MATCH;
     if (!NT_SUCCESS(IoReadWholeFile(LogonIni, (PVOID *)&d, &n))) return;
+    BOOLEAN v2 = FALSE;
+    CHAR login = 'M';
     for (ULONG i = 0; i < n; i++) {
         if (i && d[i - 1] != '\n') continue;
         if (i + 9 <= n && !_strnicmp(d + i, "Style=Box", 9)) *Box = TRUE;
         if (i + 12 <= n && !_strnicmp(d + i, "BootScreen=", 11) && d[i + 11] >= '0' && d[i + 11] < '0' + SCREEN_STYLES) *Boot = (ULONG)(d[i + 11] - '0');
-        if (i + 13 <= n && !_strnicmp(d + i, "LoginScreen=", 12) && d[i + 12] >= '0' && d[i + 12] <= '0' + SCREEN_MATCH) *Login = (ULONG)(d[i + 12] - '0');
+        if (i + 13 <= n && !_strnicmp(d + i, "LoginScreen=", 12)) login = d[i + 12];
+        if (i + 15 <= n && !_strnicmp(d + i, "ScreenVersion=", 14)) v2 = TRUE;
     }
+    if (login >= '0' && login < '0' + SCREEN_STYLES && (v2 || login < '5')) *Login = (ULONG)(login - '0');
     ExFreePool(d);
 }
 
@@ -46,7 +54,8 @@ static NTSTATUS WriteIni(BOOLEAN Box, ULONG Boot, ULONG Login)
     CHAR t[256];
     ULONG n = (ULONG)_snprintf(t, sizeof(t),
                                "; how ApexOS starts and asks you to log on (Personalize, and Control Panel's Login Screen)\r\n"
-                               "[Logon]\r\nStyle=%s\r\nBootScreen=%u\r\nLoginScreen=%u\r\n", Box ? "Box" : "Welcome", Boot, Login);
+                               "[Logon]\r\nStyle=%s\r\nBootScreen=%u\r\nLoginScreen=%c\r\nScreenVersion=2\r\n", Box ? "Box" : "Welcome", Boot,
+                               Login >= SCREEN_STYLES ? 'M' : (CHAR)('0' + Login));
     return IoWriteWholeFile(LogonIni, t, n);
 }
 
@@ -67,7 +76,7 @@ ULONG ShLoginScreenStyle(VOID)
     case STYLE_FLUENT: return SCREEN_FLUENT;
     case STYLE_METRO: return ShLook == LOOK_METRO10 ? SCREEN_METRO10 : SCREEN_METRO8;
     case STYLE_LUNA: return SCREEN_XP;
-    case STYLE_CLASSIC: return SCREEN_AERO;
+    case STYLE_CLASSIC: return SCREEN_CLASSIC;
     default: return SCREEN_AERO;
     }
 }

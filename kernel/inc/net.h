@@ -60,6 +60,11 @@ VOID     NetFormatAddress(ULONG Address, PCHAR Out);   /* 16 bytes */
 
 /* ------------------------------------------------------------ TCP */
 typedef struct _NET_SOCKET *PNET_SOCKET;
+/* UDP for programs (Milestone 32): the handler runs on the network's thread - copy and return */
+typedef VOID (*NET_UDP_HANDLER)(ULONG Source, USHORT SourcePort, PUCHAR Data, ULONG Length);
+NTSTATUS NetUdpBind(USHORT Port, NET_UDP_HANDLER Handler);      /* NULL stops listening */
+NTSTATUS NetUdpSend(ULONG Destination, USHORT SourcePort, USHORT DestinationPort, PVOID Data, ULONG Length);
+ULONG    NetBroadcastAddress(VOID);              /* this network's broadcast address */
 NTSTATUS NetTcpConnect(ULONG Address, USHORT Port, ULONG TimeoutMs, PNET_SOCKET *Socket);
 /* blocks until all of it is in the send buffer */
 NTSTATUS NetTcpSend(PNET_SOCKET Socket, const VOID *Data, ULONG Length, ULONG TimeoutMs);

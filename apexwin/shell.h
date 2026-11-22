@@ -220,6 +220,10 @@ BOOLEAN  ShProductInstalled(PCSTR Product);
 enum { PLUS_THEMECREATOR = 1, PLUS_MEDIACENTER = 2, PLUS_THEMES = 4, PLUS_GAMES = 8 };
 ULONG    ShPlusParts(VOID);                         /* what it added (its folder's PLUS.INI) */
 BOOLEAN  ShPlusHas(ULONG Part);
+/* Apex Live (Milestone 32) */
+#define SH_LIVE_FOLDER L"C:\\Program Files\\Apex Live"
+enum { LIVE_TOOLBAR = 1, LIVE_FAMILY = 2, LIVE_CHAT = 4 };
+BOOLEAN  ShLiveHas(ULONG Part);                    /* its folder's LIVE.INI */
 NTSTATUS ShRunProgramFile(PCWSTR Path, PCWSTR Document, BOOLEAN Elevated);   /* an Apex program (.EXE) */
 const SH_PROGRAM *ShProgramForFile(PCWSTR Name);    /* the installed program that opens this kind of file */
 NTSTATUS ShDeleteTree(PCWSTR Path);                 /* a folder and everything in it */
@@ -323,6 +327,22 @@ VOID ShApplyTheme(ULONG Index, BOOLEAN Animate);
 VOID ShApplyGlass(ULONG Intensity, BOOLEAN Transparency);
 NTSTATUS ShSaveSettings(VOID);
 VOID ShDrawButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Pressed);
+/* text broken into lines that fit Width (Milestone 32); returns the baseline after the last line.
+   With s NULL it only measures. */
+LONG ShDrawWrapped(PSURFACE s, PAPXFONT F, LONG X, LONG Baseline, LONG Width, PCSTR Text, ULONG Color, LONG MaxLines);
+
+/* AVI films: Motion JPEG pictures, PCM sound (avi.c, Milestone 32) - Apex Film Editor's own */
+typedef struct _APX_AVI APX_AVI;
+typedef struct _APX_AVI_INFO {
+    LONG Width, Height;
+    ULONG FrameUs, FrameCount, DurationMs;
+    ULONG AudioRate, AudioFrames;      /* AudioRate 0: no sound */
+} APX_AVI_INFO;
+APX_AVI *AviOpen(PVOID Data, ULONG Size);                    /* the data must stay until AviClose */
+const APX_AVI_INFO *AviInfo(APX_AVI *A);
+BOOLEAN  AviFrame(APX_AVI *A, ULONG Index, PULONG Argb);     /* Width x Height, 0xAARRGGBB */
+ULONG    AviAudio(APX_AVI *A, ULONG From, PSHORT Out, ULONG Frames);   /* 16-bit stereo; how many frames */
+VOID     AviClose(APX_AVI *A);
 VOID ShDrawFlatButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Pressed, BOOLEAN Enabled);
 VOID ShDrawSelection(PSURFACE s, RECT r, BOOLEAN Selected, BOOLEAN Hot);
 VOID ShDrawStatusDot(PSURFACE s, LONG x, LONG y, ULONG Color);
@@ -470,6 +490,7 @@ extern SHWINDOW FilePropsWindow;
 VOID    FilePropsInitialize(VOID);
 extern SHWINDOW MediaCenterWindow;
 VOID    MediaCenterInitialize(VOID);
+VOID    MediaCenterOpenFile(PCWSTR Path);            /* plays a film (.mpg, .avi) - Milestone 32 */
 VOID    ShToggleMaximize(PSHWINDOW w);
 extern SHWINDOW DrivePropsWindow;
 VOID    DrivePropsInitialize(VOID);
@@ -609,6 +630,39 @@ VOID     UacMouse(LONG x, LONG y, BOOLEAN Down);
 VOID     UacKey(PKEY_EVENT k);
 VOID     ShUacShow(BOOLEAN On);                     /* shell.c: dim the screen and hand it input */
 VOID     ShLaunchProgramElevated(const SH_PROGRAM *p);
+/* Family Controls (family.c, Milestone 32): set in Apex Family Controls, kept here */
+#define FAMILY_GAME_LEVELS 6                     /* Early Childhood .. Adults Only */
+#define FAMILY_MOVIE_LEVELS 5                    /* G .. NC-17 */
+extern PCSTR const FamilyGameRatings[FAMILY_GAME_LEVELS], FamilyMovieRatings[FAMILY_MOVIE_LEVELS];
+typedef struct _FAMILY_RULES {
+    BOOLEAN On;
+    ULONG DayMinutes[7];                         /* Sunday..Saturday; 0 = no daily limit */
+    CHAR Hours[7][25];                           /* '1' = that hour allowed */
+    UCHAR GameRating, MovieRating;               /* the highest allowed */
+    BOOLEAN GameUnrated, MovieUnrated, InstallAsk;
+    CHAR Blocked[256];                           /* program names, comma-separated */
+} FAMILY_RULES;
+VOID     FamilyLoad(VOID);
+NTSTATUS FamilySave(VOID);
+VOID     FamilyDefaults(FAMILY_RULES *R);
+FAMILY_RULES *FamilyRules(int Account);
+BOOLEAN  FamilyControlled(int Account);
+BOOLEAN  FamilyActive(VOID);                     /* the signed-in account is controlled */
+ULONG    FamilyMinutesUsed(int Account);
+LONG     FamilyMinutesLeft(int Account);         /* -1 = no limit */
+BOOLEAN  FamilyMaySignIn(int Account, PCHAR Why, ULONG WhySize);
+VOID     FamilyTick(BOOLEAN AtLogon);
+int      FamilyGameRating(PCSTR Name);           /* -1 unrated */
+VOID     FamilySetGameRating(PCSTR Name, int Rating);
+int      FamilyMovieRating(PCWSTR Path);
+VOID     FamilySetMovieRating(PCWSTR Path, int Rating);   /* -1 removes */
+BOOLEAN  FamilyMayRun(PCSTR Name, BOOLEAN Game, VOID (*Run)(PVOID), PVOID Ctx);
+BOOLEAN  FamilyMayWatch(PCWSTR Path, VOID (*Run)(PVOID), PVOID Ctx);
+BOOLEAN  FamilyIsInstaller(PCWSTR Path);
+BOOLEAN  FamilyPathProtected(PCWSTR Path);
+BOOLEAN  FamilyInstallCheck(PCWSTR Path, VOID (*Run)(PVOID), PVOID Ctx);
+VOID     FamilyLog(int Account, PCSTR What);
+VOID     LogonRefuse(PCSTR Why);                 /* logon.c: a message over the Welcome screen */
 /* the Welcome screen (logon.c) */
 enum { LOGON_WELCOME, LOGON_LOCKED, LOGON_SWITCH };
 VOID     LogonBegin(ULONG Mode, LONG W, LONG H);
@@ -621,7 +675,7 @@ BOOLEAN  LogonNeedsFrame(VOID);                   /* the lock screen's clock or 
 BOOLEAN  ShLogonBoxStyle(VOID);                   /* the Log On box instead of the Welcome screen (logon.ini) */
 NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box);
 /* the boot screen's and login screen's looks (bootstyle.c, Milestone 26) */
-enum { SCREEN_FLUENT, SCREEN_METRO8, SCREEN_METRO10, SCREEN_AERO, SCREEN_XP, SCREEN_STYLES,
+enum { SCREEN_FLUENT, SCREEN_METRO8, SCREEN_METRO10, SCREEN_AERO, SCREEN_XP, SCREEN_CLASSIC, SCREEN_STYLES,
        SCREEN_MATCH = SCREEN_STYLES };        /* login screen only: the theme's own (the default, Milestone 32) */
 extern PCSTR const ShScreenStyleNames[SCREEN_STYLES];
 ULONG    ShBootScreenStyle(VOID);

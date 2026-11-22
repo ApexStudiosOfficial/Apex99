@@ -14,7 +14,7 @@ static ULONG BootStyle, LoginStyle;          /* LoginStyle: may be SCREEN_MATCH 
 static BOOLEAN LoginBox;
 static CHAR ScreenNote[160];
 static PCSTR const ScreenShort[SCREEN_STYLES] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
-                                                  "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)" };
+                                                  "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 2000)" };
 static VOID ReadScreens(VOID) { BootStyle = ShBootScreenStyle(); LoginStyle = ShLoginScreenChoice(); LoginBox = ShLogonBoxStyle(); }
 
 #define TILE_W  176

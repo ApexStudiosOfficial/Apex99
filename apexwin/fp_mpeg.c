@@ -83,6 +83,17 @@ int ApxMpegNextAudio(ApxMpeg *M, short *Out)
     return (int)s->count;
 }
 
+/* the picture at Ms (decoded from the key picture before it), 1 if there is one */
+int ApxMpegSeek(ApxMpeg *M, int Ms, unsigned int *Argb, int *TimeMs)
+{
+    plm_frame_t *f = plm_seek_frame(M->Plm, Ms / 1000.0, 1);
+    if (!f) return 0;
+    plm_frame_to_bgra(f, (uint8_t *)Argb, M->W * 4);
+    for (int i = 0, n = M->W * M->H; i < n; i++) Argb[i] |= 0xFF000000u;
+    if (TimeMs) *TimeMs = (int)(f->time * 1000.0);
+    return 1;
+}
+
 void ApxMpegClose(ApxMpeg *M)
 {
     if (!M) return;

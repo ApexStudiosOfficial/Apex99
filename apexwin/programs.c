@@ -38,6 +38,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Server Manager", "servermanager.exe", "This server's roles: file shares, the web site and remote administration", &ShIcons.Server, &ServerManagerWindow, NULL, PC_SYSTEM, FALSE },
     { "SysAdmin Console", "sysadmin.exe", "Look after ApexOS Servers on your network: roles, events, sessions, restart", &ShIcons.SysAdmin, &SysAdminWindow, NULL, PC_SYSTEM, FALSE },
     { "Apex Server Connect", "srvconnect.exe", "Open an ApexOS Server's shared folders: browse, download and upload", &ShIcons.Connect, &ServerConnectWindow, NULL, PC_MAIN, FALSE },
+    { "Get Apex Live", "livesetup", "Film Editor, Slideshow, Journal Writer, Chat and more: pick the ones you want", &ShIcons.Setup, NULL, OpenLiveSetup, PC_ACCESSORIES, FALSE },
     { "Install ApexOS", "setup.exe", "Put ApexOS on this computer's hard disk", &ShIcons.Setup, &SetupWindow, NULL, PC_SYSTEM, TRUE },
     /* settings pages */
     { "Personalization", "personalize", "Themes: pictures, colours and sounds together", &ShIcons.CPanel, &PersonalizeWindow, NULL, PC_CONTROL, FALSE },
@@ -98,6 +99,13 @@ static int ProgramFeature(const SH_PROGRAM *p)
 BOOLEAN ShProgramAvailable(const SH_PROGRAM *p)
 {
     if (p->DiscOnly && !KeHasBootOption("/BOOTMEDIA=CD")) return FALSE;
+    if (p->Exe && !_stricmp(p->Exe, "livesetup")) {                   /* until Apex Live is installed (then its own Setup is listed) */
+        if (!ShEditionHas(FEAT_ULTIMATE) || KeHasBootOption("/BOOTMEDIA=CD") || ShProductInstalled("Apex Live")) return FALSE;
+        HANDLE h;
+        if (!NT_SUCCESS(ZwOpenFile(&h, L"\\SystemRoot\\EXTRAS\\LIVE\\SETUP.EXE", 0))) return FALSE;
+        ZwClose(h);
+        return TRUE;
+    }
     int f = ProgramFeature(p);
     if (f >= 0 && !ShEditionHas((ULONG)f)) {
         /* Apex Plus brings Media Center and Theme Creator to the editions without them */
@@ -137,9 +145,14 @@ const SH_PROGRAM *ShFindProgram(PCSTR Name)
     return NULL;
 }
 
+static BOOLEAN FamilyAllowed;                       /* a parent said yes: this once */
+static VOID LaunchAllowed(PVOID Ctx) { FamilyAllowed = TRUE; ShLaunchProgram(Ctx); FamilyAllowed = FALSE; }
+
 VOID ShLaunchProgram(const SH_PROGRAM *p)
 {
     if (!p) return;
+    /* Family Controls: blocked programs, and games above the rating allowed */
+    if (!FamilyAllowed && !FamilyMayRun(p->Name, p->Category == PC_GAMES, LaunchAllowed, (PVOID)p)) return;
     ULONG i = (ULONG)(p - ShPrograms);
     if (i < ShProgramCount && ShProgramUses[i] < 1000000) ShProgramUses[i]++;
     WCHAR home[260];

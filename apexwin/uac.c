@@ -53,6 +53,7 @@ BOOLEAN ShPathProtected(PCWSTR Path)
     if (ShCurrentAccount < 0 || !Path) return FALSE;
     PCWSTR rest;
     if (PrefixI(Path, L"C:\\ApexOS", &rest)) return TRUE;
+    if (FamilyPathProtected(Path)) return TRUE;          /* Family Controls: all of C: but your own folder */
     return ShPathPrivate(Path);
 }
 

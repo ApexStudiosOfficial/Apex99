@@ -4416,6 +4416,10 @@ static VOID RevealDesktop(PSURFACE From)
 
 VOID ShLogonFinished(int Account)
 {
+    {   /* Family Controls: outside the hours allowed, or the day's time used up */
+        CHAR why[200];
+        if (!FamilyMaySignIn(Account, why, sizeof(why))) { LogonRefuse(why); return; }
+    }
     if (Account == ShCurrentAccount && LogonMode != LOGON_WELCOME) {     /* unlocked */
         LogonActive = FALSE;
         ShInvalidate(MakeRect(0, 0, W, H));
@@ -4842,6 +4846,10 @@ VOID DesktopThread(PVOID Context)
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
         ShFileOpsTick();
+        if (!ShSetupMode) {
+            static ULONGLONG lastFamily;                  /* Family Controls' time limits */
+            if (tick - lastFamily >= 1000) { lastFamily = tick; FamilyTick(LogonActive); }
+        }
         if (!ShSetupMode) UpdateAutoHide();
 
         ULONGLONG now = KeQueryTickCount();
@@ -4864,4 +4872,27 @@ VOID ShSetDesktopIcons(ULONG Icons)
     ShSettings.DeskIcons = Icons & 15;
     ReloadDesktop();
     ShSaveSettings();
+}
+
+/* text broken into lines that fit Width; returns the baseline after the last line (Milestone 32) */
+LONG ShDrawWrapped(PSURFACE s, PAPXFONT F, LONG x, LONG y, LONG Width, PCSTR Text, ULONG Color, LONG MaxLines)
+{
+    ULONG len = (ULONG)strlen(Text), at = 0;
+    LONG lines = 0;
+    while (at < len && lines < MaxLines) {
+        ULONG fit = 0, lastSpace = 0;
+        while (at + fit < len && Text[at + fit] != '\n' && FontMeasureN(F, Text + at, fit + 1) <= Width) {
+            if (Text[at + fit] == ' ') lastSpace = fit;
+            fit++;
+        }
+        ULONG take = fit;
+        if (at + fit < len && Text[at + fit] != '\n' && lastSpace) take = lastSpace;
+        if (!take && at + fit < len && Text[at + fit] != '\n') take = 1;
+        if (s) FontDrawN(s, F, x, y, Text + at, take, Color);
+        at += take;
+        while (at < len && (Text[at] == ' ' || Text[at] == '\n')) { BOOLEAN nl = Text[at] == '\n'; at++; if (nl) break; }
+        y += F->LineHeight + 2;
+        lines++;
+    }
+    return y;
 }

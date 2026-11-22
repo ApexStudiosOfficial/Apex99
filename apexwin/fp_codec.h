@@ -39,5 +39,6 @@ typedef struct ApxMpeg ApxMpeg;
 ApxMpeg *ApxMpegOpen(const unsigned char *Data, int Size, int *W, int *H, int *FrameMs, int *Rate, int *HasAudio, int *DurationMs);
 int      ApxMpegNextVideo(ApxMpeg *M, unsigned int *Argb, int *TimeMs);
 int      ApxMpegNextAudio(ApxMpeg *M, short *Out);                   /* up to 1152 stereo frames */
+int      ApxMpegSeek(ApxMpeg *M, int Ms, unsigned int *Argb, int *TimeMs);   /* the picture at Ms; NextVideo goes on from it */
 void     ApxMpegClose(ApxMpeg *M);
 #endif

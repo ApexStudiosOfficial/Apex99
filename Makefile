@@ -74,7 +74,7 @@ BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.F
 .PHONY: all clean office games ga testiso
 EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate
 X86_ISOS  := $(foreach e,$(EDITIONS),$(B)/ApexOS-$(e)-$(ARCH).iso)
-all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso $(B)/ApexPlus.iso
+all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso $(B)/ApexPlus.iso $(B)/ApexLive.iso
 editions: $(X86_ISOS)
 office: $(B)/ApexOffice.iso
 ga: $(B)/ApexGuestAdditions.iso
@@ -304,13 +304,13 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.B
 # only that edition's keys and the installed system is that edition. Ultimate also carries the
 # Apex Office and Apex Games discs in \APEX\EXTRAS, installed at First Boot.
 edname = $(if $(filter MediaCenter,$(1)),Media Center,$(1))
-$(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)/ApexGames.iso
+$(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexLive.iso
 	rm -rf $(B)/iso-$* && cp -r $(B)/iso $(B)/iso-$*
 	printf '[Edition]\r\nEdition=%s\r\nArch=$(ARCH)\r\nMilestone=$(MILESTONE)\r\n' "$(call edname,$*)" > $(B)/iso-$*/APEX/EDITION.INI
 	rm -rf $(B)/iso-$*/APEX/WEB/EDITIONS
 	$(PY) tools/mkedwall.py "$(call edname,$*)" $(B)/iso-$*/APEX/WEB
 	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
-	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES; fi
+	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES && cp -r $(B)/live/disc $(B)/iso-$*/APEX/EXTRAS/LIVE; fi
 	APEX_VOLID=$$(echo "APEX_$*_$(VOLARCH)" | tr a-z A-Z | cut -c1-32) $(PY) tools/mkiso.py $(B)/iso-$* BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
 	rm -rf $(B)/iso-$*
 
@@ -530,6 +530,33 @@ $(B)/ApexPlus.iso: $(PLUS_FILES) $(B)/plus.stamp tools/mkiso.py
 	APEX_VOLID=APEX_PLUS $(PY) tools/mkiso.py $(B)/plus/disc - $@
 plus: $(B)/ApexPlus.iso
 
+# ------------------------------------------------------------------ the Apex Live disc (Milestone 32)
+# Like Windows Live Essentials: Setup lets you pick the programs. They're Apex programs built on
+# Apex Office's Ribbon (office/common), so each architecture has its own folder (LIVE, LIVE64).
+# Apex Live Toolbar lives in Thundershock (apexwin/browser.c); Setup turns it on (LIVE.INI).
+define LIVEPROGRAM
+$(B)/live/disc/$(1): $(patsubst %.c,$(B)/pobj/%.o,$(2)) $(B)/sdk/APEXOS.DLL
+	@mkdir -p $$(dir $$@)
+	$(LD) -m $(PEEMU) --no-leading-underscore --dll --subsystem windows -e ProgramMain --image-base 0x10000000 -s \
+	    --section-alignment 0x1000 --file-alignment 0x200 -nostdlib -o $$@ $$(filter %.o,$$^) $(B)/sdk/APEXOS.DLL
+	@echo "$(1): $$$$(stat -c %s $$@) bytes"
+endef
+$(B)/pobj/live/%.o: PCFLAGS += -Ilive/common
+$(B)/pobj/live/%.o: $(wildcard live/common/*.h)
+LIVEDIR     := $(if $(filter x86-64,$(ARCH)),LIVE64,LIVE)
+LIVE_COMMON := $(wildcard live/common/*.c) $(OFFICE_COMMON)
+LIVE_PROGS  := $(filter-out common setup,$(notdir $(wildcard live/*)))
+$(eval $(call LIVEPROGRAM,SETUP.EXE,$(wildcard live/setup/*.c) $(LIVE_COMMON)))
+$(foreach g,$(LIVE_PROGS),$(eval $(call LIVEPROGRAM,$(LIVEDIR)/$(shell echo $(g) | tr a-z A-Z).EXE,$(wildcard live/$(g)/*.c) $(LIVE_COMMON))))
+LIVE_FILES  := $(B)/live/disc/SETUP.EXE $(foreach g,$(LIVE_PROGS),$(B)/live/disc/$(LIVEDIR)/$(shell echo $(g) | tr a-z A-Z).EXE)
+$(B)/live.stamp: tools/mklive.py tools/mkassets.py tools/iconsets.py
+	@mkdir -p $(B)/live/disc
+	$(PY) tools/mklive.py $(B)/live/disc
+	@touch $@
+$(B)/ApexLive.iso: $(LIVE_FILES) $(B)/live.stamp tools/mkiso.py
+	APEX_VOLID=APEX_LIVE $(PY) tools/mkiso.py $(B)/live/disc - $@
+live: $(B)/ApexLive.iso
+
 # RetroArch (GPLv3; RA_DIR) with ApexOS drivers (games/retroarch), loading libretro cores with sdk/px/dl.c
 RA_DIR   ?= ext/retroarch
 RA_OBJ   := $(B)/raobj
@@ -553,12 +580,13 @@ release:
 	$(MAKE) ARCH=x86-64 all
 	rm -rf $(REL) && mkdir -p $(REL)/discs
 	cp $(foreach e,Full $(EDITIONS),build/ApexOS-$(e)-x86.iso build64/ApexOS-$(e)-x86-64.iso) $(REL)/
-	for d in ga office games plus; do $(PY) tools/mkdual.py build/$$d/disc build64/$$d/disc $(REL)/discs/$$d || exit 1; done
+	for d in ga office games plus live; do $(PY) tools/mkdual.py build/$$d/disc build64/$$d/disc $(REL)/discs/$$d || exit 1; done
 	APEX_VOLID=APEX_GUESTADD $(PY) tools/mkiso.py $(REL)/discs/ga - $(REL)/ApexGuestAdditions.iso
 	for e in Personal Professional Web Complete; do printf 'Edition=%s\r\n' $$e > $(REL)/discs/office/EDITION.INI; APEX_VOLID=APEX_OFFICE $(PY) tools/mkiso.py $(REL)/discs/office - $(REL)/ApexOffice-$$e.iso || exit 1; done
 	rm -f $(REL)/discs/office/EDITION.INI
 	APEX_VOLID=APEX_GAMES $(PY) tools/mkiso.py $(REL)/discs/games - $(REL)/ApexGames.iso
 	APEX_VOLID=APEX_PLUS $(PY) tools/mkiso.py $(REL)/discs/plus - $(REL)/ApexPlus.iso
+	APEX_VOLID=APEX_LIVE $(PY) tools/mkiso.py $(REL)/discs/live - $(REL)/ApexLive.iso
 	cp docs/ProductKeys.txt $(REL)/
 	rm -rf $(REL)/discs
 .PHONY: release

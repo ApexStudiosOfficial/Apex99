@@ -196,9 +196,36 @@ ULONG ShPlusParts(VOID)
 }
 BOOLEAN ShPlusHas(ULONG Part) { return (ShPlusParts() & Part) != 0; }
 
+static BOOLEAN LiveKnown;
+static ULONG LiveParts;
+BOOLEAN ShLiveHas(ULONG Part)
+{
+    if (!LiveKnown) {
+        LiveKnown = TRUE;
+        LiveParts = 0;
+        PVOID d;
+        ULONG n;
+        if (NT_SUCCESS(IoReadWholeFile(SH_LIVE_FOLDER L"\\LIVE.INI", &d, &n))) {
+            static const struct { PCSTR Name; ULONG Bit; } parts[] = { { "Toolbar", LIVE_TOOLBAR }, { "FamilyControls", LIVE_FAMILY }, { "Chat", LIVE_CHAT } };
+            PCHAR t = d;
+            for (ULONG i = 0; i < n; i++) {
+                if (i && t[i - 1] != '\n' && t[i - 1] != ',' && t[i - 1] != '=') continue;
+                for (ULONG k = 0; k < ARRAYSIZE(parts); k++) {
+                    ULONG l = (ULONG)strlen(parts[k].Name);
+                    if (i + l <= n && !_strnicmp(t + i, parts[k].Name, l) && (i + l == n || t[i + l] == ',' || t[i + l] == '\r' || t[i + l] == '\n'))
+                        LiveParts |= parts[k].Bit;
+                }
+            }
+            ExFreePool(d);
+        }
+    }
+    return (LiveParts & Part) != 0;
+}
+
 VOID ShInstalledChanged(VOID)
 {
     PlusKnown = FALSE;
+    LiveKnown = FALSE;
     /* Apex Plus gone (or its themes): off its theme, onto the edition's usual one */
     if (!ShThemeAllowed(ShSettings.Theme)) ShApplyThemeEx(ShFirstAllowedTheme(ShEffectiveEdition()));
     ShThemesChanged();
@@ -419,14 +446,43 @@ static NTSTATUS RunWin32(PCWSTR Path, PCWSTR Args, BOOLEAN QuoteArgs, BOOLEAN El
 }
 
 /* a program with a command line typed for it (the Run box): Windows programs get it as it was typed */
+/* Family Controls: an installer started by a controlled account waits for a parent's password,
+   then runs as administrator */
+static struct { WCHAR Path[260], Args[260], Doc[260]; BOOLEAN HasArgs; } Pending;
+static VOID RunPending(PVOID Ctx)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (W32IsWindowsProgram(Pending.Path)) RunWin32(Pending.Path, Pending.HasArgs ? Pending.Args : Pending.Doc, !Pending.HasArgs, TRUE);
+    else ShRunProgramFile(Pending.Path, Pending.Doc, TRUE);
+}
+static BOOLEAN FamilyHold(PCWSTR Path, PCWSTR Args, PCWSTR Document)
+{
+    CHAR leaf[96];
+    PCWSTR l = ShLeafName(Path);
+    ShUtf16ToUtf8(leaf, sizeof(leaf), l, (ULONG)wcslen(l));
+    PCHAR dot = strrchr(leaf, '.');
+    if (dot) *dot = 0;
+    wcsncpy(Pending.Path, Path, 259);
+    Pending.Path[259] = 0;
+    Pending.HasArgs = Args != NULL;
+    Pending.Args[0] = Pending.Doc[0] = 0;
+    if (Args) wcsncpy(Pending.Args, Args, 259);
+    if (Document) wcsncpy(Pending.Doc, Document, 259);
+    Pending.Args[259] = Pending.Doc[259] = 0;
+    if (!FamilyMayRun(leaf, FALSE, RunPending, NULL)) return TRUE;           /* blocked by name */
+    return !FamilyInstallCheck(Path, RunPending, NULL);                      /* asks for a password */
+}
+
 NTSTATUS ShRunProgramArgs(PCWSTR Path, PCWSTR Args, PCWSTR Document)
 {
+    if (FamilyActive() && FamilyHold(Path, Args, Document)) return STATUS_PENDING;
     if (W32IsWindowsProgram(Path)) return RunWin32(Path, Args, FALSE, FALSE);
     return ShRunProgramFile(Path, Document, FALSE);
 }
 
 NTSTATUS ShRunProgramFile(PCWSTR Path, PCWSTR Document, BOOLEAN Elevated)
 {
+    if (!Elevated && FamilyActive() && FamilyHold(Path, NULL, Document)) return STATUS_PENDING;
     /* a program made for Windows runs in the Win32 subsystem (apexwin/w32) */
     if (W32IsWindowsProgram(Path)) return RunWin32(Path, Document, TRUE, Elevated);
     PVOID base;

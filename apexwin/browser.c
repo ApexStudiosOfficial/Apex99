@@ -21,7 +21,10 @@ SHWINDOW BrowserWindow;
 
 #define TAB_H      34                       /* the strip of tabs */
 #define TOOL_H     44                       /* the buttons and the address */
-#define BAR_H      (TAB_H + TOOL_H)
+#define LIVE_H     36                       /* the Apex Live Toolbar, when Apex Live put it in */
+static BOOLEAN LiveBarOn(VOID);
+static BOOLEAN LiveFocus;                   /* typing in its search box */
+#define BAR_H      (TAB_H + TOOL_H + (LiveBarOn() ? LIVE_H : 0))
 #define STATUS_H   0                        /* no status bar: a bubble over the page (Milestone 30) */
 #define MAX_TABS   10
 #define APP_NAME   "Apex Thundershock"
@@ -31,8 +34,9 @@ SHWINDOW BrowserWindow;
 #define SEARCH_URL "https://html.duckduckgo.com/html/?q="
 
 enum { BR_BACK = EL_FIRST, BR_FORWARD, BR_REFRESH, BR_HOME, BR_ADDRESS, BR_GO, BR_PAGE, BR_SCROLL, BR_NEWTAB, BR_MENU,
-       BR_TAB = 60, BR_TABCLOSE = 80 };
-enum { CMD_NEWTAB = 200, CMD_CLOSETAB, CMD_HOME, CMD_ABOUT };
+       BR_TAB = 60, BR_TABCLOSE = 80,
+       BR_LV_ENGINE = 120, BR_LV_SEARCH, BR_LV_GO, BR_LV_CLOSE, BR_LV_BUTTON = 130 };
+enum { CMD_NEWTAB = 200, CMD_CLOSETAB, CMD_HOME, CMD_ABOUT, CMD_LIVEBAR, CMD_ENGINE = 220 };
 
 /* ------------------------------------------------------------ a page being loaded */
 typedef struct _PAGELOAD {
@@ -851,7 +855,7 @@ static VOID NewTab(PCSTR Url)
     Cur = TabCount++;
     FreshGlobals();
     Navigate(Url, NULL, 0);
-    if (!strcmp(Url, HOME_URL)) { AddressFocus = TRUE; CaretOn = TRUE; }       /* a new tab: ready to type */
+    if (!strcmp(Url, HOME_URL)) { AddressFocus = TRUE; LiveFocus = FALSE; CaretOn = TRUE; }       /* a new tab: ready to type */
     SetTitle();
     ShInvalidateWindow(&BrowserWindow);
 }
@@ -958,6 +962,257 @@ static VOID PaintScrollbar(PSURFACE s, RECT c)
     GdiRoundRect(s, MakeRect(sb.left + 4, ty + 2, SCROLL_W - 8, th - 4), 3, RGB(186, 190, 202), RGB(176, 180, 194));
 }
 
+/* ------------------------------------------------------------ the Apex Live Toolbar (Milestone 32)
+ * Like the toolbars of the 2000s, but tidy: a search box with the search site of your choice,
+ * quick searches for pictures, videos, news and maps, translating the page, writing about it in
+ * Apex Journal Writer, copying its link, and Apex Chat. Apex Live Setup turns it on (LIVE.INI);
+ * the menu (and its X) hides it, remembered in C:\ApexOS\livebar.ini. */
+static const struct { PCSTR Name; PCSTR Url; } Engines[] = {
+    { "Google",     "https://www.google.com/search?q=" },
+    { "Bing",       "https://www.bing.com/search?q=" },
+    { "DuckDuckGo", "https://html.duckduckgo.com/html/?q=" },
+    { "Wikipedia",  "https://en.wikipedia.org/w/index.php?search=" },
+    { "YouTube",    "https://www.youtube.com/results?search_query=" },
+    { "Yahoo",      "https://search.yahoo.com/search?p=" },
+};
+enum { LB_IMAGES, LB_VIDEOS, LB_NEWS, LB_MAPS, LB_TRANSLATE, LB_JOURNAL, LB_SHARE, LB_CHAT, LB_COUNT };
+static PCSTR const LiveButtons[LB_COUNT] = { "Images", "Videos", "News", "Maps", "Translate", "Journal", "Share", "Chat" };
+static SH_EDIT LiveSearch;
+static BOOLEAN LiveHidden, LiveLoaded;
+static int Engine;
+static ULONGLONG LiveNoteUntil;
+static CHAR LiveNote[64];
+
+static VOID LiveLoad(VOID)
+{
+    if (LiveLoaded) return;
+    LiveLoaded = TRUE;
+    PVOID d;
+    ULONG n;
+    if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\livebar.ini", &d, &n))) return;
+    CHAR t[128];
+    ULONG k = MIN(n, (ULONG)sizeof(t) - 1);
+    memcpy(t, d, k);
+    t[k] = 0;
+    ExFreePool(d);
+    LiveHidden = strstr(t, "Hidden=1") != NULL;
+    PCSTR e = strstr(t, "Engine=");
+    if (e && e[7] >= '0' && e[7] < '0' + (int)ARRAYSIZE(Engines)) Engine = e[7] - '0';
+}
+static VOID LiveSave(VOID)
+{
+    CHAR t[64];
+    int n = _snprintf(t, sizeof(t), "Hidden=%d\r\nEngine=%d\r\n", LiveHidden ? 1 : 0, Engine);
+    IoWriteWholeFile(L"C:\\ApexOS\\livebar.ini", t, (ULONG)n);
+}
+static BOOLEAN LiveBarOn(VOID) { LiveLoad(); return !LiveHidden && ShLiveHas(LIVE_TOOLBAR); }
+static BOOLEAN LiveInstalled(VOID) { return ShLiveHas(LIVE_TOOLBAR); }
+
+static RECT LiveRect(RECT c) { return MakeRect(c.left, c.top + TAB_H + TOOL_H, c.right - c.left, LIVE_H); }
+static RECT LiveEngineRect(RECT c) { RECT b = LiveRect(c); return MakeRect(b.left + 34, b.top + 5, 104, 26); }
+static RECT LiveSearchRect(RECT c) { RECT b = LiveRect(c); LONG w = CLAMP((b.right - b.left) / 4, 160, 300); return MakeRect(b.left + 142, b.top + 5, w, 26); }
+static RECT LiveGoRect(RECT c) { RECT r = LiveSearchRect(c); return MakeRect(r.right - 30, r.top, 30, 26); }
+static RECT LiveCloseRect(RECT c) { RECT b = LiveRect(c); return MakeRect(b.right - 30, b.top + 8, 20, 20); }
+static RECT LiveButtonRect(RECT c, int k)
+{
+    RECT b = LiveRect(c);
+    LONG x = LiveSearchRect(c).right + 10;
+    for (int i = 0; i < k; i++) x += FontMeasure(Apxw.FontUi, LiveButtons[i]) + 30;
+    LONG w = FontMeasure(Apxw.FontUi, LiveButtons[k]) + 26;
+    if (x + w > b.right - 36) return MakeRect(0, 0, 0, 0);       /* no room for it at this width */
+    return MakeRect(x, b.top + 5, w, 26);
+}
+
+/* each button's little picture, drawn at (x, y) - 14 px square */
+static VOID LiveGlyph(PSURFACE s, LONG x, LONG y, int k)
+{
+    switch (k) {
+    case LB_IMAGES:
+        GdiRoundRect(s, MakeRect(x, y + 1, 14, 12), 2, RGB(120, 190, 250), RGB(70, 140, 220));
+        for (int i = 0; i < 5; i++) GdiFillRect(s, MakeRect(x + 2 + i, y + 11 - i, 1, i + 1), RGB(60, 150, 70));
+        for (int i = 0; i < 4; i++) GdiFillRect(s, MakeRect(x + 7 + i, y + 8 - i / 2, 1, 3 + i / 2), RGB(40, 120, 60));
+        GdiRoundRect(s, MakeRect(x + 9, y + 3, 3, 3), 1, RGB(255, 220, 80), RGB(255, 220, 80));
+        break;
+    case LB_VIDEOS:
+        GdiRoundRect(s, MakeRect(x, y + 2, 14, 10), 3, RGB(230, 60, 50), RGB(200, 40, 40));
+        for (int i = 0; i < 3; i++) GdiFillRect(s, MakeRect(x + 5 + i, y + 4 + i, 1, 6 - 2 * i), RGB(255, 255, 255));
+        break;
+    case LB_NEWS:
+        GdiRoundRect(s, MakeRect(x, y + 1, 14, 12), 1, RGB(255, 255, 255), RGB(110, 118, 134));
+        GdiFillRect(s, MakeRect(x + 2, y + 3, 10, 2), RGB(60, 70, 90));
+        for (int i = 0; i < 3; i++) GdiFillRect(s, MakeRect(x + 2, y + 7 + 2 * i, 10, 1), RGB(150, 156, 170));
+        break;
+    case LB_MAPS:
+        GdiRoundRect(s, MakeRect(x + 3, y, 9, 9), 4, RGB(235, 70, 60), RGB(200, 50, 40));
+        for (int i = 0; i < 5; i++) GdiFillRect(s, MakeRect(x + 4 + i / 2, y + 8 + i, 7 - i, 1), RGB(200, 50, 40));
+        GdiRoundRect(s, MakeRect(x + 6, y + 3, 3, 3), 1, RGB(255, 255, 255), RGB(255, 255, 255));
+        break;
+    case LB_TRANSLATE:
+        GdiRoundRect(s, MakeRect(x, y, 9, 9), 2, RGB(60, 120, 220), RGB(60, 120, 220));
+        FontDraw(s, Apxw.FontSmall, x + 2, y + 8, "A", RGB(255, 255, 255));
+        GdiRoundRect(s, MakeRect(x + 5, y + 5, 9, 9), 2, RGB(250, 250, 252), RGB(120, 128, 140));
+        GdiFillRect(s, MakeRect(x + 7, y + 8, 5, 1), RGB(60, 70, 90));
+        GdiFillRect(s, MakeRect(x + 9, y + 7, 1, 5), RGB(60, 70, 90));
+        break;
+    case LB_JOURNAL:
+        GdiRoundRect(s, MakeRect(x + 1, y, 10, 14), 1, RGB(255, 250, 230), RGB(180, 150, 90));
+        for (int i = 0; i < 3; i++) GdiFillRect(s, MakeRect(x + 3, y + 3 + 3 * i, 6, 1), RGB(180, 160, 120));
+        for (int i = 0; i < 7; i++) GdiFillRect(s, MakeRect(x + 6 + i, y + 12 - i, 2, 2), RGB(40, 110, 200));
+        break;
+    case LB_SHARE:
+        GdiRoundRect(s, MakeRect(x, y + 5, 5, 5), 2, RGB(0, 140, 110), RGB(0, 140, 110));
+        GdiRoundRect(s, MakeRect(x + 9, y, 5, 5), 2, RGB(0, 140, 110), RGB(0, 140, 110));
+        GdiRoundRect(s, MakeRect(x + 9, y + 9, 5, 5), 2, RGB(0, 140, 110), RGB(0, 140, 110));
+        GdiLine(s, x + 3, y + 7, x + 11, y + 2, RGB(0, 140, 110));
+        GdiLine(s, x + 3, y + 7, x + 11, y + 11, RGB(0, 140, 110));
+        break;
+    case LB_CHAT:
+        GdiRoundRect(s, MakeRect(x, y + 1, 12, 9), 4, RGB(255, 196, 60), RGB(230, 150, 30));
+        for (int i = 0; i < 3; i++) GdiFillRect(s, MakeRect(x + 3 + i, y + 10 + i, 3 - i, 1), RGB(230, 150, 30));
+        GdiRoundRect(s, MakeRect(x + 6, y + 5, 8, 7), 3, RGB(120, 200, 255), RGB(60, 150, 230));
+        break;
+    }
+}
+
+static VOID LivePaint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    RECT b = LiveRect(c);
+    GdiGradientRect(s, b, RGB(240, 246, 253), RGB(226, 236, 248));
+    GdiFillRect(s, MakeRect(b.left, b.bottom - 1, b.right - b.left, 1), RGB(200, 212, 228));
+    /* the Apex Live ring: four arcs of colour */
+    LONG cx = b.left + 17, cy = b.top + 18;
+    static const ULONG ring[4] = { RGB(0, 120, 212), RGB(0, 170, 90), RGB(255, 170, 0), RGB(230, 60, 80) };
+    for (LONG dy = -10; dy <= 10; dy++)
+        for (LONG dx = -10; dx <= 10; dx++) {
+            LONG d2 = dx * dx + dy * dy;
+            if (d2 < 49 || d2 > 100) continue;
+            int q = dy < 0 ? (dx >= 0 ? 0 : 3) : (dx >= 0 ? 1 : 2);
+            GdiFillRect(s, MakeRect(cx + dx, cy + dy, 1, 1), ring[q]);
+        }
+    /* which site searches */
+    RECT e = LiveEngineRect(c);
+    if (w->Hot == BR_LV_ENGINE) GdiRoundRect(s, e, 5, RGB(255, 255, 255), RGB(255, 255, 255));
+    GdiRoundFrame(s, e, 5, w->Hot == BR_LV_ENGINE ? RGB(120, 160, 220) : RGB(196, 208, 226));
+    FontDrawFit(s, Apxw.FontUiBold, e.left + 9, e.top + 18, Engines[Engine].Name, RGB(30, 60, 110), e.right - e.left - 26);
+    for (int i = 0; i < 4; i++) GdiFillRect(s, MakeRect(e.right - 15 + i, e.top + 11 + i, 8 - 2 * i, 1), RGB(70, 90, 120));
+    /* the search box */
+    RECT r = LiveSearchRect(c), clip = s->Clip, cc;
+    GdiRoundRect(s, r, 13, RGB(255, 255, 255), RGB(255, 255, 255));
+    GdiRoundFrame(s, r, 13, LiveFocus ? RGB(0, 120, 212) : RGB(176, 192, 214));
+    RECT ed = MakeRect(r.left + 10, r.top + 1, r.right - r.left - 44, 24);
+    if (IntersectRect(&cc, &clip, &ed)) {
+        GdiSetClip(s, &cc);
+        GdiFillRect(s, ed, RGB(255, 255, 255));
+        if (!LiveSearch.Len && !LiveFocus) {
+            CHAR h[64];
+            _snprintf(h, sizeof(h), "Search %s", Engines[Engine].Name);
+            FontDraw(s, Apxw.FontUi, ed.left + 2, ed.top + 17, h, RGB(150, 160, 176));
+        } else ShEditPaintBare(s, ed, &LiveSearch, LiveFocus, CaretOn);
+        GdiSetClip(s, &clip);
+    }
+    RECT g = LiveGoRect(c);                                 /* a magnifier */
+    if (w->Hot == BR_LV_GO) GdiRoundRect(s, InflateRectR(g, -2), 11, RGB(222, 234, 250), RGB(222, 234, 250));
+    LONG mx = g.left + 13, my = g.top + 11;
+    GdiRoundFrame(s, MakeRect(mx - 5, my - 5, 10, 10), 5, RGB(0, 100, 190));
+    GdiRoundFrame(s, MakeRect(mx - 4, my - 4, 8, 8), 4, RGB(0, 100, 190));
+    for (int i = 0; i < 5; i++) GdiFillRect(s, MakeRect(mx + 3 + i, my + 3 + i, 2, 2), RGB(0, 100, 190));
+    /* the buttons */
+    for (int k = 0; k < LB_COUNT; k++) {
+        RECT br = LiveButtonRect(c, k);
+        if (br.right <= br.left) break;
+        BOOLEAN en = k != LB_CHAT || ShLiveHas(LIVE_CHAT);
+        if (en && w->Hot == BR_LV_BUTTON + k) {
+            GdiRoundRect(s, br, 5, w->Pressed == BR_LV_BUTTON + k ? RGB(208, 224, 246) : RGB(250, 252, 255), RGB(250, 252, 255));
+            GdiRoundFrame(s, br, 5, RGB(150, 180, 220));
+        }
+        LiveGlyph(s, br.left + 6, br.top + 6, k);
+        FontDraw(s, Apxw.FontUi, br.left + 24, br.top + 18, LiveButtons[k], en ? RGB(30, 44, 70) : RGB(160, 168, 180));
+    }
+    /* a word about what happened ("Link copied") */
+    if (LiveNote[0] && ShTicks() < LiveNoteUntil) {
+        LONG nw = FontMeasure(Apxw.FontSmall, LiveNote) + 16;
+        RECT n = MakeRect(b.right - 40 - nw, b.top + 8, nw, 20);
+        GdiRoundRect(s, n, 10, RGB(0, 120, 212), RGB(0, 120, 212));
+        FontDraw(s, Apxw.FontSmall, n.left + 8, n.top + 14, LiveNote, RGB(255, 255, 255));
+    }
+    RECT x = LiveCloseRect(c);
+    if (w->Hot == BR_LV_CLOSE) GdiRoundRect(s, x, 4, RGB(214, 224, 240), RGB(214, 224, 240));
+    LONG xx = (x.left + x.right) / 2, xy = (x.top + x.bottom) / 2;
+    GdiLine(s, xx - 4, xy - 4, xx + 4, xy + 4, RGB(90, 100, 120));
+    GdiLine(s, xx + 4, xy - 4, xx - 4, xy + 4, RGB(90, 100, 120));
+}
+
+static int LiveHit(RECT c, LONG x, LONG y)
+{
+    RECT r = LiveCloseRect(c);
+    if (PtInRect(&r, x, y)) return BR_LV_CLOSE;
+    r = LiveGoRect(c); if (PtInRect(&r, x, y)) return BR_LV_GO;
+    r = LiveSearchRect(c); if (PtInRect(&r, x, y)) return BR_LV_SEARCH;
+    r = LiveEngineRect(c); if (PtInRect(&r, x, y)) return BR_LV_ENGINE;
+    for (int k = 0; k < LB_COUNT; k++) { r = LiveButtonRect(c, k); if (PtInRect(&r, x, y)) return BR_LV_BUTTON + k; }
+    return 0;
+}
+
+static VOID LiveFlash(PCSTR Text) { strncpy(LiveNote, Text, sizeof(LiveNote) - 1); LiveNoteUntil = ShTicks() + 2500; }
+
+static VOID LiveGo(PCSTR Base, PCSTR Tail)
+{
+    CHAR q[600], u[HTTP_URL_MAX];
+    HttpUrlEncode(LiveSearch.Text, q, sizeof(q));
+    _snprintf(u, sizeof(u), "%s%s%s", Base, q, Tail ? Tail : "");
+    LiveFocus = FALSE;
+    Navigate(u, NULL, 0);
+}
+
+static VOID LiveRunProgram(PCWSTR Exe, PCWSTR Doc, PCSTR Missing)
+{
+    WCHAR p[260];
+    _snwprintf(p, 260, L"%s\\%s", SH_LIVE_FOLDER, Exe);
+    if (!NT_SUCCESS(ShRunProgramFile(p, Doc, FALSE))) {
+        static PCSTR const ok[] = { "OK" };
+        ShMessageBox(&BrowserWindow, "Apex Live Toolbar", Missing, MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
+    }
+}
+
+static VOID LiveButton(int k)
+{
+    BOOLEAN have = LiveSearch.Text[0] != 0;
+    PCSTR page = Doc ? Doc->Url : AddressUrl;
+    BOOLEAN web = !_strnicmp(page, "http", 4);
+    switch (k) {
+    case LB_IMAGES: if (have) LiveGo(Engine == 1 ? "https://www.bing.com/images/search?q=" : "https://www.google.com/search?tbm=isch&q=", NULL); else Navigate("https://images.google.com/", NULL, 0); break;
+    case LB_VIDEOS: if (have) LiveGo("https://www.youtube.com/results?search_query=", NULL); else Navigate("https://www.youtube.com/", NULL, 0); break;
+    case LB_NEWS:   if (have) LiveGo(Engine == 1 ? "https://www.bing.com/news/search?q=" : "https://news.google.com/search?q=", NULL); else Navigate("https://news.google.com/", NULL, 0); break;
+    case LB_MAPS:   if (have) LiveGo("https://www.openstreetmap.org/search?query=", NULL); else Navigate("https://www.openstreetmap.org/", NULL, 0); break;
+    case LB_TRANSLATE:
+        if (have) LiveGo("https://translate.google.com/?sl=auto&tl=en&op=translate&text=", NULL);
+        else if (web) {
+            CHAR q[HTTP_URL_MAX], u[HTTP_URL_MAX];
+            HttpUrlEncode(page, q, sizeof(q));
+            _snprintf(u, sizeof(u), "https://translate.google.com/translate?sl=auto&tl=en&u=%s", q);
+            Navigate(u, NULL, 0);
+        } else Navigate("https://translate.google.com/", NULL, 0);
+        break;
+    case LB_JOURNAL: {
+        /* Blog This: the page's title and address, for a new journal entry */
+        CHAR t[HTTP_URL_MAX + 200];
+        int n = _snprintf(t, sizeof(t), "%s\n%s\n", Doc && Doc->Title[0] ? Doc->Title : page, page);
+        IoWriteWholeFile(L"C:\\ApexOS\\blogthis.txt", t, (ULONG)MAX(n, 0));
+        LiveRunProgram(L"WRITER.EXE", L"C:\\ApexOS\\blogthis.txt",
+                       "Apex Journal Writer isn't installed. Apex Live Setup (on the Apex Live disc) can add it.");
+        break;
+    }
+    case LB_SHARE:
+        ShSetClipboardText(page, (ULONG)strlen(page));
+        LiveFlash("Link copied - paste it anywhere");
+        break;
+    case LB_CHAT:
+        if (ShLiveHas(LIVE_CHAT)) LiveRunProgram(L"CHAT.EXE", NULL, "Apex Chat couldn't be started.");
+        else LiveFlash("Apex Live Setup can add Apex Chat");
+        break;
+    }
+}
+
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     RECT clip = s->Clip;
@@ -1040,6 +1295,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             GdiSetClip(s, &clip);
         }
     }
+    if (LiveBarOn()) LivePaint(w, s, c);
     /* loading: a line of lightning along the bottom of the toolbar */
     if (Load && Load->Phase < 3 && !Load->Cancel) {
         LONG span = c.right - c.left;
@@ -1101,6 +1357,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     }
     static const int ids[] = { BR_BACK, BR_FORWARD, BR_REFRESH, BR_HOME, BR_MENU, BR_ADDRESS };
     for (ULONG i = 0; i < ARRAYSIZE(ids); i++) { RECT r = ButtonRect(c, ids[i]); if (PtInRect(&r, x, y)) return ids[i]; }
+    if (LiveBarOn()) { RECT lb = LiveRect(c); if (PtInRect(&lb, x, y)) return LiveHit(c, x, y); }
     RECT ar = ButtonRect(c, BR_ADDRESS), pill = MakeRect(ar.left - 34, ar.top - 3, ar.right - ar.left + 40, ar.bottom - ar.top + 6);
     if (PtInRect(&pill, x, y)) return BR_ADDRESS;
     RECT pr = PageRect(c);
@@ -1273,12 +1530,30 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     RECT c = ShClientRect(w);
     if (id >= BR_TABCLOSE && id < BR_TABCLOSE + MAX_TABS) { CloseTab(id - BR_TABCLOSE); return; }
     if (id >= BR_TAB && id < BR_TAB + MAX_TABS) { SwitchTab(id - BR_TAB); return; }
+    if (id != BR_LV_SEARCH && id != BR_LV_GO) LiveFocus = FALSE;
+    if (id >= BR_LV_BUTTON && id < BR_LV_BUTTON + LB_COUNT) { LiveButton(id - BR_LV_BUTTON); ShInvalidateWindow(w); return; }
     switch (id) {
+    case BR_LV_ENGINE: {
+        static SH_MENU_ITEM m[ARRAYSIZE(Engines)];
+        for (ULONG i = 0; i < ARRAYSIZE(Engines); i++) { m[i].Text = Engines[i].Name; m[i].Command = CMD_ENGINE + (int)i; m[i].Checked = (int)i == Engine; m[i].Radio = TRUE; }
+        RECT r = LiveEngineRect(c);
+        ShShowPopupMenu(w, m, ARRAYSIZE(m), r.left, r.bottom + 2);
+        return;
+    }
+    case BR_LV_SEARCH:
+        if (!LiveFocus) { LiveFocus = TRUE; AddressFocus = FALSE; Focus = NULL; LiveSearch.AllSelected = TRUE; LiveSearch.Caret = LiveSearch.Len; }
+        else ShEditClick(&LiveSearch, MakeRect(LiveSearchRect(c).left + 10, LiveSearchRect(c).top + 1, LiveSearchRect(c).right - LiveSearchRect(c).left - 44, 24), x);
+        CaretOn = TRUE;
+        break;
+    case BR_LV_GO: if (LiveSearch.Text[0]) LiveGo(Engines[Engine].Url, NULL); else { LiveFocus = TRUE; AddressFocus = FALSE; } break;
+    case BR_LV_CLOSE: LiveHidden = TRUE; LiveSave(); LiveFocus = FALSE; DoLayout(TRUE); break;
     case BR_NEWTAB: NewTab(HOME_URL); return;
     case BR_MENU: {
         static SH_MENU_ITEM m[] = {
             { "New tab\tCtrl+T", CMD_NEWTAB }, { "Close tab\tCtrl+W", CMD_CLOSETAB }, { NULL, 0 },
-            { "Start page", CMD_HOME }, { NULL, 0 }, { "About " APP_NAME, CMD_ABOUT } };
+            { "Start page", CMD_HOME }, { NULL, 0 }, { "Apex Live Toolbar", CMD_LIVEBAR }, { NULL, 0 }, { "About " APP_NAME, CMD_ABOUT } };
+        m[5].Disabled = !LiveInstalled();
+        m[5].Checked = LiveBarOn();
         RECT r = ButtonRect(c, BR_MENU);
         ShShowPopupMenu(w, m, ARRAYSIZE(m), r.right - 200, r.bottom + 2);
         return;
@@ -1374,6 +1649,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
     if (k->Alt && k->Code == 0x4D) { GoHistory(1); return; }                                     /* Alt+Right */
     if ((k->Ctrl && k->Code == 0x26) || (k->Alt && k->Code == 0x20) || (k->Code == 0x3E && !k->Ctrl)) {   /* Ctrl+L, Alt+D, F4 */
         AddressFocus = TRUE;
+        LiveFocus = FALSE;
         Focus = NULL;
         Address.AllSelected = TRUE;
         Address.Caret = Address.Len;
@@ -1381,6 +1657,19 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         return;
     }
     if (k->Code == 0x01 && Load && Load->Phase < 3) { Load->Cancel = TRUE; strcpy(Status, "Stopped."); ShInvalidateWindow(w); return; }
+    if (k->Ctrl && k->Code == 0x12 && LiveBarOn()) {                 /* Ctrl+E: the toolbar's search */
+        LiveFocus = TRUE; AddressFocus = FALSE; Focus = NULL;
+        LiveSearch.AllSelected = TRUE; LiveSearch.Caret = LiveSearch.Len;
+        ShInvalidateWindow(w);
+        return;
+    }
+    if (LiveFocus && LiveBarOn()) {
+        if (k->Ch == '\n') { if (LiveSearch.Text[0]) LiveGo(Engines[Engine].Url, NULL); ShInvalidateWindow(w); return; }
+        if (k->Code == 0x01) { LiveFocus = FALSE; ShInvalidateWindow(w); return; }
+        if (ShEditKey(&LiveSearch, k)) { CaretOn = TRUE; CaretAt = ShTicks(); }
+        ShInvalidateWindow(w);
+        return;
+    }
     if (AddressFocus) {
         if (k->Ch == '\n') { GoAddress(); return; }
         if (k->Code == 0x01) { AddressFocus = FALSE; SetAddress(AddressUrl); ShInvalidateWindow(w); return; }
@@ -1413,6 +1702,7 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     case CMD_NEWTAB: NewTab(HOME_URL); return;
     case CMD_CLOSETAB: CloseTab(Cur); return;
     case CMD_HOME: Navigate(HOME_URL, NULL, 0); ShInvalidateWindow(w); return;
+    case CMD_LIVEBAR: LiveHidden = !LiveHidden; LiveSave(); DoLayout(TRUE); ShInvalidateWindow(w); return;
     case CMD_ABOUT: {
         static PCSTR const ok[] = { "OK" };
         ShMessageBox(w, "About " APP_NAME, APP_NAME "\nThe web browser of ApexOS (Apex Browser until Milestone 30)\n\n"
@@ -1420,6 +1710,14 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
                      MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
         return;
     }
+    }
+    if (Cmd >= CMD_ENGINE && Cmd < CMD_ENGINE + (int)ARRAYSIZE(Engines)) {
+        Engine = Cmd - CMD_ENGINE;
+        LiveSave();
+        LiveFocus = TRUE;
+        AddressFocus = FALSE;
+        ShInvalidateWindow(w);
+        return;
     }
     if (Cmd >= 100 && Cmd < 140 && MenuSelect) {
         WNODE *o = MenuOptions[Cmd - 100];

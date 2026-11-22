@@ -336,7 +336,7 @@ NTSTATUS NetPing(ULONG Address, USHORT Sequence, ULONG TimeoutMs, PULONG RoundTr
 }
 
 /* ================================================================ UDP */
-#define UDP_HANDLERS 4
+#define UDP_HANDLERS 12
 static struct { USHORT Port; VOID (*Handler)(ULONG Src, USHORT SrcPort, PUCHAR Data, ULONG Length); } UdpPorts[UDP_HANDLERS];
 
 NTSTATUS NetUdpSend(ULONG Dst, USHORT SrcPort, USHORT DstPort, PVOID Data, ULONG Length)
@@ -357,6 +357,27 @@ static VOID UdpBind(USHORT Port, VOID (*Handler)(ULONG, USHORT, PUCHAR, ULONG))
 {
     for (int i = 0; i < UDP_HANDLERS; i++)
         if (!UdpPorts[i].Port || UdpPorts[i].Port == Port) { UdpPorts[i].Port = Port; UdpPorts[i].Handler = Handler; return; }
+}
+
+/* Milestone 32: for programs (Apex Chat finds people on the network with broadcasts) */
+NTSTATUS NetUdpBind(USHORT Port, NET_UDP_HANDLER Handler)
+{
+    if (!Port || Port == 68 || Port == 53053) return STATUS_INVALID_PARAMETER;
+    for (int i = 0; i < UDP_HANDLERS; i++)
+        if (UdpPorts[i].Port == Port) {
+            if (!Handler) { UdpPorts[i].Port = 0; UdpPorts[i].Handler = NULL; return STATUS_SUCCESS; }
+            UdpPorts[i].Handler = Handler;
+            return STATUS_SUCCESS;
+        }
+    if (!Handler) return STATUS_SUCCESS;
+    for (int i = 0; i < UDP_HANDLERS; i++)
+        if (!UdpPorts[i].Port) { UdpPorts[i].Handler = Handler; UdpPorts[i].Port = Port; return STATUS_SUCCESS; }
+    return STATUS_INSUFFICIENT_RESOURCES;
+}
+ULONG NetBroadcastAddress(VOID)
+{
+    if (!NetCfg.Address) return 0xFFFFFFFF;
+    return NetCfg.Address | ~NetCfg.Mask;
 }
 
 VOID NetUdpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)

@@ -162,6 +162,49 @@ out:
     ApxMpegClose(m);
 }
 
+/* an AVI (Motion JPEG and PCM: Apex Film Editor's films, Milestone 32) */
+static VOID PlayAvi(APX_AVI *a)
+{
+    const APX_AVI_INFO *in = AviInfo(a);
+    LONG w = in->Width, h = in->Height;
+    ULONG rate = in->AudioRate;
+    DbgPrint("MediaCenter: AVI %ldx%ld, %lu pictures, sound %lu Hz\n", w, h, in->FrameCount, rate);
+    Pl.VW = w; Pl.VH = h;
+    Pl.LenMs = in->DurationMs;
+    for (int i = 0; i < 2; i++) Pl.Frame[i] = ExAllocatePoolWithTag(NonPagedPool, (SIZE_T)w * h * 4, 'vcMA');
+    PSHORT pcm = ExAllocatePoolWithTag(NonPagedPool, 2048 * 2 * 2, 'tcMA');
+    if (!Pl.Frame[0] || !Pl.Frame[1] || !pcm) goto out;
+    if (rate) Pl.Stream = AudStreamOpen(rate, 2);
+    ULONGLONG written = 0, start = KeQueryTickCount(), pausedFor = 0;
+    ULONG next = 0;
+    BOOLEAN audioDone = !rate || Pl.Stream < 0;
+    while (!Pl.Stop && next < in->FrameCount) {
+        if (Pl.Paused) { ULONGLONG p0 = KeQueryTickCount(); while (Pl.Paused && !Pl.Stop) KeSleepMs(20); pausedFor += KeQueryTickCount() - p0; continue; }
+        while (!audioDone && AudStreamQueued(Pl.Stream) < rate / 5) {
+            ULONG n = AviAudio(a, (ULONG)written, pcm, 2048);
+            if (!n) { audioDone = TRUE; break; }
+            AudStreamWrite(Pl.Stream, pcm, n, 2, FALSE);
+            written += n;
+        }
+        ULONG now = rate && Pl.Stream >= 0 && written ? Clock(written, rate) : (ULONG)(KeQueryTickCount() - start - pausedFor);
+        Pl.PosMs = now;
+        ULONG due = (ULONG)((ULONGLONG)next * in->FrameUs / 1000);
+        if (due <= now + 10) {
+            /* late by more than a few pictures: skip ahead rather than fall further behind */
+            ULONG want = (ULONG)((ULONGLONG)now * 1000 / in->FrameUs);
+            if (want > next + 3 && Pl.FrameGen) next = want;
+            LONG back = 1 - Pl.Shown;
+            if (AviFrame(a, next, Pl.Frame[back])) { Pl.Shown = back; Pl.FrameGen++; }
+            next++;
+            continue;
+        }
+        KeSleepMs(5);
+    }
+    while (!Pl.Stop && Pl.Stream >= 0 && AudStreamQueued(Pl.Stream)) KeSleepMs(20);
+out:
+    if (pcm) ExFreePool(pcm);
+}
+
 static VOID PlayerThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
@@ -169,7 +212,9 @@ static VOID PlayerThread(PVOID Context)
     PVOID data;
     ULONG size;
     if (NT_SUCCESS(IoReadWholeFile(Pl.Path, &data, &size))) {
-        if (Pl.Video) PlayVideo(data, size); else PlayAudio(data, size);
+        APX_AVI *avi = Pl.Video ? AviOpen(data, size) : NULL;
+        if (avi) { PlayAvi(avi); AviClose(avi); }
+        else if (Pl.Video) PlayVideo(data, size); else PlayAudio(data, size);
         ExFreePool(data);
     } else DbgPrint("MediaCenter: can't read %S\n", Pl.Path);
     if (Pl.Stream >= 0) AudStreamClose(Pl.Stream);
@@ -192,8 +237,19 @@ static VOID StopPlayer(VOID)
     PlayingIndex = -1;
 }
 
+static VOID StartPlayer(const MCFILE *f, BOOLEAN Video, int Index);
+static struct { const MCFILE *F; int Index; } FamilyWait;
+static VOID FamilyAllowedFilm(PVOID Ctx) { UNREFERENCED_PARAMETER(Ctx); StartPlayer(FamilyWait.F, TRUE, -1000 - FamilyWait.Index); }
+
 static VOID StartPlayer(const MCFILE *f, BOOLEAN Video, int Index)
 {
+    /* Family Controls: the film's rating (a parent's password can allow it; Index < -999 means allowed) */
+    if (Index <= -1000) Index = -1000 - Index;
+    else if (Video) {
+        FamilyWait.F = f;
+        FamilyWait.Index = Index;
+        if (!FamilyMayWatch(f->Path, FamilyAllowedFilm, NULL)) return;
+    }
     StopPlayer();
     wcscpy(Pl.Path, f->Path);
     strcpy(Pl.Title, f->Name);
@@ -216,7 +272,7 @@ static BOOLEAN WantFile(PCWSTR Name, int Kind)
     if (!dot) return FALSE;
     if (Kind == SC_PICTURES) return ShIsPictureFileName(Name);
     if (Kind == SC_MUSIC) return !_wcsicmp(dot, L".mp3") || !_wcsicmp(dot, L".wav");
-    return !_wcsicmp(dot, L".mpg") || !_wcsicmp(dot, L".mpeg");
+    return !_wcsicmp(dot, L".mpg") || !_wcsicmp(dot, L".mpeg") || !_wcsicmp(dot, L".avi");
 }
 
 static VOID AddFolder(PCWSTR Dir, int Kind)
@@ -418,7 +474,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                 PULONG o = s->Bits + ty * s->Stride;
                 for (LONG x = 0; x < dw && x < 4096; x++) { LONG tx = ox + x; if (tx >= clip.left && tx < clip.right) o[tx] = src[xmap[x]]; }
             }
-        } else if (!Pl.Running) FontDraw(s, Apxw.FontUi, c.left + 30, c.top + 40, "This video couldn't be played (Apex Media Center plays MPEG-1 .mpg files).", Ink);
+        } else if (!Pl.Running) FontDraw(s, Apxw.FontUi, c.left + 30, c.top + 40, "This video couldn't be played (Apex Media Center plays MPEG-1 .mpg and Motion JPEG .avi films).", Ink);
         if (Pl.Paused) FontDrawGlow(s, WebFont(0, TRUE, FALSE, 32), c.left + 30, c.top + 60, "Paused", Ink, ARGB(160, 0, 0, 0));
         return;
     }
@@ -660,6 +716,20 @@ static VOID Opened(PSHWINDOW w)
     Screen = SC_HOME;
     Sel = Scroll = Depth = 0;
     if (!w->Maximized) ShToggleMaximize(w);
+}
+
+/* a film opened from a folder (or Apex Film Editor's Play): straight to playing it, full screen */
+static MCFILE Opened_;
+VOID MediaCenterOpenFile(PCWSTR Path)
+{
+    memset(&Opened_, 0, sizeof(Opened_));
+    wcsncpy(Opened_.Path, Path, ARRAYSIZE(Opened_.Path) - 1);
+    PCWSTR leaf = wcsrchr(Path, L'\\');
+    ShUtf16ToUtf8(Opened_.Name, sizeof(Opened_.Name), leaf ? leaf + 1 : Path, (ULONG)wcslen(leaf ? leaf + 1 : Path));
+    if (!MediaCenterWindow.Open) ShOpenWindow(&MediaCenterWindow);
+    ShBringToFront(&MediaCenterWindow);
+    StartPlayer(&Opened_, TRUE, -1);
+    Go(SC_VIDEO);
 }
 
 static BOOLEAN QueryClose(PSHWINDOW w)
