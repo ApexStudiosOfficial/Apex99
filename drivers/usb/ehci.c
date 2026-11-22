@@ -1,11 +1,15 @@
 /*
  * ehci.c - USB 2.0 (EHCI) host controller, polled.
  *
- * Only the asynchronous schedule is used, and only for one transfer at a
+ * Control and bulk transfers use the asynchronous schedule, one transfer at a
  * time: a single queue head points at itself, gets the transfer's qTDs, and
- * the schedule is switched on until they're done. High-speed devices stay
+ * the schedule is switched on until they're done. Interrupt endpoints
+ * (Milestone 23: keyboards, mice, hubs) each get a queue head on the periodic
+ * schedule, polled every frame. High-speed devices on the root ports stay
  * here; full- and low-speed ones are handed to the companion controller
- * (OHCI in VirtualBox), as the EHCI spec intends.
+ * (OHCI in VirtualBox), as the EHCI spec intends. Behind a high-speed hub,
+ * full- and low-speed devices are reached through the hub's transaction
+ * translator (split transactions), as on real PCs whose EHCI has a built-in hub.
  */
 #include "usb.h"
 
@@ -25,6 +29,7 @@
 
 #define CMD_RUN         0x0001
 #define CMD_HCRESET     0x0002
+#define CMD_PSE         0x0010
 #define CMD_ASE         0x0020
 #define STS_HALTED      0x1000
 #define STS_ASS         0x8000
@@ -69,6 +74,9 @@ typedef struct _EHCI {
     USB_HC Hc;
     volatile PUCHAR Op;
     QH *Qh;
+    QH *IntrHead;                                    /* the periodic schedule: every frame starts here */
+    struct _EHCI_PIPE *FirstPipe;
+    volatile ULONG *Frames;
     QTD *Td;                                         /* MAX_QTD of them */
     PUCHAR Buffer;                                   /* USB_MAX_TRANSFER bytes, page aligned */
 } EHCI;
@@ -156,6 +164,8 @@ static NTSTATUS Run(EHCI *e, PUSB_DEVICE Dev, UCHAR Endpoint, USHORT MaxPacket, 
     q->Chars = Dev->Address | ((ULONG)(Endpoint & 0xF) << 8) | ((ULONG)Dev->Speed << 12) | (Control ? (1u << 14) : 0) |
                (1u << 15) | ((ULONG)MaxPacket << 16) | (Control && Dev->Speed != USB_SPEED_HIGH ? (1u << 27) : 0);
     q->Caps = 1u << 30;
+    if (Dev->Speed != USB_SPEED_HIGH && Dev->TtAddress)   /* split transactions through the hub's TT */
+        q->Caps |= ((ULONG)Dev->TtAddress << 16) | ((ULONG)Dev->TtPort << 23);
     q->Current = 0;
     q->Next = UsbPhys(&e->Td[0]);
     q->AltNext = 1;
@@ -253,6 +263,88 @@ static NTSTATUS EhciBulk(PUSB_HC Hc, PUSB_DEVICE Dev, UCHAR Endpoint, USHORT Max
     return st;
 }
 
+/* ------------------------------------------------------------ interrupt endpoints (Milestone 23) */
+typedef struct _EHCI_PIPE {
+    QH Qh;                                           /* 32-byte aligned: the page starts with it */
+    ULONG Pad[8];
+    QTD Td;
+    struct _EHCI_PIPE *Prev, *NextPipe;              /* the pipes in schedule order (Prev NULL: after the head) */
+    ULONG Length;
+    PUCHAR Buf;                                      /* in the same page, from 0x400 */
+} EHCI_PIPE;
+
+static VOID ArmIntr(EHCI_PIPE *p)
+{
+    QTD *t = &p->Td;
+    t->Next = t->AltNext = 1;
+    t->Token = TOK_ACTIVE | (PID_IN << 8) | (3u << 10) | (p->Length << 16);
+    ULONG b = UsbPhys(p->Buf);
+    t->Buf[0] = b;
+    for (int i = 1; i < 5; i++) t->Buf[i] = (b & ~0xFFFu) + i * 0x1000;
+    UsbBarrier();
+    p->Qh.Next = UsbPhys(t);                         /* the overlay picks the qTD up */
+    p->Qh.Token &= ~(TOK_ACTIVE | TOK_HALTED);
+}
+
+static PVOID EhciIntrOpen(PUSB_HC Hc, PUSB_DEVICE Dev, UCHAR Endpoint, USHORT MaxPacket, UCHAR Interval, ULONG Length)
+{
+    EHCI *e = CONTAINING_RECORD(Hc, EHCI, Hc);
+    UNREFERENCED_PARAMETER(Interval);
+    if (Length > 0x400) return NULL;
+    EHCI_PIPE *p = MmAllocateContiguousMemory(0x1000, 0xFFFFFFFFull);
+    if (!p) return NULL;
+    memset(p, 0, 0x1000);
+    p->Buf = (PUCHAR)p + 0x800;
+    p->Length = Length;
+    QH *q = &p->Qh;
+    q->Chars = Dev->Address | ((ULONG)(Endpoint & 0xF) << 8) | ((ULONG)Dev->Speed << 12) | ((ULONG)MaxPacket << 16);
+    q->Caps = (1u << 30) | 0x01;                     /* S-mask: microframe 0 of every frame */
+    if (Dev->Speed != USB_SPEED_HIGH)
+        q->Caps |= (0x1Cu << 8) | ((ULONG)Dev->TtAddress << 16) | ((ULONG)Dev->TtPort << 23);   /* C-mask, the TT */
+    q->Next = q->AltNext = 1;
+    q->Token = 0;
+    ArmIntr(p);
+    /* into the schedule, after the head */
+    p->Prev = NULL;
+    p->NextPipe = e->FirstPipe;
+    if (e->FirstPipe) e->FirstPipe->Prev = p;
+    e->FirstPipe = p;
+    q->Link = e->IntrHead->Link;
+    UsbBarrier();
+    e->IntrHead->Link = UsbPhys(q) | 2;
+    return p;
+}
+
+static NTSTATUS EhciIntrPoll(PUSB_HC Hc, PVOID Pipe, PVOID Data, PULONG Got)
+{
+    UNREFERENCED_PARAMETER(Hc);
+    EHCI_PIPE *p = Pipe;
+    UsbBarrier();
+    ULONG tok = p->Td.Token;
+    if (tok & TOK_ACTIVE) return STATUS_PENDING;
+    NTSTATUS st = STATUS_SUCCESS;
+    if (tok & TOK_HALTED) st = (tok & (TOK_BABBLE | TOK_BUFERR | TOK_XACTERR)) ? STATUS_IO_DEVICE_ERROR : STATUS_USB_STALL;
+    ULONG moved = p->Length - ((tok >> 16) & 0x7FFF);
+    if (NT_SUCCESS(st) && Data) memcpy(Data, p->Buf, moved);
+    if (Got) *Got = NT_SUCCESS(st) ? moved : 0;
+    ArmIntr(p);
+    return st;
+}
+
+static VOID EhciIntrClose(PUSB_HC Hc, PVOID Pipe)
+{
+    EHCI *e = CONTAINING_RECORD(Hc, EHCI, Hc);
+    EHCI_PIPE *p = Pipe;
+    /* unlink: whoever points at it points past it */
+    QH *before = p->Prev ? &p->Prev->Qh : e->IntrHead;
+    before->Link = p->Qh.Link;
+    if (p->NextPipe) p->NextPipe->Prev = p->Prev;
+    if (p->Prev) p->Prev->NextPipe = p->NextPipe; else e->FirstPipe = p->NextPipe;
+    UsbBarrier();
+    KeSleepMs(2);                                    /* the controller may still have it for a frame */
+    MmFreeContiguousMemory(p, 0x1000);
+}
+
 /* ------------------------------------------------------------ start */
 PUSB_HC EhciStart(PPCI_DEVICE_INFO Pci)
 {
@@ -301,13 +393,25 @@ PUSB_HC EhciStart(PPCI_DEVICE_INFO Pci)
     e->Qh->Chars = 1u << 15;
     e->Qh->Next = e->Qh->AltNext = 1;
     e->Qh->Token = TOK_HALTED;
+    /* the periodic schedule: 1024 frames, each to the (empty) interrupt head */
+    PUCHAR pmem = MmAllocateContiguousMemory(0x2000, 0xFFFFFFFFull);
+    if (!pmem) { ExFreePool(e); return NULL; }
+    memset(pmem, 0, 0x2000);
+    e->Frames = (volatile ULONG *)pmem;
+    e->IntrHead = (QH *)(pmem + 0x1000);
+    e->IntrHead->Link = 1;
+    e->IntrHead->Chars = 0;
+    e->IntrHead->Caps = 0;                           /* S-mask 0: never runs */
+    e->IntrHead->Next = e->IntrHead->AltNext = 1;
+    e->IntrHead->Token = TOK_HALTED;
+    for (int i = 0; i < 1024; i++) e->Frames[i] = UsbPhys(e->IntrHead) | 2;
 
     OpWr(e, OP_USBINTR, 0);
     OpWr(e, OP_CTRLDSSEG, 0);
-    OpWr(e, OP_PERIODICBASE, 0);
+    OpWr(e, OP_PERIODICBASE, UsbPhys((PVOID)e->Frames));
     OpWr(e, OP_ASYNCLIST, UsbPhys(e->Qh));
     OpWr(e, OP_USBSTS, 0x3F);
-    OpWr(e, OP_USBCMD, (8u << 16) | CMD_RUN);
+    OpWr(e, OP_USBCMD, (8u << 16) | CMD_PSE | CMD_RUN);
     WaitOp(e, OP_USBSTS, STS_HALTED, 0, 50);
     OpWr(e, OP_CONFIGFLAG, 1);                        /* every port is ours now (until we hand it on) */
     KeSleepMs(5);
@@ -320,6 +424,9 @@ PUSB_HC EhciStart(PPCI_DEVICE_INFO Pci)
     e->Hc.PortReset = EhciPortReset;
     e->Hc.Control = EhciControl;
     e->Hc.Bulk = EhciBulk;
+    e->Hc.IntrOpen = EhciIntrOpen;
+    e->Hc.IntrPoll = EhciIntrPoll;
+    e->Hc.IntrClose = EhciIntrClose;
     if (hcs & 0x10)                                   /* port power control */
         for (ULONG p = 0; p < e->Hc.Ports; p++) {
             ULONG r = OP_PORTSC + p * 4;

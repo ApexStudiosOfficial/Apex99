@@ -26,6 +26,7 @@
 #define HC_RHPORT       0x54
 
 #define CTL_CBSR3       0x0003
+#define CTL_PLE         0x0004
 #define CTL_CLE         0x0010
 #define CTL_BLE         0x0020
 #define CTL_HCFS_MASK   0x00C0
@@ -66,6 +67,8 @@ typedef struct _OHCI {
     USB_HC Hc;
     volatile PUCHAR Regs;
     ED *Ed;
+    ED *IntrHead;                                    /* every HCCA interrupt slot starts here (Milestone 23) */
+    struct _OHCI_PIPE *FirstPipe;
     TD *Td;                                          /* MAX_TD, the last one is the tail */
     PUCHAR Buffer;
 } OHCI;
@@ -229,6 +232,81 @@ static NTSTATUS OhciBulk(PUSB_HC Hc, PUSB_DEVICE Dev, UCHAR Endpoint, USHORT Max
     return st;
 }
 
+/* ------------------------------------------------------------ interrupt endpoints (Milestone 23) */
+typedef struct _OHCI_PIPE {
+    ED Ed;                                           /* 16-byte aligned: the page starts with it */
+    TD Td, Tail;
+    struct _OHCI_PIPE *Prev, *NextPipe;
+    ULONG Length;
+    PUCHAR Buf;
+} OHCI_PIPE;
+
+static VOID ArmIntr(OHCI_PIPE *p)
+{
+    TD *t = &p->Td;
+    ULONG b = UsbPhys(p->Buf);
+    t->Info = TD_IN | TD_NOINT | TD_TOGGLE_ED | TD_CC_NEW | (1u << 18);   /* rounding: short packets are fine */
+    t->Cbp = b;
+    t->End = b + p->Length - 1;
+    t->Next = UsbPhys(&p->Tail);
+    UsbBarrier();
+    p->Ed.Head = UsbPhys(t) | (p->Ed.Head & 2);      /* keep the toggle */
+}
+
+static PVOID OhciIntrOpen(PUSB_HC Hc, PUSB_DEVICE Dev, UCHAR Endpoint, USHORT MaxPacket, UCHAR Interval, ULONG Length)
+{
+    OHCI *o = CONTAINING_RECORD(Hc, OHCI, Hc);
+    UNREFERENCED_PARAMETER(Interval);
+    if (Length > 0x400) return NULL;
+    OHCI_PIPE *p = MmAllocateContiguousMemory(0x1000, 0xFFFFFFFFull);
+    if (!p) return NULL;
+    memset(p, 0, 0x1000);
+    p->Buf = (PUCHAR)p + 0x800;
+    p->Length = Length;
+    p->Ed.Info = Dev->Address | ((ULONG)(Endpoint & 0xF) << 7) | (2u << 11) /* IN */ |
+                 (Dev->Speed == USB_SPEED_LOW ? (1u << 13) : 0) | ((ULONG)MaxPacket << 16);
+    p->Ed.Tail = UsbPhys(&p->Tail);
+    p->Ed.Head = 0;
+    ArmIntr(p);
+    p->NextPipe = o->FirstPipe;
+    if (o->FirstPipe) o->FirstPipe->Prev = p;
+    o->FirstPipe = p;
+    p->Ed.Next = o->IntrHead->Next;
+    UsbBarrier();
+    o->IntrHead->Next = UsbPhys(&p->Ed);
+    return p;
+}
+
+static NTSTATUS OhciIntrPoll(PUSB_HC Hc, PVOID Pipe, PVOID Data, PULONG Got)
+{
+    UNREFERENCED_PARAMETER(Hc);
+    OHCI_PIPE *p = Pipe;
+    UsbBarrier();
+    ULONG head = p->Ed.Head;
+    if ((head & ~0xFu) != UsbPhys(&p->Tail) && !(head & 1)) return STATUS_PENDING;
+    ULONG cc = p->Td.Info >> 28;
+    NTSTATUS st = cc == CC_OK || cc == CC_UNDERRUN ? STATUS_SUCCESS : cc == CC_STALL ? STATUS_USB_STALL : STATUS_IO_DEVICE_ERROR;
+    ULONG cbp = p->Td.Cbp, moved = cbp ? cbp - UsbPhys(p->Buf) : p->Length;
+    if (NT_SUCCESS(st) && Data) memcpy(Data, p->Buf, moved);
+    if (Got) *Got = NT_SUCCESS(st) ? moved : 0;
+    p->Ed.Head &= ~1u;                               /* not halted any more */
+    ArmIntr(p);
+    return st;
+}
+
+static VOID OhciIntrClose(PUSB_HC Hc, PVOID Pipe)
+{
+    OHCI *o = CONTAINING_RECORD(Hc, OHCI, Hc);
+    OHCI_PIPE *p = Pipe;
+    ED *before = p->Prev ? &p->Prev->Ed : o->IntrHead;
+    before->Next = p->Ed.Next;
+    if (p->NextPipe) p->NextPipe->Prev = p->Prev;
+    if (p->Prev) p->Prev->NextPipe = p->NextPipe; else o->FirstPipe = p->NextPipe;
+    UsbBarrier();
+    KeSleepMs(2);
+    MmFreeContiguousMemory(p, 0x1000);
+}
+
 /* ------------------------------------------------------------ start */
 PUSB_HC OhciStart(PPCI_DEVICE_INFO Pci)
 {
@@ -264,6 +342,10 @@ PUSB_HC OhciStart(PPCI_DEVICE_INFO Pci)
     o->Ed = (ED *)(mem + 256);
     o->Td = (TD *)(mem + 512);
     o->Ed->Info = 1u << 14;                          /* skip until used */
+    o->IntrHead = (ED *)(mem + 512 + MAX_TD * sizeof(TD));
+    o->IntrHead->Info = 1u << 14;                    /* skipped: only a list head */
+    o->IntrHead->Next = 0;
+    for (int i = 0; i < 32; i++) ((volatile ULONG *)mem)[i] = UsbPhys(o->IntrHead);   /* the HCCA's interrupt table */
 
     Wr(o, HC_HCCA, UsbPhys(mem));
     Wr(o, HC_CTRLHEAD, 0);
@@ -274,7 +356,7 @@ PUSB_HC OhciStart(PPCI_DEVICE_INFO Pci)
     Wr(o, HC_FMINTERVAL, ((Rd(o, HC_FMINTERVAL) & 0x80000000) ^ 0x80000000) | (fsmps << 16) | fmi);
     Wr(o, HC_PERIODSTART, fmi * 9 / 10);
     Wr(o, HC_LSTHRESHOLD, 0x628);
-    Wr(o, HC_CONTROL, CTL_OPERATIONAL | CTL_CBSR3);
+    Wr(o, HC_CONTROL, CTL_OPERATIONAL | CTL_CBSR3 | CTL_PLE);
     KeSleepMs(5);
 
     ULONG da = Rd(o, HC_RHDESCA);
@@ -286,6 +368,9 @@ PUSB_HC OhciStart(PPCI_DEVICE_INFO Pci)
     o->Hc.PortReset = OhciPortReset;
     o->Hc.Control = OhciControl;
     o->Hc.Bulk = OhciBulk;
+    o->Hc.IntrOpen = OhciIntrOpen;
+    o->Hc.IntrPoll = OhciIntrPoll;
+    o->Hc.IntrClose = OhciIntrClose;
     /* power the ports */
     if (!(da & (1u << 9))) {
         Wr(o, HC_RHSTATUS, 1u << 16);                /* SetGlobalPower */
