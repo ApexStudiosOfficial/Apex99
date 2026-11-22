@@ -2,9 +2,17 @@
  * apxvid.c - display miniport for the linear framebuffer set up by the boot
  * loader. Publishes \Device\Video0.
  *
- * On adapters with the Bochs VBE "DISPI" interface (VirtualBox's VGA and
- * VMSVGA adapters, QEMU, Bochs) it can also change the resolution while
- * ApexOS runs, which is what the Screen Resolution applet uses.
+ * Two drivers in one, like Windows' "Standard VGA Graphics Adapter" and a vendor's driver:
+ *
+ *   Standard VGA   always: the VESA (VBE) framebuffer the boot manager set up, at the screen's
+ *                  own resolution on real hardware (the boot manager reads it from the monitor's
+ *                  EDID). It touches no adapter registers, so it works on any PC: Intel HD
+ *                  Graphics, AMD, NVIDIA. The adapter is named from its PCI ID.
+ *   VirtualBox     only when Apex Guest Additions are installed (VidStartGuestDisplay, after the
+ *                  disks are up): VBoxSVGA/VMSVGA through the SVGA II registers (3D, any size,
+ *                  following the window), VBoxVGA through the Bochs "DISPI" registers.
+ *
+ * QEMU's adapters (Bochs VGA's DISPI, virtio-gpu) keep their drivers: they aren't VirtualBox.
  */
 #include "../../kernel/inc/apex.h"
 
@@ -31,6 +39,10 @@ static VIDEO_FRAMEBUFFER_INFO VidInfo;
 static VIDEO_MODE_LIST Modes;
 static ULONG MaxX = 1920, MaxY = 1200;
 static BOOLEAN VirtioFound;                     /* QEMU's virtio-gpu is the adapter, whether or not its driver runs */
+static BOOLEAN DispiOk;                         /* the DISPI registers may be used (Bochs VGA, or VirtualBox's driver) */
+static PCI_DEVICE_INFO VBoxPci;                 /* VirtualBox's adapter, for its driver */
+static enum { VBOX_NONE, VBOX_SVGA2, VBOX_VGA } VBoxKind;
+static PDEVICE_OBJECT VidDevice;
 
 static const VIDEO_MODE Candidates[] = {
     { 800, 600 }, { 1024, 768 }, { 1152, 864 }, { 1280, 720 }, { 1280, 768 }, { 1280, 800 }, { 1280, 960 },
@@ -44,7 +56,7 @@ static VOID DispiWrite(USHORT Index, USHORT Value) { WRITE_PORT_USHORT(DISPI_IND
 static VOID BuildModeList(VOID)
 {
     BOOLEAN own = SvgaActive() || VgpuActive();     /* the SVGA and virtio-gpu drivers set their own limits */
-    USHORT id = own ? 0 : DispiRead(DISPI_ID);
+    USHORT id = own || !DispiOk ? 0 : DispiRead(DISPI_ID);
     if (!own) Modes.CanChange = Modes.AnySize = id >= 0xB0C0 && id <= 0xB0CF && VidInfo.BitsPerPixel == 32;
     if (Modes.CanChange && !own) {
         /* GETCAPS: with this bit set, XRES/YRES/BPP read back as the adapter's maximums */
@@ -161,6 +173,84 @@ static NTSTATUS VidDispatch(PDEVICE_OBJECT Dev, PIRP Irp)
     return st;
 }
 
+/* the Standard VGA driver's name for the adapter it drives (Device Manager shows it) */
+static CHAR StdName[64];
+static PCSTR StandardName(VOID)
+{
+    PCSTR gpu = NULL;
+    /* the display controllers on the first buses (the PCI list isn't made yet this early in the boot) */
+    for (ULONG n = 0; n < 8 * 32 && !gpu; n++) {
+        ULONG vd = HalPciReadConfig(n / 32, n % 32, 0, 0);
+        if ((vd & 0xFFFF) == 0xFFFF || (HalPciReadConfig(n / 32, n % 32, 0, 0x08) >> 24) != 0x03) continue;
+        USHORT vendor = (USHORT)vd, id = (USHORT)(vd >> 16);
+        struct { USHORT VendorId; } dd = { vendor }, *d = &dd;
+        if (d->VendorId == 0x8086)
+            gpu = (id & 0xF000) == 0x2000 || (id & 0xFF00) == 0xA000 || id == 0x8108 || id == 0x8109 || (id & 0xFF00) == 0x0B00
+                  ? "Intel GMA Graphics" : "Intel HD Graphics";
+        else if (d->VendorId == 0x1002) gpu = "AMD Radeon Graphics";
+        else if (d->VendorId == 0x10DE) gpu = "NVIDIA GeForce Graphics";
+        else if (d->VendorId == 0x80EE) gpu = "VirtualBox Graphics Adapter";
+        else if (d->VendorId == 0x15AD) gpu = "VMware SVGA II / VirtualBox VMSVGA";
+    }
+    if (gpu) _snprintf(StdName, sizeof(StdName), "Standard VGA Graphics Adapter (%s)", gpu);
+    else strcpy(StdName, "Standard VGA Graphics Adapter");
+    return StdName;
+}
+
+/* Apex Guest Additions installed: VirtualBox's display driver replaces the Standard VGA one. Called
+   once the disks are up (Guest Additions live on C:); ApexWin notices the new screen memory. */
+VOID VidStartGuestDisplay(VOID)
+{
+    BOOT_FRAMEBUFFER *fb = &KeLoaderBlock->Framebuffer;
+    if (VBoxKind == VBOX_NONE || !KeHasBootOption("/BOOTMEDIA=HDD")) return;
+    HANDLE h;
+    if (!NT_SUCCESS(ZwOpenFile(&h, L"C:\\Program Files\\Apex Guest Additions\\GUESTADD.EXE", FILE_NON_DIRECTORY_FILE))) {
+        DbgPrint("ApxVid: Apex Guest Additions aren't installed: Standard VGA driver\n");
+        return;
+    }
+    ZwClose(h);
+    PCSTR name;
+    if (VBoxKind == VBOX_VGA) {
+        DispiOk = TRUE;
+        name = "VirtualBox VBoxVGA";
+    } else {
+        BOOLEAN svga = fb->BitsPerPixel == 32 ? SvgaInitialize(&VBoxPci, fb->Width, fb->Height)
+                                              : (SvgaSetStatusText("the boot display isn't 32-bit"), FALSE);
+        BOOLEAN vmsvga = VBoxPci.VendorId == 0x15AD;
+        if (!svga) { DispiOk = !vmsvga; name = vmsvga ? "VirtualBox VMSVGA (VBE)" : "VirtualBox VBoxSVGA (VBE)"; }
+        else {
+            name = vmsvga ? "VirtualBox VMSVGA (SVGA II)" : "VirtualBox VBoxSVGA (SVGA II)";
+            ULONG vram;
+            SvgaVram(&vram, NULL);
+            VidInfo.FrameBuffer = SvgaFrameBuffer();
+            VidInfo.Pitch = fb->Width * 4;
+            SvgaSetMode(fb->Width, fb->Height, &VidInfo.Pitch);
+            VidInfo.RedPosition = 16;
+            VidInfo.GreenPosition = 8;
+            VidInfo.BluePosition = 0;
+            /* entering SVGA mode, VirtualBox moves the first 512 KB of video memory aside (it's the legacy
+               VGA memory), which blanks the top of the screen: ApexWin notices the new frame buffer and
+               draws the whole screen again (ApxwPresent); this shows what's there meanwhile */
+            InbvSetMode(VidInfo.FrameBuffer, VidInfo.Width, VidInfo.Height, VidInfo.Pitch);
+            SvgaUpdate(0, 0, (LONG)VidInfo.Width, (LONG)VidInfo.Height);
+            Modes.CanChange = TRUE;
+            Modes.AnySize = TRUE;
+            Modes.VideoMemory = vram;
+            MaxX = SvgaMaxWidth();
+            MaxY = SvgaMaxHeight();
+        }
+    }
+    BuildModeList();
+    if (Modes.CanChange && !SvgaActive()) {
+        PVOID va = MmMapIoSpace(fb->PhysicalBase, MAP_BYTES, MmWriteCombined);
+        if (va) { VidInfo.FrameBuffer = va; InbvSetMode(va, VidInfo.Width, VidInfo.Height, VidInfo.Pitch); }
+    }
+    memset(VidInfo.AdapterName, 0, sizeof(VidInfo.AdapterName));
+    strncpy(VidInfo.AdapterName, name, sizeof(VidInfo.AdapterName) - 1);
+    if (VidDevice) { memset(VidDevice->Description, 0, sizeof(VidDevice->Description)); strncpy(VidDevice->Description, name, sizeof(VidDevice->Description) - 1); }
+    DbgPrint("ApxVid: Apex Guest Additions: %s, %u modes%s\n", name, Modes.Count, Modes.CanChange ? " (can change while running)" : "");
+}
+
 NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
 {
     UNREFERENCED_PARAMETER(Reg);
@@ -179,21 +269,18 @@ NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
     VidInfo.VbeMode = fb->VbeMode;
 
     PCI_DEVICE_INFO pci;
-    PCSTR name = "VESA compatible display adapter";
-    BOOLEAN svga = FALSE, vgpu = FALSE;
-    /* VirtualBox's VMSVGA is a VMware SVGA II; VBoxSVGA is the VBoxVGA device with SVGA registers at BAR 0 */
+    PCSTR name = StandardName();
+    BOOLEAN vgpu = FALSE;
     if (HalPciFindDevice(0x15AD, 0x0405, &pci)) {
-        name = "VMware SVGA II compatible adapter";
-        svga = fb->BitsPerPixel == 32 ? SvgaInitialize(&pci, fb->Width, fb->Height) : (SvgaSetStatusText("the boot display isn't 32-bit"), FALSE);
-        if (svga) name = "VirtualBox VMSVGA (SVGA II)";
+        /* VirtualBox's VMSVGA is a VMware SVGA II */
+        VBoxPci = pci; VBoxKind = VBOX_SVGA2;
+        SvgaSetStatusText("the VirtualBox display driver comes with Apex Guest Additions");
     } else if (HalPciFindDevice(0x80EE, 0xBEEF, &pci)) {
         /* VBoxVGA and VBoxSVGA share the ID; VBoxSVGA also has the SVGA registers (an I/O BAR) */
         BOOLEAN io = (pci.Bar[0] | pci.Bar[1] | pci.Bar[2]) & 1;
-        name = "VirtualBox VBoxVGA (VBE)";
-        if (io) {
-            svga = fb->BitsPerPixel == 32 ? SvgaInitialize(&pci, fb->Width, fb->Height) : (SvgaSetStatusText("the boot display isn't 32-bit"), FALSE);
-            name = svga ? "VirtualBox VBoxSVGA (SVGA II)" : "VirtualBox VBoxSVGA (VBE)";
-        } else SvgaSetStatusText("this is VBoxVGA, which has no 3D: choose VBoxSVGA or VMSVGA");
+        VBoxPci = pci; VBoxKind = io ? VBOX_SVGA2 : VBOX_VGA;
+        SvgaSetStatusText(io ? "the VirtualBox display driver comes with Apex Guest Additions"
+                             : "this is VBoxVGA, which has no 3D: choose VBoxSVGA or VMSVGA");
     }
     else if (HalPciFindDevice(0x1AF4, 0x1050, &pci)) {
         /* QEMU's virtio-vga / virtio-vga-gl (or virtio-gpu-pci): paravirtual, 3D through VirGL */
@@ -202,29 +289,9 @@ NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
         vgpu = fb->BitsPerPixel == 32 && VgpuInitialize(&pci, fb->Width, fb->Height);
         name = vgpu ? (VgpuHasVirgl() ? "QEMU virtio-gpu (VirGL 3D)" : "QEMU virtio-gpu") : "QEMU virtio-vga (VBE)";
     }
-    else if (HalPciFindDevice(0x1234, 0x1111, &pci)) name = "Bochs/QEMU standard VGA";
+    else if (HalPciFindDevice(0x1234, 0x1111, &pci)) { name = "Bochs/QEMU standard VGA"; DispiOk = TRUE; }
     strncpy(VidInfo.AdapterName, name, sizeof(VidInfo.AdapterName) - 1);
 
-    if (svga) {
-        ULONG vram;
-        SvgaVram(&vram, NULL);
-        VidInfo.FrameBuffer = SvgaFrameBuffer();
-        VidInfo.Pitch = fb->Width * 4;
-        SvgaSetMode(fb->Width, fb->Height, &VidInfo.Pitch);
-        VidInfo.RedPosition = 16;
-        VidInfo.GreenPosition = 8;
-        VidInfo.BluePosition = 0;
-        /* entering SVGA mode, VirtualBox moves the first 512 KB of video memory aside (it's the legacy
-           VGA memory), which blanks the top of the boot screen: ApexWin notices the new frame buffer
-           and draws the whole screen again (ApxwPresent); this shows what's there meanwhile */
-        InbvSetMode(VidInfo.FrameBuffer, VidInfo.Width, VidInfo.Height, VidInfo.Pitch);
-        SvgaUpdate(0, 0, (LONG)VidInfo.Width, (LONG)VidInfo.Height);
-        Modes.CanChange = TRUE;
-        Modes.AnySize = TRUE;
-        Modes.VideoMemory = vram;
-        MaxX = SvgaMaxWidth();
-        MaxY = SvgaMaxHeight();
-    }
     if (vgpu) {
         /* carry over what the boot screen shows, then the driver's own memory is the screen */
         PUCHAR from = InbvFrameBuffer(), to = VgpuFrameBuffer();
@@ -243,7 +310,7 @@ NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
         MaxY = VgpuMaxHeight();
     }
     BuildModeList();
-    if (Modes.CanChange && !svga && !vgpu) {
+    if (Modes.CanChange && !vgpu) {
         /* map the whole aperture so bigger modes fit (the identity mapping makes this the same address) */
         PVOID va = MmMapIoSpace(fb->PhysicalBase, MAP_BYTES, MmWriteCombined);
         if (va) { VidInfo.FrameBuffer = va; InbvSetMode(va, VidInfo.Width, VidInfo.Height, VidInfo.Pitch); }
@@ -252,6 +319,7 @@ NTSTATUS ApxVidDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
     PDEVICE_OBJECT dev;
     NTSTATUS st = IoCreateDevice(Drv, 0, L"\\Device\\Video0", FILE_DEVICE_VIDEO, 0, FALSE, &dev);
     if (!NT_SUCCESS(st)) return st;
+    VidDevice = dev;
     strncpy(dev->Description, name, sizeof(dev->Description) - 1);
     for (int i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++)
         Drv->MajorFunction[i] = VidDispatch;

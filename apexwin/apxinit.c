@@ -184,6 +184,8 @@ NTSTATUS ApxwInitialize(VOID)
     Apxw.Orb = ImgLoad("\\APEX\\SYSTEM32\\ORB.AIM");
     Apxw.OrbHot = ImgLoad("\\APEX\\SYSTEM32\\ORBHOT.AIM");
     Apxw.OrbBig = ImgLoad("\\APEX\\SYSTEM32\\ORBBIG.AIM");
+    Apxw.Logo = ImgLoad("\\APEX\\SYSTEM32\\LOGO.AIM");
+    Apxw.LogoBlack = ImgLoad("\\APEX\\SYSTEM32\\LOGOBLK.AIM");            /* the plain mark (boot screens); older installs: none */
     Apxw.StartupWave = KeFindBootModule("\\APEX\\MEDIA\\STARTUP.WAV", &Apxw.StartupWaveSize);
     Apxw.ClickWave = KeFindBootModule("\\APEX\\MEDIA\\CLICK.WAV", &Apxw.ClickWaveSize);
     if (!Apxw.FontUi || !Apxw.FontUiBold || !Apxw.FontDisplay || !Apxw.FontSmall || !Apxw.Cursor)
@@ -260,10 +262,11 @@ static VOID SplashThread(PVOID Context)
 
     /* the logo: the orb, "ApexOS", and the edition beside it, like "Windows XP Professional" */
     PCSTR name = "ApexOS";
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
     LONG orb = 72, nw = FontMeasure(Apxw.FontDisplay, name), ew = edition ? FontMeasure(Apxw.FontUiBold, edition) : 0;
     LONG lw = orb + 14 + MAX(nw, nw / 2 + ew), lx = W / 2 - lw / 2, ly = H / 2 - 70;
     GdiFillRect(s, full, RGB(0, 0, 0));
-    if (Apxw.OrbBig) GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(lx, ly, orb, orb), 255);
+    if (mark) GdiDrawImageScaled(s, mark, MakeRect(lx, ly, orb, orb), 255);
     FontDraw(s, Apxw.FontDisplay, lx + orb + 14, ly + 44, name, RGB(255, 255, 255));
     if (edition) FontDraw(s, Apxw.FontUiBold, lx + orb + 14 + nw / 2, ly + 66, edition, Shade(color, 25));
 
@@ -346,7 +349,10 @@ static VOID SetupSplashThread(PVOID Context)
         SetupSplashBackground(s, stage);
         GdiSetClip(s, &stage);
         ULONG a = MIN(frame * 10, 255u);
-        if (Apxw.OrbBig) GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(cx - 40, H / 2 - 150, 80, 80), a);
+        if (Apxw.LogoBlack) {                               /* the black logo, on a pool of light so it shows on the blue */
+            GdiSoftGlow(s, cx, H / 2 - 110, 70, ARGB(a * 3 / 4, 200, 225, 255));
+            GdiDrawImageScaled(s, Apxw.LogoBlack, MakeRect(cx - 40, H / 2 - 150, 80, 80), a);
+        } else if (Apxw.OrbBig) GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(cx - 40, H / 2 - 150, 80, 80), a);
         LONG tw = FontMeasure(Apxw.FontDisplay, title);
         FontDrawGlow(s, Apxw.FontDisplay, cx - tw / 2, H / 2 - 22, title, ARGB(a, 240, 248, 255), ARGB(a / 2, 20, 90, 180));
         FontDraw(s, Apxw.FontUi, bar.left, barY - 10, sub, ARGB(a, 170, 205, 235));

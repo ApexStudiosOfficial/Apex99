@@ -65,9 +65,11 @@ typedef struct _ATA_EXTENSION {
     BOOLEAN MediaKnown, WriteProtected;
     BOOLEAN DiscChanged;            /* CD-ROM: the drive said UNIT ATTENTION (a new disc) since the last check */
     BOOLEAN DiscEmpty;              /* CD-ROM: the last check found no disc */
+    PUCHAR RamImage;                /* CD-ROM: the disc image the boot manager read into memory (a USB boot) */
 } ATA_EXTENSION, *PATA_EXTENSION;
 
 static ATA_CHANNEL AtaChannels[2] = { { 0x1F0, 0x3F6 }, { 0x170, 0x376 } };
+static ATA_CHANNEL AtaRamChannel;    /* the RAM disc's lock (it has no ports) */
 static PDRIVER_OBJECT AtaDriver;
 static PDEVICE_OBJECT AtaDisks[4], AtaCdRoms[4], AtaRemovables[4];
 static ULONG AtaDiskCount, AtaCdRomCount, AtaVolumeCount, AtaRemovableCount;
@@ -419,6 +421,12 @@ static NTSTATUS AtaDoIo(PDEVICE_OBJECT Dev, BOOLEAN Write, ULONGLONG Offset, ULO
         return AtaDoIo(x->Disk, Write, (x->StartLba + lba) * 512, Length, Buf);
     }
     if (lba + count > x->Sectors && x->Kind == AtaDisk) return STATUS_END_OF_FILE;
+    if (x->RamImage) {
+        if (Write) return STATUS_MEDIA_WRITE_PROTECTED;
+        if (lba + count > x->Sectors) return STATUS_END_OF_FILE;
+        memcpy(Buf, x->RamImage + lba * 2048, Length);
+        return STATUS_SUCCESS;
+    }
     NTSTATUS st;
     ExAcquireFastMutex(&x->Channel->Lock);
     if (x->Kind == AtaRemovable) st = RmIo(Dev, Write, lba, count, Buf);
@@ -444,7 +452,7 @@ static NTSTATUS AtaDispatch(PDEVICE_OBJECT Dev, PIRP Irp)
     case IRP_MJ_DEVICE_CONTROL:
         if (sp->Parameters.DeviceIoControl.IoControlCode == IOCTL_DISK_GET_LENGTH_INFO &&
             sp->Parameters.DeviceIoControl.OutputBufferLength >= 8) {
-            if (x->Kind == AtaCdRom) AtapiReadCapacity(x);
+            if (x->Kind == AtaCdRom && !x->RamImage) AtapiReadCapacity(x);
             if (x->Kind == AtaRemovable) {
                 ExAcquireFastMutex(&x->Channel->Lock);
                 st = RmCheckMedia(Dev);
@@ -453,6 +461,7 @@ static NTSTATUS AtaDispatch(PDEVICE_OBJECT Dev, PIRP Irp)
             *(PULONGLONG)Irp->UserBuffer = NT_SUCCESS(st) ? x->Sectors * x->SectorSize : 0;
             info = NT_SUCCESS(st) ? 8 : 0;
         } else if (sp->Parameters.DeviceIoControl.IoControlCode == IOCTL_STORAGE_CHECK_VERIFY && x->Kind == AtaCdRom) {
+            if (x->RamImage) break;                        /* the same disc for as long as ApexOS runs */
             BOOLEAN changed = FALSE;
             ExAcquireFastMutex(&x->Channel->Lock);
             st = AtapiCheckVerify(Dev, &changed);
@@ -881,6 +890,34 @@ NTSTATUS IoInitializeDisk(ULONG DiskNumber, PCSTR VolumeLabel)
     return IoFormatPartition(DiskNumber, num, VolumeLabel);
 }
 
+/* Started from a USB drive: the drive holds the disc image (a "hybrid" ISO that Rufus or dd wrote),
+   and the boot manager read all of it into memory, because without a USB storage driver the drive
+   can't be read once ApexOS runs. That image becomes CdRom0, so everything works as from the disc. */
+static VOID AtaCreateRamDisc(VOID)
+{
+    ULONG size = 0;
+    PUCHAR image = KeFindBootModule("\\APEX\\RAMCD.ISO", &size);
+    if (!image || size < 34 * 2048 || memcmp(image + 16 * 2048 + 1, "CD001", 5)) return;
+    PDEVICE_OBJECT dev;
+    if (!NT_SUCCESS(IoCreateDevice(AtaDriver, sizeof(ATA_EXTENSION), L"\\Device\\CdRom0", FILE_DEVICE_CD_ROM,
+                                   FILE_REMOVABLE_MEDIA | FILE_READ_ONLY_DEVICE, FALSE, &dev)))
+        return;
+    ExInitializeFastMutex(&AtaRamChannel.Lock);
+    PATA_EXTENSION x = dev->DeviceExtension;
+    x->Kind = AtaCdRom;
+    x->Channel = &AtaRamChannel;
+    x->Number = 0;
+    x->SectorSize = 2048;
+    x->Sectors = size / 2048;
+    x->RamImage = image;
+    dev->SectorSize = 2048;
+    strcpy(x->Model, "ApexOS USB drive (in memory)");
+    AtaCdRoms[AtaCdRomCount++] = dev;
+    IoAllocateVpb(dev);
+    _snprintf(dev->Description, sizeof(dev->Description), "%s", x->Model);
+    DbgPrint("atapi: CdRom0: the USB drive's disc image, %u MB in memory\n", size >> 20);
+}
+
 NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
 {
     UNREFERENCED_PARAMETER(Reg);
@@ -888,6 +925,7 @@ NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
     for (int i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++) Drv->MajorFunction[i] = AtaDispatch;
     USHORT *id = ExAllocatePoolWithTag(NonPagedPool, 512, 'IatA');
     if (!id) return STATUS_INSUFFICIENT_RESOURCES;
+    AtaCreateRamDisc();
 
     for (int ch = 0; ch < 2; ch++) {
         ATA_CHANNEL *c = &AtaChannels[ch];

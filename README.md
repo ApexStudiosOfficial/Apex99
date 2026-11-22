@@ -14,7 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
-| `ApexOS-<Edition>-<arch>.iso` (M22) | **Milestone 22**: a Welcome screen picture of its own that fits any screen, ApexOS's own startup sound (fixed, like Windows 7's) with Logon, Logoff and Exit sounds in the schemes, a smooth fade from Welcome to the desktop, several Computer windows at once, clean boot screens on VirtualBox's SVGA adapters, and a CD's SETUP.EXE always the one on the disc in the drive |
+| `ApexOS-<Edition>-<arch>.iso` (M22) | **Milestone 22**: a Welcome screen picture of its own that fits any screen, ApexOS's own startup sound (fixed, like Windows 7's) with Logon, Logoff and Exit sounds in the schemes, a smooth fade from Welcome to the desktop, several Computer windows at once, clean boot screens on VirtualBox's SVGA adapters, a CD's SETUP.EXE always the one on the disc in the drive; edition wallpapers, Login Screen or Login Box, themes by edition, a Start logo per theme; Intel HD Audio, starting from a USB drive (Rufus, DD mode), and a Standard VGA driver for real PCs (Intel HD Graphics) with the VirtualBox driver coming with Guest Additions |
 | `ApexOffice-<Edition>.iso` (M22) | **Apex Office 2.0 in four editions**, each on its own disc and taking its own product keys: Personal (Write, Sheets, Show, Mail, Pages), Professional (Write, Sheets, Show, Mail, Forms, Publish, Base, Notebook), Web (Mail, Pages, Publish) and Complete (all of them, plus Workspace) |
 | `ApexOffice.iso` (M21) | **Apex Office 2.0**, in the style of Office 2010: the Ribbon, Backstage view and 17 font families across Apex Write, Sheets and Show, and eight new programs - Apex Publish (Publisher), Apex Notebook (OneNote), Apex Base (Access), Apex Mail (Outlook), Apex Forms Designer and Filler (InfoPath), Apex Workspace (SharePoint Workspace) and Apex Pages (FrontPage). The M21 edition discs are the same system as M20, with Apex Office 2.0 built into Ultimate |
 | `ApexOS-<Edition>-x86.iso` | **Milestone 20, 32-bit**: one disc per edition - `Home`, `Professional`, `Workstation`, `Server`, `MediaCenter` (Apex Media Center, like Windows XP Media Center Edition) and `Ultimate` (Home and Professional, Media Center, and Apex Office and Apex Games built in) - each taking only its own product keys; `ApexOS-Full-x86.iso` is the default disc |
@@ -320,6 +320,59 @@ Apex Office Complete built in and needs no Office key.
 instead of 960 x 540 (Ctrl+Shift+R still switches to the screen's full resolution). ClassiCube's
 music no longer skips: its music comes a second at a time, and the part that didn't fit in the
 sound stream was being dropped; the stream holds three seconds now and the music waits for room.
+
+**Edition wallpapers.** Every edition disc carries a wallpaper like Windows XP's logo background:
+the ApexOS logo and the edition's name on a field in the edition's colour (the same colours as its
+boot screen). It is in Desktop Background as the first picture.
+
+**Login Screen or Login Box.** Control Panel has **Login Screen**: choose the Welcome screen
+(account pictures) or **Login Box**, a plain background with a "Log On to ApexOS" box where you
+type your user name and password, as in Windows 95 to 2000 (and XP with the Welcome screen off).
+A preview shows the choice. It is the computer's setting, so it takes an administrator.
+
+**Themes by edition.** Home, Professional, Media Center and Ultimate have every theme; Workstation
+has Fluent (Light and Dark) and Classic; Server has Classic only. Setup and Personalize offer only
+the edition's themes.
+
+**The logo, theme by theme.** The ApexOS logo is drawn as a proper mark everywhere: the boot screens,
+the wallpapers, Setup and the Start button. The Start button follows the theme: Metro a flat white
+logo (Windows 10's style), Fluent a soft gradient logo (Windows 11's; black on Fluent Light and in
+Setup), Classic a pixel-art logo with "Start" (Windows 95's), Aero a glass orb (Windows 7's), and
+Kid's Toy a green "start" button (Windows XP's).
+
+**Intel High Definition Audio.** A new sound driver for HD Audio: VirtualBox's "Intel HD Audio"
+controller, QEMU's intel-hda, and the sound of real PCs and laptops since 2004 (Realtek, Conexant,
+IDT and other codecs). It finds the codec's outputs (line out, speakers, headphones), powers up and
+unmutes the path from each to its converter, and switches on laptop speaker amplifiers. When both
+are present it is used instead of AC'97.
+
+**Start from a USB drive.** Every ApexOS .iso is now a "hybrid" image. Write it to a USB drive with
+Rufus, choosing **DD Image** mode when Rufus asks (or with balenaEtcher, or `dd`), and the PC starts
+from it like the disc. ApexOS has no USB storage driver yet, so the boot manager reads the whole
+image into memory first ("Starting ApexOS from the USB drive...", a few seconds to a minute) and
+ApexOS uses that copy as its CD drive: you can try ApexOS or install it. That needs memory for the
+image as well as for ApexOS (about 256 MB more than the .iso's size; the Ultimate disc is the
+biggest). The PC must start in legacy BIOS mode (CSM, "Legacy boot"), not UEFI-only.
+
+**Real PCs: Intel HD Graphics and other adapters.** ApexOS now has a **Standard VGA Graphics
+Adapter** driver, like Windows' own: it draws to the VESA framebuffer the PC's video BIOS sets up,
+so it works on Intel HD and GMA Graphics, AMD and NVIDIA alike, and Device Manager names the
+adapter. On a real PC the boot manager reads the screen's own resolution from its EDID and starts
+in it (1366 x 768, 1600 x 900, 1920 x 1080 ...), or in the biggest mode that fits when the video
+BIOS doesn't offer it; in a virtual machine it starts at 1024 x 768 as before. The resolution can't
+change while ApexOS runs on this driver.
+
+**VirtualBox's display driver comes with Guest Additions.** The VirtualBox driver (VBoxSVGA and
+VMSVGA through their SVGA registers, with 3D, any resolution and following the window; VBoxVGA
+through its VBE registers) now runs only when Apex Guest Additions are installed. Without them, and
+on real hardware, ApexOS uses the Standard VGA driver. After installing Guest Additions, restart
+for the VirtualBox driver to start.
+
+On a laptop, keep in mind: ApexOS reads hard disks through the IDE (ATA) interface, so to install
+it, set the SATA mode to IDE/Compatibility/Legacy in the firmware setup if it offers it (AHCI disks
+aren't seen yet); trying ApexOS from the USB drive works either way. A laptop's own keyboard and
+touchpad work (they are PS/2 devices); USB keyboards and mice don't yet, because ApexOS's USB
+driver takes the USB controllers over from the BIOS and has no keyboard or mouse support.
 
 **Fixes.** The boot screens no longer show a black band at the top on VirtualBox's VBoxSVGA and
 VMSVGA adapters (entering SVGA mode, VirtualBox sets aside the first 512 KB of video memory; the

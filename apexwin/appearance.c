@@ -184,6 +184,12 @@ static const ULONG SolidColors[SWATCHES] = {
 };
 
 static PAPXIMAGE Thumbs[SH_THEME_COUNT];
+/* the edition's own wallpaper (Milestone 22, like Windows XP's logo background): after the theme pictures */
+static const WCHAR EdWall[] = L"\\SystemRoot\\WEB\\EDITION.JPG";
+static PAPXIMAGE EdThumb;
+static BOOLEAN EdTried, EdHave;
+#define BG_EDITION (BG_THUMB + PICTURES)
+static BOOLEAN EdSelected(VOID) { return ShAppearance.WallSource == WS_FILE && !_wcsicmp(ShAppearance.WallPath, EdWall); }
 static SH_APPEARANCE SavedLook;
 static ULONG SavedTheme;
 static BOOLEAN Changed;
@@ -198,6 +204,14 @@ static RECT BgButton(RECT c, int Id) { return MakeRect(c.right - 12 - (BG_CANCEL
 
 static VOID LoadThumbs(VOID)
 {
+    if (!EdTried) {
+        EdTried = TRUE;
+        HANDLE h;
+        if (NT_SUCCESS(ZwOpenFile(&h, EdWall, FILE_NON_DIRECTORY_FILE))) { EdHave = TRUE; ZwClose(h); }
+        PVOID d;
+        ULONG n;
+        if (NT_SUCCESS(IoReadWholeFile(L"\\SystemRoot\\WEB\\EDTHUMB.AIM", &d, &n)) && !(EdThumb = ImgFromBuffer(d, n))) ExFreePool(d);
+    }
     for (ULONG i = 0; i < SH_THEME_COUNT; i++) {
         if (Thumbs[i]) continue;
         PVOID data;
@@ -241,6 +255,17 @@ static VOID PaintBg(PSHWINDOW w, PSURFACE s, RECT c)
         LONG nw = FontMeasure(Apxw.FontSmall, nm);
         FontDrawFit(s, Apxw.FontSmall, r.left + MAX(0, (THUMB_W - nw) / 2), r.bottom + 14, nm, RGB(40, 52, 68), THUMB_W);
     }
+    if (EdHave) {
+        RECT r = BgThumbRect(c, PICTURES);
+        BOOLEAN sel = EdSelected(), hot = w->Hot == BG_EDITION;
+        if (sel || hot) ShDrawSelection(s, InflateRectR(r, 4), sel, hot);
+        if (EdThumb) GdiDrawImageScaled(s, EdThumb, r, 255);
+        else GdiFillRect(s, r, RGB(48, 110, 230));
+        GdiRoundFrame(s, r, 0, ARGB(120, 0, 0, 0));
+        PCSTR nm = ShEditionName();
+        LONG nw = FontMeasure(Apxw.FontSmall, nm);
+        FontDrawFit(s, Apxw.FontSmall, r.left + MAX(0, (THUMB_W - nw) / 2), r.bottom + 14, nm, RGB(40, 52, 68), THUMB_W);
+    }
     SectionTitle(s, c, c.top + 298, "Solid Colors");
     for (ULONG i = 0; i < SWATCHES; i++) {
         RECT r = BgSwatchRect(c, i);
@@ -252,7 +277,7 @@ static VOID PaintBg(PSHWINDOW w, PSURFACE s, RECT c)
     SectionTitle(s, c, c.top + 380, "Your Own Picture");
     ShDrawButton(s, BgBrowseRect(c), "Browse...", w->Hot == BG_BROWSE, w->Pressed == BG_BROWSE);
     CHAR b[300];
-    if (ShAppearance.WallSource == WS_FILE) {
+    if (ShAppearance.WallSource == WS_FILE && !EdSelected()) {
         ShUtf16ToUtf8(b, sizeof(b), ShAppearance.WallPath, (ULONG)wcslen(ShAppearance.WallPath));
         FontDrawFit(s, Apxw.FontUi, c.left + 146, c.top + 408, b, RGB(20, 70, 150), c.right - c.left - 170);
     } else {
@@ -278,6 +303,7 @@ static int HitBg(PSHWINDOW w, LONG x, LONG y, RECT c)
     UNREFERENCED_PARAMETER(w);
     RECT r;
     for (ULONG i = 0; i < PICTURES; i++) { r = BgThumbRect(c, i); if (PtInRect(&r, x, y)) return BG_THUMB + (int)i; }
+    if (EdHave) { r = BgThumbRect(c, PICTURES); if (PtInRect(&r, x, y)) return BG_EDITION; }
     for (ULONG i = 0; i < SWATCHES; i++) { r = BgSwatchRect(c, i); if (PtInRect(&r, x, y)) return BG_COLOR + (int)i; }
     r = BgBrowseRect(c); if (PtInRect(&r, x, y)) return BG_BROWSE;
     r = BgPosRect(c); if (PtInRect(&r, x, y)) return BG_POS;
@@ -321,6 +347,11 @@ static VOID ClickBg(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     if (id >= BG_THUMB && id < BG_THUMB + PICTURES) {
         ShAppearance.WallSource = WS_BUILTIN;
         ShAppearance.WallIndex = ShWallPictureTheme((ULONG)(id - BG_THUMB));
+        Changed = TRUE;
+        ShApplyAppearance(TRUE);
+    } else if (id == BG_EDITION) {
+        wcscpy(ShAppearance.WallPath, EdWall);
+        ShAppearance.WallSource = WS_FILE;
         Changed = TRUE;
         ShApplyAppearance(TRUE);
     } else if (id >= BG_COLOR && id < BG_COLOR + SWATCHES) {

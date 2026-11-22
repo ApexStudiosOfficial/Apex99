@@ -45,6 +45,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Network", "ncpa.cpl", "Network adapters, your IP address and connection status", &ShIcons.Network, &NetworkWindow, NULL, PC_CONTROL, FALSE },
     { "Sound", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
     { "User Accounts", "nusrmgr.cpl", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
+    { "Login Screen", "logonui", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
     { "Taskbar and Start Menu", "taskbar", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, PC_CONTROL, FALSE },
 };
 SH_PROGRAM ShPrograms[SH_MAX_PROGRAMS];

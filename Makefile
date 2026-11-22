@@ -69,7 +69,7 @@ KERNEL_OBJ := $(patsubst %.c,$(B)/obj/%.o,$(KERNEL_C)) $(patsubst %.asm,$(B)/obj
               $(patsubst %.cpp,$(B)/obj/%.o,$(SCP_CPP))
 KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h boot/inc/arc.h apexwin/apxwin.h drivers/input/inpclass.h drivers/usb/usb.h fs/fsrtl.h $(wildcard apexwin/*.h) apexwin/w32/w32.h
 
-BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
+BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/SYSTEM32/LOGO.AIM,APEX/SYSTEM32/LOGOBLK.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
 
 .PHONY: all clean office games ga testiso
 EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate
@@ -85,9 +85,10 @@ $(B)/gen/bootfont.h: tools/mkbootfont.py
 	@mkdir -p $(dir $@)
 	$(PY) tools/mkbootfont.py $@
 
-$(B)/assets.stamp: tools/mkassets.py tools/mksounds.py tools/mkwalls.py tools/mkmusic.py tools/assets/PIXEL.MP3 $(wildcard assets/wallpapers/*.jpg) $(wildcard assets/userpics/*.jpg) $(wildcard assets/pinball/*) $(wildcard assets/videos/*)
+$(B)/assets.stamp: tools/mkassets.py tools/mklogo.py tools/mkedwall.py tools/mksounds.py tools/mkwalls.py tools/mkmusic.py tools/assets/PIXEL.MP3 $(wildcard assets/wallpapers/*.jpg) $(wildcard assets/userpics/*.jpg) $(wildcard assets/pinball/*) $(wildcard assets/videos/*)
 	@mkdir -p $(B)/iso
 	$(PY) tools/mkassets.py $(B)/iso
+	$(PY) tools/mkedwall.py Full $(B)/iso/APEX/WEB
 	@mkdir -p $(B)/iso/APEX/PINBALL && cp assets/pinball/* $(B)/iso/APEX/PINBALL/
 	@mkdir -p $(B)/iso/APEX/MEDIA/VIDEOS && cp assets/videos/* $(B)/iso/APEX/MEDIA/VIDEOS/
 	@touch $@
@@ -108,6 +109,10 @@ $(B)/APXLDR.BIN: $(B)/obj/boot/stub.o $(B)/obj/boot/osloader.o boot/apxldr/apxld
 
 $(B)/APXMBR.BIN: boot/mbr/mbr.asm
 	$(NASM) -f bin $< -o $@
+
+# the same MBR for the first sector of the ISO, so it also starts from a USB drive (Rufus, DD mode)
+$(B)/APXHYB.BIN: boot/mbr/mbr.asm
+	$(NASM) -f bin -DHYBRID $< -o $@
 
 # ------------------------------------------------------------------ kernel
 $(B)/obj/%.o: %.c $(KERNEL_HDR) $(B)/gen/bootfont.h
@@ -270,14 +275,14 @@ $(B)/APEXKRNL.EXE: $(KERNEL_LINK)
 
 # ------------------------------------------------------------------ CD image
 WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
-$(B)/ApexOS-Full-$(ARCH).iso: $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
 	cp $(B)/APEXKRNL.EXE $(B)/iso/APEX/SYSTEM32/APEXKRNL.EXE
 	$(if $(WOW_DLL),cp $(WOW_DLL) $(B)/iso/APEX/SYSTEM32/W32WOW.DLL)
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\n' > $(B)/iso/README.TXT
-	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES)
+	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
 
 # The edition discs (Milestone 20): the same system, marked by \APEX\EDITION.INI, so Setup takes
 # only that edition's keys and the installed system is that edition. Ultimate also carries the
@@ -286,9 +291,10 @@ edname = $(if $(filter MediaCenter,$(1)),Media Center,$(1))
 $(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)/ApexGames.iso
 	rm -rf $(B)/iso-$* && cp -r $(B)/iso $(B)/iso-$*
 	printf '[Edition]\r\nEdition=%s\r\nArch=$(ARCH)\r\nMilestone=$(MILESTONE)\r\n' "$(call edname,$*)" > $(B)/iso-$*/APEX/EDITION.INI
+	$(PY) tools/mkedwall.py "$(call edname,$*)" $(B)/iso-$*/APEX/WEB
 	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
 	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES; fi
-	APEX_VOLID=$$(echo "APEX_$*_$(VOLARCH)" | tr a-z A-Z | cut -c1-32) $(PY) tools/mkiso.py $(B)/iso-$* BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES)
+	APEX_VOLID=$$(echo "APEX_$*_$(VOLARCH)" | tr a-z A-Z | cut -c1-32) $(PY) tools/mkiso.py $(B)/iso-$* BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
 	rm -rf $(B)/iso-$*
 
 # ------------------------------------------------------------------ Apex programs (the SDK)
@@ -427,7 +433,7 @@ testiso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/games/CLASSICUBE.EXE $(B)/games/GLTES
 	if [ -f $(B)/games/RETROARCH.EXE ]; then mkdir -p $(B)/isotest/GAMES/RA/CORES && cp $(B)/games/RETROARCH.EXE $(B)/isotest/GAMES/RA/RA.EXE; fi
 	for c in $(B)/games/cores/*.so; do [ -f $$c ] && cp $$c $(B)/isotest/GAMES/RA/CORES/$$(basename $$c | tr a-z A-Z); done; true
 	if [ -d /tmp/claude-0/roms ]; then cp /tmp/claude-0/roms/* $(B)/isotest/GAMES/RA/; fi
-	APEX_VOLID=APEXOS_TEST $(PY) tools/mkiso.py $(B)/isotest BOOT/APXLDR.BIN $(B)/ApexOS-test.iso --bootfiles $(BOOTFILES)
+	APEX_VOLID=APEXOS_TEST $(PY) tools/mkiso.py $(B)/isotest BOOT/APXLDR.BIN $(B)/ApexOS-test.iso --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
 
 # ------------------------------------------------------------------ the Apex Games disc
 define GPROGRAM

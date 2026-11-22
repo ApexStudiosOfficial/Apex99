@@ -15,7 +15,7 @@ static SHWINDOW Win;
 static const WCHAR Target[] = L"C:\\Program Files\\Apex Guest Additions";
 static const SH_INSTALL_PROGRAM_EX Program = {
     "Apex Guest Additions", "guestadd.exe", "GUESTADD.EXE", "GUESTADD.AIM",
-    "VirtualBox: shared clipboard, shared folders and drag and drop", NULL, "startup"
+    "VirtualBox: display driver, shared clipboard, shared folders and drag and drop", NULL, "startup"
 };
 
 enum { PG_WELCOME, PG_COPY, PG_DONE, PG_FAILED, PG_MAINT, PG_REMOVED };
@@ -75,10 +75,11 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDraw(s, Apxw.FontUiBold, x, y, "Welcome to Apex Guest Additions Setup", ShColors.Heading);
         y = Wrapped(s, Apxw.FontUi, x, y + 28, mw,
                     "Apex Guest Additions make ApexOS work together with VirtualBox:\n\n"
+                    "\xE2\x80\xA2 VirtualBox display driver: 3D, any resolution, following the window\n"
                     "\xE2\x80\xA2 Shared clipboard: copy and paste between your computer and ApexOS\n"
                     "\xE2\x80\xA2 Shared folders: folders on your computer as drives in Computer\n"
                     "\xE2\x80\xA2 Drag and drop: drag files from your computer onto the VM's window\n\n"
-                    "Mouse integration and screen auto-resize are built into ApexOS and work without them.", ink);
+                    "Mouse integration is built into ApexOS and works without them.", ink);
         y += 12;
         if (InVirtualBox) Wrapped(s, Apxw.FontUi, x, y, mw, "This computer is a VirtualBox virtual machine. Click Install to continue.", RGB(30, 130, 60));
         else Wrapped(s, Apxw.FontUi, x, y, mw, "This computer doesn't look like a VirtualBox virtual machine, so the Guest Additions would have "
@@ -95,7 +96,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_DONE:
         FontDraw(s, Apxw.FontUiBold, x, y, "Apex Guest Additions are installed", ShColors.Heading);
         Wrapped(s, Apxw.FontUi, x, y + 28, mw, InVirtualBox
-                ? "They're running now, and start with ApexOS from now on.\n\n"
+                ? "They're running now, and start with ApexOS from now on. Restart ApexOS for the "
+                  "VirtualBox display driver (until then, the Standard VGA driver draws the screen).\n\n"
                   "In VirtualBox, turn on what you'd like in the VM's settings: General > Advanced for the shared "
                   "clipboard and drag and drop, and Shared Folders (with Auto-mount) for folders. "
                   "Open Apex Guest Additions from the Start menu to see what's on."

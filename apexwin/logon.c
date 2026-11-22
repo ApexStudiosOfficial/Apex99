@@ -9,7 +9,8 @@
 #include "shell.h"
 #include "fp_codec.h"
 
-enum { LG_PW = 1, LG_GO, LG_SWITCH, LG_RESTART, LG_SHUTDOWN, LG_PIC, LG_TILE = 100 };
+enum { LG_PW = 1, LG_GO, LG_SWITCH, LG_RESTART, LG_SHUTDOWN, LG_PIC, LG_TILE = 100,
+       LB_USER = 200, LB_PW, LB_OK, LB_CANCEL, LB_SHUTDOWN };
 
 #define TILE_W  150
 #define TILE_H  176
@@ -25,6 +26,47 @@ static PCSTR Message;               /* "Welcome", "Logging off..." */
 static BOOLEAN Busy;                /* a ring of dots spins beside the message, like Windows 7's */
 
 static BOOLEAN ListView(VOID) { return Chosen < 0; }
+
+/* ------------------------------------------------------------ the Log On box
+   The Control Panel's "Login Screen" can swap the Welcome screen for the box Windows 95 to 2000
+   used (and XP with the Welcome screen turned off): a plain background and a "Log On to ApexOS"
+   dialog where you type your user name and password. C:\ApexOS\logon.ini: Style=Box. */
+static BOOLEAN BoxMode;
+static SH_EDIT BoxUser, BoxPw;
+static int BoxFocus;                /* LB_USER or LB_PW */
+#define BOX_BACK RGB(58, 110, 165)  /* Windows 2000's desktop */
+
+static const WCHAR LogonIni[] = L"C:\\ApexOS\\logon.ini";
+
+BOOLEAN ShLogonBoxStyle(VOID)
+{
+    PCHAR d;
+    ULONG n;
+    BOOLEAN box = FALSE;
+    if (NT_SUCCESS(IoReadWholeFile(LogonIni, (PVOID *)&d, &n))) {
+        for (ULONG i = 0; i + 9 <= n; i++) if (!_strnicmp(d + i, "Style=Box", 9)) box = TRUE;
+        ExFreePool(d);
+    }
+    return box;
+}
+
+NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box)
+{
+    CHAR t[96];
+    ULONG n = (ULONG)_snprintf(t, sizeof(t), "; how ApexOS asks you to log on (Control Panel, Login Screen)\r\n[Logon]\r\nStyle=%s\r\n",
+                               Box ? "Box" : "Welcome");
+    return IoWriteWholeFile(LogonIni, t, n);
+}
+
+static RECT BoxRect(VOID) { return MakeRect(SW / 2 - 210, SH / 2 - 150, 420, Mode == LOGON_LOCKED ? 290 : 262); }
+static RECT BoxField(int Id) { RECT b = BoxRect(); return MakeRect(b.left + 130, b.top + (Mode == LOGON_LOCKED ? 150 : 122) + (Id == LB_PW ? 34 : 0), 250, 22); }
+static RECT BoxButton(int Id)
+{
+    RECT b = BoxRect();
+    static const LONG xs[] = { 0, 92, 184 };
+    LONG w = Id == LB_SHUTDOWN ? 96 : 84;
+    return MakeRect(b.right - 296 + xs[Id - LB_OK], b.bottom - 40, w, 24);
+}
 
 /* ------------------------------------------------------------ layout */
 static RECT TileRect(int i)
@@ -84,7 +126,7 @@ static VOID Background(PSURFACE s)
     LONG bw = 40 + FontMeasure(Apxw.FontDisplay, brand);
     LONG bx = SW / 2 - bw / 2, by = SH - 58;
     GdiSoftGlow(s, SW / 2, by + 16, bw * 3 / 4, ARGB(40, 90, 170, 255));
-    GdiDrawImageScaled(s, Apxw.Orb, MakeRect(bx, by, 32, 32), 255);
+    GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(bx, by, 32, 32), 255);
     FontDrawGlow(s, Apxw.FontDisplay, bx + 40, by + 26, brand, RGB(240, 248, 255), ARGB(110, 0, 20, 60));
 }
 
@@ -109,9 +151,73 @@ static VOID GlassButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot)
     FontDraw(s, Apxw.FontUi, (r.left + r.right) / 2 - w / 2, r.top + (r.bottom - r.top) / 2 + 5, Text, RGB(255, 255, 255));
 }
 
+static VOID ClassicButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Default, BOOLEAN Hot)
+{
+    UNREFERENCED_PARAMETER(Hot);
+    GdiFillRect(s, r, RGB(212, 208, 200));
+    if (Default) { GdiRoundFrame(s, r, 0, RGB(0, 0, 0)); r = InflateRectR(r, -1); }
+    StyBevel(s, r, TRUE);
+    LONG w = FontMeasure(Apxw.FontUi, Text);
+    FontDraw(s, Apxw.FontUi, (r.left + r.right) / 2 - w / 2, r.top + (r.bottom - r.top) / 2 + 5, Text, RGB(0, 0, 0));
+}
+
+/* the dialog: a navy title bar, the ApexOS banner, then the fields (or a message) */
+static VOID PaintBox(PSURFACE s)
+{
+    GdiFillRect(s, MakeRect(0, 0, SW, SH), BOX_BACK);
+    RECT b = BoxRect();
+    if (Message) b = MakeRect(SW / 2 - 170, SH / 2 - 60, 340, 120);
+    GdiFillRect(s, MakeRect(b.left + 4, b.top + 4, b.right - b.left, b.bottom - b.top), ARGB(70, 0, 0, 0));
+    GdiFillRect(s, b, RGB(212, 208, 200));
+    StyBevel(s, b, TRUE);
+    /* title bar: navy into blue, left to right, like Windows 2000 */
+    RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
+    for (LONG x = 0; x < t.right - t.left; x++)
+        GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
+    PCSTR title = Message ? "ApexOS" : Mode == LOGON_LOCKED ? "Unlock Computer" : "Log On to ApexOS";
+    FontDraw(s, Apxw.FontUiBold, t.left + 6, t.top + 15, title, RGB(255, 255, 255));
+    if (Message) {
+        /* Windows 2000's wording */
+        PCSTR m = !strcmp(Message, "Welcome") ? "Applying your personal settings..." : !strcmp(Message, "Logging off...") ? "Saving your settings..." : Message;
+        LONG w = FontMeasure(Apxw.FontUi, m);
+        FontDraw(s, Apxw.FontUi, (b.left + b.right) / 2 - w / 2, b.top + 72, m, RGB(0, 0, 0));
+        return;
+    }
+    /* the banner */
+    RECT bn = MakeRect(b.left + 3, t.bottom, b.right - b.left - 6, 72);
+    GdiGradientRect(s, bn, RGB(255, 255, 255), RGB(226, 232, 242));
+    PAPXIMAGE logo = Apxw.Logo ? Apxw.Logo : Apxw.Orb;
+    GdiDrawImageScaled(s, logo, MakeRect(bn.left + 22, bn.top + 10, 52, 52), 255);
+    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 40, "ApexOS", RGB(10, 36, 106));
+    PCSTR ed = ShEditionName() + 7;                       /* "Professional" */
+    FontDraw(s, Apxw.FontUiBold, bn.left + 88, bn.top + 60, ed, RGB(70, 90, 140));
+    GdiFillRect(s, MakeRect(bn.left, bn.bottom - 3, bn.right - bn.left, 3), RGB(10, 36, 106));
+    LONG y = bn.bottom + 18;
+    if (Mode == LOGON_LOCKED) {
+        CHAR m[160];
+        _snprintf(m, sizeof(m), "This computer is in use and has been locked. Only %s or an administrator can unlock it.",
+                  ShCurrentAccount >= 0 ? ShAccounts[ShCurrentAccount].Name : "its user");
+        FontDrawFit(s, Apxw.FontUi, b.left + 18, y + 4, m, RGB(0, 0, 0), b.right - b.left - 36);
+        y += 28;
+    }
+    for (int id = LB_USER; id <= LB_PW; id++) {
+        RECT f = BoxField(id);
+        FontDraw(s, Apxw.FontUi, b.left + 24, f.top + 16, id == LB_USER ? "User name:" : "Password:", RGB(0, 0, 0));
+        GdiFillRect(s, f, RGB(255, 255, 255));
+        StyBevel(s, f, FALSE);
+        RECT in = InflateRectR(f, -2);
+        ShEditPaint(s, in, id == LB_USER ? &BoxUser : &BoxPw, BoxFocus == id, BoxFocus == id);
+    }
+    if (Error[0]) FontDrawFit(s, Apxw.FontUi, b.left + 24, BoxField(LB_PW).bottom + 22, Error, RGB(170, 0, 0), b.right - b.left - 48);
+    ClassicButton(s, BoxButton(LB_OK), "OK", TRUE, Hot == LB_OK);
+    ClassicButton(s, BoxButton(LB_CANCEL), "Cancel", FALSE, Hot == LB_CANCEL);
+    ClassicButton(s, BoxButton(LB_SHUTDOWN), Mode == LOGON_LOCKED ? "Log Off..." : "Shut Down...", FALSE, Hot == LB_SHUTDOWN);
+}
+
 VOID LogonPaint(PSURFACE s, LONG W, LONG H)
 {
     SW = W; SH = H;
+    if (BoxMode) { PaintBox(s); return; }
     Background(s);
     if (Message) {
         LONG tw = FontMeasure(Apxw.FontDisplay, Message), sp = Busy ? 40 : 0;
@@ -172,6 +278,11 @@ static int HitTest(LONG x, LONG y)
 {
     RECT r;
     if (Message) return 0;
+    if (BoxMode) {
+        for (int id = LB_USER; id <= LB_PW; id++) { r = BoxField(id); if (PtInRect(&r, x, y)) return id; }
+        for (int id = LB_OK; id <= LB_SHUTDOWN; id++) { r = BoxButton(id); if (PtInRect(&r, x, y)) return id; }
+        return 0;
+    }
     if (Mode == LOGON_WELCOME) {
         r = RestartRect(); if (PtInRect(&r, x, y)) return LG_RESTART;
         r = ShutRect(); if (PtInRect(&r, x, y)) return LG_SHUTDOWN;
@@ -213,6 +324,28 @@ static VOID Submit(VOID)
     ShLogonFinished(who);
 }
 
+/* the box: the account by its name, then its password, like Windows 2000 */
+static VOID BoxSubmit(VOID)
+{
+    int who = -1;
+    for (ULONG i = 0; i < ShAccountCount; i++) if (!_stricmp(ShAccounts[i].Name, BoxUser.Text)) who = (int)i;
+    if (Mode == LOGON_LOCKED && who != ShCurrentAccount && (who < 0 || !ShAccounts[who].Admin)) who = -1;
+    if (who < 0 || !ShCheckPassword(who, BoxPw.Text)) {
+        strcpy(Error, "ApexOS couldn't log you on. Check your user name and password, and type them again.");
+        ShEditSet(&BoxPw, "", FALSE);
+        BoxPw.Password = TRUE;
+        BoxFocus = who < 0 ? LB_USER : LB_PW;
+        ShPlaySound(SND_CRITICAL);
+        Redraw();
+        return;
+    }
+    if (Mode == LOGON_LOCKED && who != ShCurrentAccount) who = ShCurrentAccount;     /* an administrator unlocks it */
+    ShEditSet(&BoxPw, "", FALSE);
+    BoxPw.Password = TRUE;
+    Error[0] = 0;
+    ShLogonFinished(who);
+}
+
 static VOID BackToList(VOID)
 {
     Focus = Chosen >= 0 ? Chosen : 0;
@@ -234,10 +367,46 @@ VOID LogonBegin(ULONG M, LONG W, LONG H)
     Focus = ShCurrentAccount >= 0 ? ShCurrentAccount : 0;
     if (M == LOGON_LOCKED && ShCurrentAccount >= 0) Chosen = ShCurrentAccount;
     else if (ShAccountCount == 1) Chosen = 0;            /* one account: straight to its password */
+    BoxMode = ShLogonBoxStyle();
+    if (BoxMode) {
+        /* the last user's name is filled in, like Windows 2000 */
+        int last = ShCurrentAccount >= 0 ? ShCurrentAccount : 0;
+        ShEditSet(&BoxUser, ShAccountCount ? ShAccounts[last].Name : "", FALSE);
+        ShEditSet(&BoxPw, "", FALSE);
+        BoxPw.Password = TRUE;
+        BoxFocus = BoxUser.Len ? LB_PW : LB_USER;
+    }
     Redraw();
 }
 
 VOID LogonSetMessage(PCSTR Text) { Message = Text; Redraw(); }
+
+/* the Control Panel's preview: either style as it would look now, without touching the real screen's state */
+VOID LogonPaintPreview(PSURFACE s, LONG W, LONG H, BOOLEAN Box)
+{
+    LONG sw = SW, sh = SH;
+    ULONG mode = Mode;
+    int chosen = Chosen, hot = Hot, focus = BoxFocus;
+    PCSTR msg = Message;
+    BOOLEAN box = BoxMode;
+    SH_EDIT user = BoxUser, pw = BoxPw;
+    CHAR err[sizeof(Error)];
+    strcpy(err, Error);
+    Mode = LOGON_WELCOME;
+    Chosen = ShAccountCount == 1 ? 0 : -1;
+    Hot = 0;
+    Message = NULL;
+    Error[0] = 0;
+    BoxMode = Box;
+    ShEditSet(&BoxUser, ShAccountCount ? ShAccounts[ShCurrentAccount >= 0 ? ShCurrentAccount : 0].Name : "Administrator", FALSE);
+    ShEditSet(&BoxPw, "", FALSE);
+    BoxFocus = LB_PW;
+    GdiSetClip(s, NULL);
+    LogonPaint(s, W, H);
+    SW = sw; SH = sh; Mode = mode; Chosen = chosen; Hot = hot; Message = msg; BoxMode = box;
+    BoxUser = user; BoxPw = pw; BoxFocus = focus;
+    strcpy(Error, err);
+}
 VOID LogonSetBusy(BOOLEAN B) { Busy = B; Redraw(); }
 
 RECT LogonSpinnerRect(VOID)
@@ -252,6 +421,18 @@ VOID LogonMouse(LONG x, LONG y, BOOLEAN Down)
     int h = HitTest(x, y);
     if (h != Hot) { Hot = h; Redraw(); }
     if (!Down) return;
+    if (BoxMode) {
+        switch (h) {
+        case LB_USER: case LB_PW: BoxFocus = h; ShEditClick(h == LB_USER ? &BoxUser : &BoxPw, InflateRectR(BoxField(h), -2), x); Redraw(); break;
+        case LB_OK: BoxSubmit(); break;
+        case LB_CANCEL: ShEditSet(&BoxPw, "", FALSE); BoxPw.Password = TRUE; Error[0] = 0; BoxFocus = LB_PW; Redraw(); break;
+        case LB_SHUTDOWN:
+            if (Mode == LOGON_LOCKED) ShLogonPower(SM_CMD_LOGOFF);
+            else ShLogonPower(SM_CMD_SHUTDOWN);
+            break;
+        }
+        return;
+    }
     if (h >= LG_TILE) {
         int i = h - LG_TILE;
         if (!ShAccountHasPassword(i)) ShLogonFinished(i);
@@ -272,6 +453,14 @@ VOID LogonMouse(LONG x, LONG y, BOOLEAN Down)
 VOID LogonKey(PKEY_EVENT k)
 {
     if (Message) return;
+    if (BoxMode) {
+        if (k->Code == 0x1C) { BoxSubmit(); return; }
+        if (k->Code == 0x0F && !k->E0) { BoxFocus = BoxFocus == LB_USER ? LB_PW : LB_USER; Redraw(); return; }
+        if (k->Code == 0x01 && !k->E0) { ShEditSet(&BoxPw, "", FALSE); BoxPw.Password = TRUE; Error[0] = 0; Redraw(); return; }
+        if (Mode == LOGON_LOCKED && BoxFocus == LB_USER && k->Ch) return;
+        if (ShEditKey(BoxFocus == LB_USER ? &BoxUser : &BoxPw, k)) { Error[0] = 0; Redraw(); }
+        return;
+    }
     if (ListView()) {
         int n = (int)ShAccountCount;
         if (k->E0 && (k->Code == 0x4B || k->Code == 0x4D)) { Focus = (Focus + (k->Code == 0x4D ? 1 : -1) + n) % n; Redraw(); }

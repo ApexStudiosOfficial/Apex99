@@ -35,6 +35,10 @@
  * computer starts from.
  */
 #include "shell.h"
+
+/* Setup shows the ApexOS logo in black (the disc's boot files); an older disc: the orb */
+#define SETUP_LOGO       (Apxw.LogoBlack ? Apxw.LogoBlack : Apxw.OrbBig)
+#define SETUP_LOGO_SMALL (Apxw.LogoBlack ? Apxw.LogoBlack : Apxw.Orb)
 #include "../boot/inc/apxlz.h"
 
 enum {
@@ -151,6 +155,15 @@ static CHAR AccountMsg[160];
 
 /* personalize */
 static ULONG ThemeSel = SH_DEFAULT_THEME;
+static int SetupEdition(VOID);
+/* the themes the edition being installed comes with, one after another (Server: only Classic) */
+static int SlotTheme(int Slot)
+{
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++)
+        if (ShThemeAllowedFor(SetupEdition(), i) && !Slot--) return (int)i;
+    return -1;
+}
+static VOID FixThemeSel(VOID) { if (!ShThemeAllowedFor(SetupEdition(), ThemeSel)) ThemeSel = ShFirstAllowedTheme(SetupEdition()); }
 static int WallSel = -1;                /* -1 the theme's own, 0..11 a picture, 100+ a colour */
 static PAPXIMAGE Thumbs[SH_THEME_COUNT];
 static const ULONG WallColors[4] = { RGB(26, 72, 128), RGB(0, 110, 120), RGB(90, 40, 120), RGB(60, 60, 70) };
@@ -172,6 +185,7 @@ static WCHAR TargetLetter;
 static ULONGLONG DoneAt;
 static BOOLEAN Restarting;              /* Setup restarts the computer: let it close */
 static BOOLEAN FirstBoot;               /* the First Boot pages (account, theme, network, thank you) */
+static int SetupEdition(VOID) { return FirstBoot ? ShEffectiveEdition() : KeyEdition; }
 static int NetLocation;                 /* First Boot: 0 Home, 1 Work, 2 Public */
 static volatile BOOLEAN NetChecking;
 static ULONGLONG FinishAt;
@@ -494,6 +508,7 @@ static BOOLEAN SkipPath(PCWSTR Rel, BOOLEAN Dir)
         if (n < 4 || (_wcsicmp(name + n - 4, L".BMP") && _wcsicmp(name + n - 4, L".JPG"))) return FALSE;     /* the thumbnails stay */
         if (!_wcsicmp(name, L"AURORA.BMP")) return FALSE;               /* what the boot screen falls back to */
         if (!_wcsicmp(name, L"LOGON.JPG")) return FALSE;                /* the Welcome screen's */
+        if (!_wcsicmp(name, L"EDITION.JPG")) return FALSE;              /* the edition's own wallpaper */
         PCWSTR want = WantedWallpaper();
         if (want) {
             PCWSTR slash = want + wcslen(want);
@@ -629,7 +644,7 @@ static NTSTATUS InstallBootManager(PCWSTR Media, ULONG Partition, PCSTR Edition)
         "\\APEX\\SYSTEM32\\APEXKRNL.EXE", "\\APEX\\FONTS\\APXUI.FNT", "\\APEX\\FONTS\\APXUIB.FNT",
         "\\APEX\\FONTS\\APXDISP.FNT", "\\APEX\\FONTS\\APXSMALL.FNT", "\\APEX\\FONTS\\APXMONO.FNT",
         "\\APEX\\CURSORS\\ARROW.AIM", "\\APEX\\SYSTEM32\\ORB.AIM", "\\APEX\\SYSTEM32\\ORBHOT.AIM",
-        "\\APEX\\SYSTEM32\\ORBBIG.AIM" };
+        "\\APEX\\SYSTEM32\\ORBBIG.AIM", "\\APEX\\SYSTEM32\\LOGO.AIM", "\\APEX\\SYSTEM32\\LOGOBLK.AIM" };
     WCHAR path[260];
     PVOID ldr = NULL, mbrCode = NULL;
     ULONG ldrSize, mbrSize;
@@ -1059,7 +1074,8 @@ PSURFACE SetupBuildBackground(LONG W, LONG H)
             py = y;
         }
     }
-    if (Apxw.OrbBig) GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(28, H - 76, 48, 48), 230);
+    if (Apxw.LogoBlack) GdiSoftGlow(s, 52, H - 52, 46, ARGB(170, 200, 225, 255));   /* the black logo on a pool of light */
+    if (SETUP_LOGO) GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(28, H - 76, 48, 48), 230);
     FontDrawGlow(s, Apxw.FontDisplay, 86, H - 40, "ApexOS", RGB(255, 255, 255), ARGB(120, 0, 30, 80));
     FontDraw(s, Apxw.FontSmall, 88, H - 20, "Setup", ARGB(200, 190, 210, 235));
     return s;
@@ -1235,7 +1251,7 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
         FontDraw(s, Apxw.FontUi, cTotal + 92 - FontMeasure(Apxw.FontUi, tot), base, tot, TEXT);
         FontDraw(s, Apxw.FontUi, cFree + 80 - FontMeasure(Apxw.FontUi, fr), base, fr, TEXT);
         FontDraw(s, Apxw.FontUi, cType, base, type, TEXT);
-        if (d->HasApex) GdiDrawImageScaled(s, Apxw.Orb, MakeRect(cType + 60, rr.top + 7, 16, 16), 255);
+        if (d->HasApex) GdiDrawImageScaled(s, SETUP_LOGO_SMALL, MakeRect(cType + 60, rr.top + 7, 16, 16), 255);
     }
     GdiSetClip(s, &clip);
     if (RowCount > TABLE_ROWS) {                       /* a thin scroll position */
@@ -1314,7 +1330,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     GdiGradientRect(s, head, RGB(232, 241, 251), RGB(211, 227, 245));
     GdiFillRect(s, MakeRect(c.left, head.bottom, c.right - c.left, 1), RGB(180, 200, 225));
     GdiFillRect(s, MakeRect(c.left, head.bottom + 1, c.right - c.left, c.bottom - head.bottom - 1), RGB(255, 255, 255));
-    if (Apxw.OrbBig) GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(c.left + 18, c.top + 8, 46, 46), 255);
+    if (SETUP_LOGO) GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(c.left + 18, c.top + 8, 46, 46), 255);
     PCSTR heading = FirstBoot ? "Set Up ApexOS" : Page == PG_REPAIR || Page == PG_REPAIRING ? "System Recovery Options"
                   : DiskUtilityOnly ? "Disk Utility" : Upgrade && Page > PG_TYPE ? "Upgrade ApexOS" : "Install ApexOS";
     FontDraw(s, Apxw.FontDisplay, c.left + 76, c.top + 43, heading, RGB(20, 40, 80));
@@ -1337,7 +1353,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         GdiRoundRect(s, in, 6, pr ? RGB(170, 210, 245) : hot ? RGB(232, 245, 255) : RGB(250, 252, 255),
                      pr ? RGB(120, 180, 235) : hot ? RGB(180, 220, 250) : RGB(215, 232, 250));
         GdiRoundFrame(s, in, 6, hot ? RGB(60, 140, 220) : RGB(130, 170, 215));
-        if (Apxw.Orb) GdiDrawImageScaled(s, Apxw.Orb, MakeRect(in.left + 18, in.top + 12, 28, 28), 255);
+        if (SETUP_LOGO_SMALL) GdiDrawImageScaled(s, SETUP_LOGO_SMALL, MakeRect(in.left + 18, in.top + 12, 28, 28), 255);
         FontDraw(s, Apxw.FontDisplay, in.left + 60, in.top + 35, "Install now", RGB(20, 50, 100));
         Wrapped(s, Apxw.FontSmall, r.left, r.top + 210, mw,
                 "Setup asks for your product key, where to put ApexOS and what to install, then copies ApexOS and restarts into it. "
@@ -1502,8 +1518,10 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     }
     case PG_PERSONALIZE: {
         Title(s, r, "Pick a theme and a desktop background");
-        for (ULONG i = 0; i < SH_THEME_COUNT; i++) {
-            RECT t = ThemeRect(c, (int)i);
+        FixThemeSel();
+        for (int slot = 0; SlotTheme(slot) >= 0; slot++) {
+            ULONG i = (ULONG)SlotTheme(slot);
+            RECT t = ThemeRect(c, slot);
             Select(s, InflateRectR(t, 2), ThemeSel == i, w->Hot == E_THEME + (int)i);
             RECT im = MakeRect(t.left + 2, t.top + 2, TH_W - 4, TH_H - 4);
             PAPXIMAGE th = Thumb(i);
@@ -1632,9 +1650,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         break;
     case PG_FB_WELCOME: {
         LONG cx = (c.left + c.right) / 2;
-        if (Apxw.OrbBig) {
+        if (SETUP_LOGO) {
             GdiSoftGlow(s, cx, r.top + 70, 70, ARGB(50, 60, 160, 255));
-            GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(cx - 48, r.top + 22, 96, 96), 255);
+            GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(cx - 48, r.top + 22, 96, 96), 255);
         }
         PCSTR t1 = "Welcome to your new computer";
         FontDraw(s, Apxw.FontDisplay, cx - FontMeasure(Apxw.FontDisplay, t1) / 2, r.top + 172, t1, RGB(20, 40, 80));
@@ -1711,10 +1729,10 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDraw(s, Apxw.FontUiBold, cx - FontMeasure(Apxw.FontUiBold, t2) / 2, r.top + 100, t2, INK);
         _snprintf(b, sizeof(b), "Thank you for choosing %s, %s. We hope you enjoy it.", ShEditionName(), UserEdit.Text);
         FontDraw(s, Apxw.FontUi, cx - FontMeasure(Apxw.FontUi, b) / 2, r.top + 128, b, TEXT);
-        if (Apxw.OrbBig) {
+        if (SETUP_LOGO) {
             ULONG ph = Frame % 60, pulse = ph < 30 ? ph : 60 - ph;
             GdiSoftGlow(s, cx, r.top + 236, 80 + (LONG)pulse, ARGB(40 + pulse * 2, 60, 170, 255));
-            GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(cx - 56, r.top + 180, 112, 112), 255);
+            GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(cx - 56, r.top + 180, 112, 112), 255);
         }
         PCSTR t3 = FinishAt ? "Preparing your desktop..." : "Click Start to begin.";
         FontDraw(s, Apxw.FontUi, cx - FontMeasure(Apxw.FontUi, t3) / 2, r.top + 330, t3, DIM);
@@ -1818,7 +1836,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         for (int i = 0; i < SH_USER_PICTURES; i++) HIT(PicRect(c, i), E_PIC + i);
         break;
     case PG_PERSONALIZE:
-        for (int i = 0; i < SH_THEME_COUNT; i++) HIT(ThemeRect(c, i), E_THEME + i);
+        for (int slot = 0; SlotTheme(slot) >= 0; slot++) HIT(ThemeRect(c, slot), E_THEME + SlotTheme(slot));
         for (int i = 0; i < 1 + SH_WALL_PICTURES + 4; i++) { RECT wr = WallRect(c, i); wr.top += 8; wr.bottom += 8; HIT(wr, E_WALL + i); }
         break;
     case PG_REPAIR:
@@ -2191,7 +2209,11 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         break;
     }
     case PG_PERSONALIZE:
-        if (k->E0 && (k->Code == 0x4B || k->Code == 0x4D)) ThemeSel = (ThemeSel + (k->Code == 0x4D ? 1 : SH_THEME_COUNT - 1)) % SH_THEME_COUNT;
+        if (k->E0 && (k->Code == 0x4B || k->Code == 0x4D)) {
+            ULONG t = ThemeSel;
+            do t = (t + (k->Code == 0x4D ? 1 : SH_THEME_COUNT - 1)) % SH_THEME_COUNT; while (!ShThemeAllowedFor(SetupEdition(), t) && t != ThemeSel);
+            ThemeSel = t;
+        }
         break;
     }
     CaretOn = TRUE;

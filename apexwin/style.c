@@ -417,6 +417,40 @@ VOID StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN 
     }
 }
 
+/* the ApexOS logo in each family's style (tools/mklogo.py): Fluent like Windows 11's, Metro like
+   10's, Kid's Toy like XP's, Classic like 95's; Aero keeps the glass orb (Apxw.Orb), like 7's */
+enum { LG_FLUENT, LG_FLUENTH, LG_FLUENTB, LG_FLUENTBH, LG_METRO, LG_METROH, LG_LUNA, LG_CLASSIC, LG_COUNT };
+static PAPXIMAGE Logos[LG_COUNT];
+static BOOLEAN LogosLoaded;
+
+static PAPXIMAGE Logo(int Which)
+{
+    if (!LogosLoaded) {
+        static const PCWSTR files[LG_COUNT] = { L"FLUENT", L"FLUENTH", L"FLUENTB", L"FLUENTBH", L"METRO", L"METROH", L"LUNA", L"CLASSIC" };
+        LogosLoaded = TRUE;
+        for (int i = 0; i < LG_COUNT; i++) {
+            WCHAR p[96];
+            _snwprintf(p, ARRAYSIZE(p), L"\\SystemRoot\\SYSTEM32\\LOGOS\\%s.AIM", files[i]);
+            PVOID d;
+            ULONG n;
+            if (NT_SUCCESS(IoReadWholeFile(p, &d, &n)) && !(Logos[i] = ImgFromBuffer(d, n))) ExFreePool(d);
+        }
+    }
+    return Logos[Which] ? Logos[Which] : Apxw.Orb;          /* an older installation: the orb */
+}
+
+/* the logo the current theme family uses, at about Size pixels (window icons, banners) */
+PAPXIMAGE StyLogo(BOOLEAN Hot)
+{
+    switch (ShStyle) {
+    case STYLE_FLUENT: return Logo(ShDark ? (Hot ? LG_FLUENTH : LG_FLUENT) : (Hot ? LG_FLUENTBH : LG_FLUENTB));   /* Fluent Light: black */
+    case STYLE_METRO: return Logo(Hot ? LG_METROH : LG_METRO);
+    case STYLE_LUNA: return Logo(LG_LUNA);
+    case STYLE_CLASSIC: return Logo(LG_CLASSIC);
+    default: return Hot ? Apxw.OrbHot : Apxw.Orb;
+    }
+}
+
 VOID StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open)
 {
     LONG h = r.bottom - r.top;
@@ -426,8 +460,8 @@ VOID StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open)
         ULONG bot = Open ? RGB(30, 90, 25) : Hot ? RGB(60, 150, 50) : RGB(50, 130, 40);
         GdiRoundRect(s, MakeRect(r.left - 12, r.top, r.right - r.left + 12, h), h / 2, top, bot);   /* rounded on the right */
         GdiFillRect(s, MakeRect(r.left, r.top + 1, r.right - r.left - h / 2, 1), ARGB(120, 255, 255, 255));
-        LONG isz = h - 14;
-        GdiDrawImageScaled(s, Apxw.Orb, MakeRect(r.left + 8, r.top + 7, isz, isz), 255);
+        LONG isz = h - 12;
+        GdiDrawImageScaled(s, Logo(LG_LUNA), MakeRect(r.left + 7, r.top + 6, isz, isz), 255);
         FontDraw(s, Apxw.FontUiBold, r.left + 14 + isz + 1, r.top + h / 2 + 6, "start", ARGB(160, 0, 40, 0));
         FontDraw(s, Apxw.FontUiBold, r.left + 14 + isz, r.top + h / 2 + 5, "start", RGB(255, 255, 255));
         return;
@@ -437,7 +471,7 @@ VOID StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open)
         GdiFillRect(s, b, RGB(192, 192, 192));
         StyBevel(s, b, !Open);
         LONG off = Open ? 1 : 0;
-        GdiDrawImageScaled(s, Apxw.Orb, MakeRect(b.left + 4 + off, b.top + (b.bottom - b.top - 16) / 2 + off, 16, 16), 255);
+        GdiDrawImage(s, Logo(LG_CLASSIC), b.left + 4 + off, b.top + (b.bottom - b.top - 16) / 2 + off, 255);   /* pixel art: no scaling */
         FontDraw(s, Apxw.FontUiBold, b.left + 23 + off, b.top + (b.bottom - b.top) / 2 + 5 + off, "Start", RGB(0, 0, 0));
         return;
     }
@@ -447,13 +481,16 @@ VOID StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open)
                                       ShDark ? ARGB(20, 255, 255, 255) : ARGB(120, 255, 255, 255));
         LONG isz = MIN(h - 12, 26);
         if (Open) isz -= 2;                                   /* pressed */
-        GdiDrawImageScaled(s, Hot || Open ? Apxw.OrbHot : Apxw.Orb, MakeRect((r.left + r.right - isz) / 2, (r.top + r.bottom - isz) / 2, isz, isz), 255);
+        GdiDrawImageScaled(s, StyLogo(Hot || Open), MakeRect((r.left + r.right - isz) / 2, (r.top + r.bottom - isz) / 2, isz, isz), 255);
         return;
     }
-    case STYLE_METRO:
-        if (Hot || Open) GdiFillRect(s, r, ARGB(50, 255, 255, 255));
-        GdiDrawImageScaled(s, Apxw.Orb, InflateRectR(r, -6), 255);
+    case STYLE_METRO: {
+        /* Windows 10's: a white logo on the bar, the button lit up in the accent when pointed at */
+        if (Hot || Open) GdiFillRect(s, r, Open ? (ShColors.Accent | 0xFF000000) : ARGB(50, 255, 255, 255));
+        LONG isz = MIN(h - 14, 22);
+        GdiDrawImageScaled(s, Logo(Hot && !Open ? LG_METROH : LG_METRO), MakeRect((r.left + r.right - isz) / 2, (r.top + r.bottom - isz) / 2, isz, isz), 255);
         return;
+    }
     default: {
         /* Aero: a halo behind the orb that brightens when you point at it; open, it glows warmer */
         LONG cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
@@ -510,7 +547,7 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
         GdiFillRect(s, m, RGB(192, 192, 192));
         StyBevel(s, m, TRUE);
         GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(16, 132, 208), RGB(0, 0, 128));
-        GdiDrawImageScaled(s, Apxw.Orb, MakeRect(m.left + 5, m.bottom - 24, 18, 18), 255);
+        GdiDrawImage(s, Logo(LG_CLASSIC), m.left + 6, m.bottom - 22, 255);
         GdiFillRect(s, MakeRect(divx, Left.top, 1, Left.bottom - Left.top), RGB(128, 128, 128));
         GdiFillRect(s, MakeRect(divx + 1, Left.top, 1, Left.bottom - Left.top), RGB(255, 255, 255));
         GdiFillRect(s, MakeRect(m.left + 28, Left.bottom + 1, m.right - m.left - 34, 1), RGB(128, 128, 128));

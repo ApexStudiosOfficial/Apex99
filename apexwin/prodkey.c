@@ -134,6 +134,29 @@ BOOLEAN ShEditionHas(ULONG Feature)
     }
 }
 
+/* Themes: Home, Professional, Media Center and Ultimate have them all; Workstation has Fluent
+   (Light and Dark) and Classic; Server has Classic only */
+BOOLEAN ShThemeAllowedFor(int Edition, ULONG Theme)
+{
+    if (Theme >= SH_THEME_COUNT) return FALSE;
+    if (Edition == ED_SERVER) return ShThemes[Theme].Style == STYLE_CLASSIC;
+    if (Edition == ED_WORKSTATION) return ShThemes[Theme].Style == STYLE_CLASSIC || ShThemes[Theme].Style == STYLE_FLUENT;
+    return TRUE;
+}
+
+BOOLEAN ShThemeAllowed(ULONG Theme)
+{
+    if (ShEdition == ED_NONE && ShDiscEdition == ED_NONE) return Theme < SH_THEME_COUNT;   /* the Full disc, or from before keys: all */
+    return ShThemeAllowedFor(ShEffectiveEdition(), Theme);
+}
+
+ULONG ShFirstAllowedTheme(int Edition)
+{
+    if (ShThemeAllowedFor(Edition, SH_DEFAULT_THEME)) return SH_DEFAULT_THEME;
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemeAllowedFor(Edition, i)) return i;
+    return SH_DEFAULT_THEME;
+}
+
 PCSTR ShEditionName(VOID)
 {
     static CHAR b[40];

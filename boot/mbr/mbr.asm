@@ -9,6 +9,11 @@
 ;
 ;  Setup patches the sector count in the disk address packet that follows
 ;  the 'APXMBR' signature.
+;
+;  Built with -DHYBRID it is the MBR of the ApexOS ISO itself (its first 512
+;  bytes, which a CD never reads), so the ISO also starts from a USB drive it
+;  was written to: mkiso.py patches the packet with the sectors of APXLDR in the
+;  image and adds a partition table; EBX = 'APXH' tells APXLDR about it.
 ; ---------------------------------------------------------------------------
 bits 16
 org 0x0600
@@ -48,6 +53,9 @@ relocated:
         cmp     word [0x7C00], 0        ; something was read?
         je      .bad
         mov     dl, [drive]
+%ifdef HYBRID
+        mov     ebx, 'APXH'
+%endif
         jmp     0x0000:0x7C00
 .bad:
         mov     si, msg_missing
@@ -71,7 +79,11 @@ msg_err:        db "ApexOS: the boot manager could not be read from this disk.",
 msg_missing:    db "ApexOS: the boot manager is missing. Run Setup from the ApexOS disc.", 0
 
 align 4
+%ifdef HYBRID
+                db 'APXHYB', 0, 0
+%else
                 db 'APXMBR', 0, 0
+%endif
 dap:            db 0x10, 0
 dap_count:      dw 16                   ; patched by Setup
                 dw 0x7C00, 0x0000       ; -> 0000:7C00

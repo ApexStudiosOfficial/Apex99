@@ -531,6 +531,7 @@ VOID     VirglPresentFrame(LONG X, LONG Y, LONG W, LONG H);
 BOOLEAN  VirglAnimBegin(const ULONG *Img, ULONG ImgW, ULONG ImgH);
 VOID     VirglAnimFrame(LONG RX, LONG RY, LONG RW, LONG RH, LONG DX0, LONG DY0, LONG DX1, LONG DY1, ULONG Alpha);
 /* the display, whichever adapter (SVGA II or virtio-gpu) drives it */
+VOID     VidStartGuestDisplay(VOID);         /* VirtualBox's display driver, when Apex Guest Additions are installed */
 PCSTR    VidStatusText(VOID);
 VOID     VidUpdate(LONG X, LONG Y, LONG W, LONG H);
 VOID     VidPanicUpdate(VOID);

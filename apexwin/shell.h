@@ -236,6 +236,7 @@ ULONG   StyTrayText(VOID);
 BOOLEAN StyTrayGlow(VOID);
 VOID    StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN Hot, BOOLEAN Small);
 VOID    StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open);
+PAPXIMAGE StyLogo(BOOLEAN Hot);              /* the ApexOS logo in the current theme family's style */
 BOOLEAN StyMenuCentered(VOID);
 VOID    StyDrawStartMenu(PSURFACE s, RECT m, RECT Left);
 ULONG   StyMenuText(BOOLEAN Hot, BOOLEAN Sub);
@@ -487,6 +488,9 @@ VOID ShLoadDiscEdition(VOID);
 int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
 int     ShEffectiveEdition(VOID);
 BOOLEAN ShEditionHas(ULONG Feature);         /* what this edition comes with */
+BOOLEAN ShThemeAllowedFor(int Edition, ULONG Theme);   /* the themes each edition comes with */
+BOOLEAN ShThemeAllowed(ULONG Theme);         /* ... this installation's */
+ULONG   ShFirstAllowedTheme(int Edition);    /* its default when the usual one isn't there (Server: Classic) */
 PCSTR   ShEditionName(VOID);                 /* "ApexOS Professional" */
 int  ShCheckProductKey(PCSTR Key);           /* the edition, or ED_NONE */
 VOID ShFormatProductKey(PCSTR In, PCHAR Out); /* XXXXX-XXXXX-... from what was typed */
@@ -545,6 +549,11 @@ VOID     LogonSetMessage(PCSTR Text);             /* NULL = back to the tiles */
 VOID     LogonSetBusy(BOOLEAN Busy);              /* the spinning ring beside "Welcome" / "Logging off..." */
 RECT     LogonSpinnerRect(VOID);                  /* where it is (to redraw just that) */
 VOID     LogonPaint(PSURFACE s, LONG W, LONG H);
+VOID     LogonPaintPreview(PSURFACE s, LONG W, LONG H, BOOLEAN Box);   /* the Control Panel's Login Screen preview */
+BOOLEAN  ShLogonBoxStyle(VOID);                   /* the Log On box instead of the Welcome screen (logon.ini) */
+NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box);
+extern SHWINDOW LogonStyleWindow;
+VOID     LogonStyleInitialize(VOID);
 VOID     LogonMouse(LONG x, LONG y, BOOLEAN Down);
 VOID     LogonKey(PKEY_EVENT k);
 VOID     ShLogonFinished(int Account);              /* shell.c: sign in (or unlock) */

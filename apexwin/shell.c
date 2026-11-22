@@ -362,7 +362,15 @@ static BOOLEAN UserSettingsPath(PWCHAR Out, ULONG Chars, BOOLEAN Create)
     return TRUE;
 }
 
+static VOID ShLoadSettingsFile(VOID);
 static VOID ShLoadSettings(VOID)
+{
+    ShLoadSettingsFile();
+    /* a theme this edition doesn't come with (settings from another edition, or the default on Server) */
+    if (!ShThemeAllowed(ShSettings.Theme)) ShSettings.Theme = ShFirstAllowedTheme(ShEffectiveEdition());
+}
+
+static VOID ShLoadSettingsFile(VOID)
 {
     PVOID data;
     ULONG size;
@@ -3915,7 +3923,9 @@ static VOID FirstBootIntro(VOID)
         LONG cx = W / 2, cy = H / 2 - 60;
         ULONG a = MIN(f * 12, 255u), ph = f % 40, pulse = ph < 20 ? ph : 40 - ph;
         GdiSoftGlow(Apxw.Back, cx, cy, 90 + (LONG)pulse * 2, ARGB(a / 4 + pulse * 2, 80, 190, 255));
-        if (Apxw.OrbBig) GdiDrawImageScaled(Apxw.Back, Apxw.OrbBig, MakeRect(cx - 64, cy - 64, 128, 128), a);
+        PAPXIMAGE logo = Apxw.LogoBlack ? Apxw.LogoBlack : Apxw.OrbBig;
+        if (Apxw.LogoBlack) GdiSoftGlow(Apxw.Back, cx, cy, 100, ARGB(a * 3 / 4, 200, 225, 255));
+        if (logo) GdiDrawImageScaled(Apxw.Back, logo, MakeRect(cx - 64, cy - 64, 128, 128), a);
         FontDrawGlow(Apxw.Back, Apxw.FontDisplay, cx - FontMeasure(Apxw.FontDisplay, t1) / 2, cy + 120, t1, ARGB(a, 255, 255, 255), ARGB(a / 2, 0, 30, 70));
         FontDrawGlow(Apxw.Back, Apxw.FontUi, cx - FontMeasure(Apxw.FontUi, t2) / 2, cy + 152, t2, ARGB(a, 220, 236, 255), ARGB(a / 2, 0, 30, 70));
         for (LONG i = 0; i < 5; i++) {                  /* the gliding dots */
@@ -3933,6 +3943,7 @@ static VOID FirstBootIntro(VOID)
 
 VOID ShLogonPower(int Cmd)
 {
+    if (Cmd == SM_CMD_LOGOFF) { LogOff(); return; }            /* the locked Log On box's "Log Off..." */
     LogonActive = FALSE;
     if (Cmd == SM_CMD_RESTART) DoRestart(); else DoShutdown();
     LogonActive = TRUE;
@@ -4059,6 +4070,7 @@ VOID DesktopThread(PVOID Context)
     SetupInitialize();
     ComDlgInitialize();
     SoundsInitialize();
+    LogonStyleInitialize();
     FileOpsInitialize();
     DrivePropsInitialize();
     FilePropsInitialize();
@@ -4071,6 +4083,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&MediaCenterWindow);
     ShRegisterWindow(&FileOpWindow);
     ShRegisterWindow(&SoundsWindow);
+    ShRegisterWindow(&LogonStyleWindow);
     ShRegisterWindow(&SetupWindow);
     ShRegisterWindow(&MineWindow);
     ShRegisterWindow(&CmdWindow);

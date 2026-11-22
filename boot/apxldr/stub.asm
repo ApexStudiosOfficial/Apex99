@@ -1,8 +1,13 @@
 ; ---------------------------------------------------------------------------
 ;  APXLDR real-mode stub  -  ApexOS Boot Manager, stage 1
 ;
-;  Started two ways, both at 0000:7C00:
+;  Started three ways, all at 0000:7C00:
 ;     - from the ApexOS disc, as an El Torito "no emulation" image
+;     - from a USB drive the ISO was written to (Rufus "DD image" mode or dd): the
+;       ISO's first sector holds a hybrid MBR that reads us from the image and says
+;       so in EBX ('APXH'); the boot table is in CD sectors then, so it is converted
+;       to 512-byte ones, and the whole image is read into memory too (a module the
+;       kernel turns into CdRom0: ApexOS has no USB storage driver)
 ;     - from the hard disk, by the ApexOS MBR (Setup copies it to the sectors
 ;       in front of the first partition and rewrites the boot table)
 ;  Like the 16-bit half of NTLDR it does everything that needs the BIOS:
@@ -53,6 +58,10 @@ _start16:
         sti
         cld
         mov     [boot_drive], dl
+        cmp     ebx, 'APXH'             ; the hybrid MBR of a USB drive
+        jne     .not_usb
+        call    usb_table
+.not_usb:
 
         mov     ax, 0x0003              ; clean 80x25 text screen, no cursor
         int     0x10
@@ -76,6 +85,11 @@ _start16:
         call    offer_hard_disk         ; may chain-load the installed system
 .not_cd:
         call    poll_f8                 ; a short window for F8 before loading
+        cmp     byte [usb_boot], 0
+        je      .quiet
+        mov     si, msg_usb
+        call    print
+.quiet:
         call    enable_a20
         call    enter_unreal
         call    get_memory_map
@@ -89,9 +103,11 @@ _start16:
         mov     es, ax
         movzx   eax, byte [menu_choice]
         mov     [es:LB_BOOTOPTIONS], eax
-        mov     eax, 1                  ; 1 = disc, 2 = hard disk
+        mov     eax, 1                  ; 1 = disc (or its image on a USB drive), 2 = hard disk
         cmp     byte [table_shift], 11
         je      .media
+        cmp     byte [usb_boot], 0
+        jne     .media
         mov     eax, 2
 .media: mov     [es:LB_BOOTMEDIA], eax
         pop     es
@@ -105,6 +121,35 @@ _start16:
         or      eax, 1
         mov     cr0, eax
         jmp     dword 0x08:pm_entry
+
+;---------------------------------------------------------------------------
+;  usb_table - started from a USB drive holding the disc image: the boot table's
+;  CD sectors become 512-byte ones, and the first free entry gets the whole image
+; ---------------------------------------------------------------------------
+usb_table:
+        mov     byte [usb_boot], 1
+        mov     dword [table_shift], 9
+        mov     bx, boot_table_entries
+        xor     cx, cx
+.entry: cmp     dword [bx + 4], 0
+        je      .free
+        shl     dword [bx], 2
+        add     bx, 48
+        inc     cx
+        cmp     cx, MAX_BOOT_FILES
+        jb      .entry
+        ret
+.free:  mov     eax, [image_sectors]
+        test    eax, eax
+        jz      .done
+        shl     eax, 11
+        mov     dword [bx], 0
+        mov     [bx + 4], eax
+        lea     di, [bx + 8]
+        mov     si, ramcd_name
+        mov     cx, ramcd_name_end - ramcd_name
+        rep     movsb
+.done:  ret
 
 ; ---------------------------------------------------------------------------
 ;  print  - DS:SI zero-terminated string via BIOS teletype
@@ -568,6 +613,10 @@ load_files:
         shr     eax, cl                 ; sectors left
         mov     edx, 0x10000
         shr     edx, cl                 ; sectors per 64 KB chunk
+        cmp     edx, 64                 ; at most 64 per read (some BIOSes stop at 127)
+        jbe     .cap
+        mov     edx, 64
+.cap:
         cmp     eax, edx
         jb      .part
         mov     eax, edx
@@ -621,7 +670,9 @@ load_files:
 
 ; ---------------------------------------------------------------------------
 ;  setup_video - choose the best VBE linear framebuffer mode
-;  preference: 1024x768x32, 1024x768x24, 800x600x32/24, other <=1280x1024
+;  on a real PC: the screen's own resolution from its EDID (VBE/DDC), else the
+;  biggest mode that fits the screen; in an emulator (whose EDID is made up) and
+;  without EDID: 1024x768x32, 1024x768x24, 800x600x32/24, other <=1280x1024
 ; ---------------------------------------------------------------------------
 setup_video:
         push    es
@@ -636,6 +687,9 @@ setup_video:
         jne     .novbe
         mov     ax, [es:4]
         mov     [vbe_version], ax
+        call    read_edid
+        mov     ax, VBE_SEG
+        mov     es, ax
 
         mov     si, [es:14]             ; mode list far pointer
         mov     ax, [es:16]
@@ -677,6 +731,27 @@ setup_video:
 .bppok:
         mov     ax, [es:0x200 + 0x12]   ; width
         mov     bx, [es:0x200 + 0x14]   ; height
+        cmp     word [edid_w], 0
+        je      .classic
+        cmp     ax, [edid_w]            ; the screen's own resolution
+        jne     .fit
+        cmp     bx, [edid_h]
+        jne     .fit
+        add     dx, 0x4000
+        jmp     .score
+.fit:   cmp     ax, [edid_w]            ; else the biggest that fits on it
+        ja      .mode
+        cmp     bx, [edid_h]
+        ja      .mode
+        cmp     ax, 640
+        jb      .mode
+        push    ax
+        add     ax, bx
+        shr     ax, 2
+        add     dx, ax
+        pop     ax
+        jmp     .score
+.classic:
         cmp     ax, 1024
         jne     .not1024
         cmp     bx, 768
@@ -772,6 +847,67 @@ setup_video:
         jmp     fatal
 
 ; ---------------------------------------------------------------------------
+;  read_edid - the monitor's preferred (native) resolution into edid_w/edid_h,
+;  through VBE/DDC; left 0 in emulators (their VBE BIOS names itself) or when
+;  the BIOS can't read it.  ES = VBE_SEG with the controller info at 0.
+; ---------------------------------------------------------------------------
+read_edid:
+        mov     word [edid_w], 0
+        mov     word [edid_h], 0
+        push    ds
+        lds     si, [es:6]              ; the OEM string
+        mov     eax, [si]
+        pop     ds
+        and     eax, 0x00FFFFFF
+        cmp     eax, 'Sea'              ; SeaBIOS (QEMU)
+        je      .no
+        cmp     eax, 'Vir'              ; VirtualBox
+        je      .no
+        cmp     eax, 'Ora'              ; Oracle VM VirtualBox
+        je      .no
+        cmp     eax, 'Boc'              ; Bochs
+        je      .no
+        cmp     eax, 'VMw'              ; VMware
+        je      .no
+        cmp     eax, 'QEM'
+        je      .no
+        mov     ax, 0x4F15              ; DDC: read EDID block 0
+        mov     bl, 0x01
+        xor     cx, cx
+        xor     dx, dx
+        mov     di, 0x400
+        push    es
+        int     0x10
+        pop     es
+        cmp     ax, 0x004F
+        jne     .no
+        cmp     dword [es:0x400], 0xFFFFFF00    ; header 00 FF FF FF FF FF FF 00
+        jne     .no
+        cmp     word [es:0x400 + 54], 0         ; the first detailed timing is the preferred one
+        je      .no
+        movzx   ax, byte [es:0x400 + 58]
+        and     al, 0xF0
+        shl     ax, 4
+        mov     al, [es:0x400 + 56]
+        movzx   bx, byte [es:0x400 + 61]
+        and     bl, 0xF0
+        shl     bx, 4
+        mov     bl, [es:0x400 + 59]
+        cmp     ax, 640
+        jb      .no
+        cmp     bx, 480
+        jb      .no
+        cmp     ax, 2560                ; the desktop is drawn in software: no 4K
+        jbe     .wok
+        mov     ax, 2560
+.wok:   cmp     bx, 1600
+        jbe     .hok
+        mov     bx, 1600
+.hok:   mov     [edid_w], ax
+        mov     [edid_h], bx
+.no:    ret
+
+; ---------------------------------------------------------------------------
 ;  32-bit entry
 ; ---------------------------------------------------------------------------
 bits 32
@@ -827,6 +963,8 @@ file_index:     dw 0
 vbe_version:    dw 0
 best_mode:      dw 0
 best_score:     dw 0
+edid_w:         dw 0
+edid_h:         dw 0
 
 want_menu:      db 0
 menu_start:     dd 0
@@ -835,6 +973,10 @@ menu_sel:       db 0
 dots:           db 0
 pa_col:         db 0
 pa_count:       db 0
+usb_boot:       db 0
+msg_usb:        db "Starting ApexOS from the USB drive...", 0
+ramcd_name:     db "\APEX\RAMCD.ISO", 0
+ramcd_name_end:
 msg_presskey:   db "Press any key to boot from CD or DVD", 0
 msg_dot:        db ".", 0
 msg_diskerr:    db 13, 10, "A disk read error occurred.", 0
@@ -867,6 +1009,6 @@ align 16
                 db 'APXBOOTTABLE'
                 dd MAX_BOOT_FILES
 table_shift:    dd 11
-                dd 0
+image_sectors:  dd 0                    ; the whole disc, in CD sectors (for a USB start)
 boot_table_entries:
                 times MAX_BOOT_FILES * 48 db 0

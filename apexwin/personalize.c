@@ -22,7 +22,19 @@ static const ULONG TabOrder[STYLE_COUNT] = { STYLE_FLUENT, STYLE_AERO, STYLE_MET
 static ULONG FamilyThemes(ULONG *Out)
 {
     ULONG n = 0;
-    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemes[i].Style == Family) Out[n++] = i;
+    for (ULONG i = 0; i < SH_THEME_COUNT; i++) if (ShThemes[i].Style == Family && ShThemeAllowed(i)) Out[n++] = i;
+    return n;
+}
+
+/* the families this edition has themes in, in tab order */
+static ULONG Tabs(ULONG *Out)
+{
+    ULONG n = 0;
+    for (int i = 0; i < STYLE_COUNT; i++) {
+        BOOLEAN any = FALSE;
+        for (ULONG t = 0; t < SH_THEME_COUNT && !any; t++) any = ShThemes[t].Style == TabOrder[i] && ShThemeAllowed(t);
+        if (any) Out[n++] = TabOrder[i];
+    }
     return n;
 }
 static BOOLEAN ThumbsLoaded;
@@ -119,16 +131,17 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
              RGB(96, 110, 126));
     /* the five families as tabs */
     GdiFillRect(s, MakeRect(c.left + 16, c.top + 88, c.right - c.left - 32, 1), RGB(190, 204, 222));
-    for (int i = 0; i < STYLE_COUNT; i++) {
+    ULONG tabs[STYLE_COUNT], nt = Tabs(tabs);
+    for (int i = 0; i < (int)nt; i++) {
         RECT r = TabRect(c, i);
-        BOOLEAN cur = TabOrder[i] == Family, hot = w->Hot == EL_TAB + i;
+        BOOLEAN cur = tabs[i] == Family, hot = w->Hot == EL_TAB + i;
         if (cur) {
             GdiRoundRect(s, MakeRect(r.left, r.top, r.right - r.left, r.bottom - r.top + 2), 3, RGB(255, 255, 255), RGB(255, 255, 255));
             GdiRoundFrame(s, MakeRect(r.left, r.top, r.right - r.left, r.bottom - r.top + 4), 3, RGB(190, 204, 222));
             GdiFillRect(s, MakeRect(r.left + 1, r.bottom, r.right - r.left - 2, 2), RGB(255, 255, 255));
             GdiFillRect(s, MakeRect(r.left + 2, r.top, r.right - r.left - 4, 2), ShColors.Accent);
         } else if (hot) ShDrawSelection(s, r, FALSE, TRUE);
-        PCSTR n = ShStyleNames[TabOrder[i]];
+        PCSTR n = ShStyleNames[tabs[i]];
         PAPXFONT f = cur ? Apxw.FontUiBold : Apxw.FontUi;
         FontDraw(s, f, r.left + (r.right - r.left - FontMeasure(f, n)) / 2, r.top + 18, n, cur ? ShColors.Heading : RGB(60, 74, 92));
     }
@@ -193,7 +206,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    for (int i = 0; i < STYLE_COUNT; i++) { RECT r = TabRect(c, i); if (PtInRect(&r, x, y)) return EL_TAB + i; }
+    { ULONG tabs[STYLE_COUNT], nt = Tabs(tabs); for (int i = 0; i < (int)nt; i++) { RECT r = TabRect(c, i); if (PtInRect(&r, x, y)) return EL_TAB + i; } }
     ULONG list[SH_THEME_COUNT], n = FamilyThemes(list);
     for (ULONG i = 0; i < n; i++) { RECT r = TileRect(c, i); if (PtInRect(&r, x, y)) return EL_THEME + (int)list[i]; }
     RECT r = SliderHitRect(c);
@@ -242,7 +255,8 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         ShOpenWindow(targets[id - EL_LINK]);
         return;
     } else if (id >= EL_TAB && id < EL_TAB + STYLE_COUNT) {
-        Family = TabOrder[id - EL_TAB];
+        ULONG tabs[STYLE_COUNT], nt = Tabs(tabs);
+        if ((ULONG)(id - EL_TAB) < nt) Family = tabs[id - EL_TAB];
     } else if (id == EL_DEFAULTS) {
         if (ShSettings.Theme != SH_DEFAULT_THEME) ShApplyTheme(SH_DEFAULT_THEME, TRUE);
         Family = ShStyle;
@@ -256,7 +270,8 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
     /* Left / Right pick the previous / next theme */
     if (k->E0 && (k->Code == 0x4B || k->Code == 0x4D)) {
-        ULONG t = (ShSettings.Theme + (k->Code == 0x4D ? 1 : SH_THEME_COUNT - 1)) % SH_THEME_COUNT;
+        ULONG t = ShSettings.Theme;
+        do t = (t + (k->Code == 0x4D ? 1 : SH_THEME_COUNT - 1)) % SH_THEME_COUNT; while (!ShThemeAllowed(t) && t != ShSettings.Theme);
         ShApplyTheme(t, TRUE);
         Family = ShStyle;
         ShSaveSettings();

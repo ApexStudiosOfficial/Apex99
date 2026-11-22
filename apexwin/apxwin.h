@@ -97,7 +97,8 @@ typedef struct _APXW_GLOBALS {
     PSURFACE WallBlur;
     PSURFACE Scratch;
     PAPXFONT FontUi, FontUiBold, FontDisplay, FontSmall, FontMono;
-    PAPXIMAGE Cursor, Orb, OrbHot, OrbBig;
+    PAPXIMAGE Cursor, Orb, OrbHot, OrbBig, Logo;   /* Logo: the plain ApexOS mark (Milestone 22) */
+    PAPXIMAGE LogoBlack;                            /* the black mark: Setup and First Boot (the disc's boot files) */
     PAPXIMAGE CursorWE, CursorNS, CursorNWSE, CursorNESW;
     PVOID StartupWave, ClickWave;
     ULONG StartupWaveSize, ClickWaveSize;

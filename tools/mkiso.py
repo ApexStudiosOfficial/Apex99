@@ -11,8 +11,15 @@ CD sector address and size of every boot-time file (kernel, fonts,
 wallpaper, sounds ...). This plays the role of NT's boot.ini/SYSTEM
 hive boot-driver list.
 
+A bootable disc is also a "hybrid" image: its first 512 bytes (which a CD never
+reads) get an MBR that starts APXLDR from the image and a partition table over
+all of it, so the same .iso written to a USB drive (Rufus in DD Image mode, dd,
+balenaEtcher) starts the computer too. APXLDR then reads the whole image into
+memory, where the kernel finds it as the CD.
+
 usage: mkiso.py <staging-dir> <boot-image path inside staging, or - for a data disc> <out.iso>
        [--bootfiles file1,file2,...]   (paths inside staging, kernel first)
+       [--mbr APXHYB.BIN]              (the hybrid MBR for USB drives)
 """
 import os, sys, struct, time
 
@@ -113,7 +120,7 @@ def dir_record(lba, size, flags, ident_bytes, t):
     return bytes(rec)
 
 
-def build(staging, boot_rel, out_path, bootfiles):
+def build(staging, boot_rel, out_path, bootfiles, mbr_path=None):
     now = time.time()
     root = scan(staging)
 
@@ -267,7 +274,9 @@ def build(staging, boot_rel, out_path, bootfiles):
     tbl = at + 24                       # 'APXBOOTTABLE', count, sector shift, reserved
     max_entries = struct.unpack_from('<I', bdata, at + 12)[0]
     struct.pack_into('<I', bdata, at + 16, 11)   # 2048-byte sectors on a CD
-    assert len(bootfiles) <= max_entries, "too many boot files"
+    struct.pack_into('<I', bdata, at + 20, total)  # the whole disc, for a start from a USB drive
+    assert len(bootfiles) <= max_entries - (1 if mbr_path else 0), \
+        "too many boot files (a USB start needs one free entry for the disc image)"
     for idx, rel in enumerate(bootfiles):
         f = by_rel[rel.upper()]
         entry = tbl + idx * 48
@@ -297,6 +306,27 @@ def build(staging, boot_rel, out_path, bootfiles):
     struct.pack_into('<I', ent, 8, bf.lba)
     cat[32:64] = ent
     put(catalog_lba, cat)
+
+    if mbr_path:
+        with open(mbr_path, 'rb') as fh:
+            mbr = bytearray(fh.read()[:440].ljust(440, b'\x00'))
+        sig = mbr.find(b'APXHYB\x00\x00')
+        assert sig >= 0, "hybrid MBR signature not found"
+        dap = sig + 8
+        struct.pack_into('<H', mbr, dap + 2, boot_sectors_512)
+        struct.pack_into('<I', mbr, dap + 8, bf.lba * 4)
+        # padded to whole megabytes on the USB drive, like isohybrid does
+        img_bytes = (len(img) + 0xFFFFF) & ~0xFFFFF
+        img.extend(b'\x00' * (img_bytes - len(img)))
+        sectors = img_bytes // 512
+        def chs(lba):
+            c, h, s_ = lba // (64 * 32), (lba // 32) % 64, lba % 32 + 1
+            if c > 1023: return bytes([0xFE, 0xFF, 0xFF])
+            return bytes([h, ((c >> 2) & 0xC0) | s_, c & 0xFF])
+        part = bytes([0x80]) + chs(0) + bytes([0x17]) + chs(sectors - 1) + struct.pack('<II', 0, sectors)
+        sector0 = mbr + struct.pack('<I', (int(now) & 0xFFFFFFFF) ^ 0x41505853) + b'\x00\x00' + part + b'\x00' * 48 + b'\x55\xAA'
+        assert len(sector0) == 512
+        img[0:512] = sector0
 
     # Primary volume descriptor
     pvd = bytearray(SECTOR)
@@ -430,7 +460,12 @@ if __name__ == '__main__':
         i = args.index('--bootfiles')
         bootfiles = [b for b in args[i + 1].split(',') if b]
         del args[i:i + 2]
+    mbr = None
+    if '--mbr' in args:
+        i = args.index('--mbr')
+        mbr = args[i + 1]
+        del args[i:i + 2]
     if len(args) != 3:
         print(__doc__)
         sys.exit(1)
-    build(args[0], args[1], args[2], bootfiles)
+    build(args[0], args[1], args[2], bootfiles, mbr)

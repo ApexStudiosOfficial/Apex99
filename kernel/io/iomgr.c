@@ -14,6 +14,7 @@ extern NTSTATUS MouClassDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS I8042DriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS VBoxGuestDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS ApxAudDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
+extern NTSTATUS HdaDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS Ac97DriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS Sb16DriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
 extern NTSTATUS NullDriverEntry(PDRIVER_OBJECT, PUNICODE_STRING);
@@ -33,13 +34,14 @@ static const struct {
     PCSTR DisableSwitch;        /* boot option that skips this driver */
 } IopBootDrivers[] = {
     { L"\\Driver\\Null",      NullDriverEntry,      "Null device",                    "Starting system devices...", NULL },
-    { L"\\Driver\\ApxVid",    ApxVidDriverEntry,    "VESA linear framebuffer display", "Starting display...", NULL },
+    { L"\\Driver\\ApxVid",    ApxVidDriverEntry,    "Standard VGA display (VESA)", "Starting display...", NULL },
     { L"\\Driver\\Pci",       PciDriverEntry,       "PCI bus driver",                 "Scanning the PCI bus...", NULL },
     { L"\\Driver\\Kbdclass",  KbdClassDriverEntry,  "Keyboard class driver",          "Starting input devices...", NULL },
     { L"\\Driver\\Mouclass",  MouClassDriverEntry,  "Mouse class driver",             NULL, NULL },
     { L"\\Driver\\i8042prt",  I8042DriverEntry,     "i8042 keyboard and PS/2 mouse",  NULL, NULL },
     { L"\\Driver\\GuestIntegration", VBoxGuestDriverEntry, "Mouse integration",   NULL, "/NOMOUSEINTEGRATION" },
     { L"\\Driver\\ApxAudio",  ApxAudDriverEntry,    "ApexOS audio mixer",             "Starting audio...", "/NOSOUND" },
+    { L"\\Driver\\Hda",       HdaDriverEntry,       "Intel High Definition Audio",    NULL, "/NOSOUND" },
     { L"\\Driver\\Ac97",      Ac97DriverEntry,      "Intel ICH AC'97 audio",          NULL, "/NOSOUND" },
     { L"\\Driver\\Sb16",      Sb16DriverEntry,      "Creative Sound Blaster 16",      NULL, "/NOSOUND" },
     { L"\\FileSystem\\Cdfs",  CdfsDriverEntry,      "CD-ROM file system",             "Loading file systems...", "/NODISK" },
@@ -131,6 +133,7 @@ VOID IoInitSystem(VOID (*Progress)(PCSTR Text))
         }
     }
     if (!KeHasBootOption("/NODISK")) IoAssignHardDiskLetters(sysvol[0] ? sysvol : NULL);
+    VidStartGuestDisplay();                              /* VirtualBox's display driver, with Guest Additions */
     DbgPrint("Io: boot drivers started\n");
 }
 
