@@ -33,8 +33,6 @@ struct _SHWINDOW {
     BOOLEAN Minimized;
     BOOLEAN Maximized;
     BOOLEAN Snapped;            /* half-screen via Aero Snap */
-    UCHAR SnapL, SnapT, SnapR, SnapB;
-    BOOLEAN NoDarkFilter;       /* draws itself (games, pictures, Windows programs): dark mode leaves it alone */   /* a snap layout's zone, in twelfths of the work area (SnapR 0: a half by Aero Snap) */
     BOOLEAN FixedSize;
     BOOLEAN Dialog;             /* fixed size, close button only, no taskbar button */
     BOOLEAN Frameless;          /* no frame or title bar: the window draws all of itself (skinned programs) */
@@ -56,6 +54,8 @@ struct _SHWINDOW {
     BOOLEAN Elevated;           /* "Run as administrator": may change protected places (uac.c) */
     BOOLEAN WantKeyUp;          /* games: also send key releases */
     CHAR ElevTitle[96];
+    UCHAR SnapL, SnapT, SnapR, SnapB;   /* a snap layout's zone, in twelfths of the work area (SnapR 0: a half by Aero Snap) (Milestone 27) */
+    BOOLEAN NoDarkFilter;       /* draws itself (games, pictures, Windows programs): dark mode leaves it alone */
 #ifdef APEX_WOW64
     ULONG WowShadow;            /* WoW64: the 64-bit kernel's copy of this window (apexwin/wow64.c) */
 #endif
@@ -786,6 +786,8 @@ VOID     ShAcClick(int El, LONG x);
 VOID     ShAcSlide(LONG x);
 VOID     ShSetDarkApps(BOOLEAN On);
 VOID     ShSoundsForFamily(ULONG Style);      /* sound.c */
+extern ULONG ShDisplayScale;
+NTSTATUS ShSetDisplayScale(ULONG Percent);       /* shell.c: 100, 125, 150 or 200 */
 /* gadgets.c (Milestone 27) */
 extern PCSTR const ShGadgetNames[4];
 extern ULONG ShGadgetsShown;

@@ -107,6 +107,7 @@ typedef struct _APXW_GLOBALS {
     ULONG StartupWaveSize, ClickWaveSize;
     PDEVICE_OBJECT WaveDevice;
     FAST_MUTEX ScreenLock;      /* serializes access to the framebuffer */
+    ULONG Scale;                /* display scaling, percent (Milestone 27): Width/Height are Video's * 100 / Scale */
 } APXW_GLOBALS;
 extern APXW_GLOBALS Apxw;
 
@@ -114,6 +115,7 @@ VOID ApxwPresent(PSURFACE Src, RECT R);     /* copy to the framebuffer (no curso
 BOOLEAN ApxwPresentScaled(const ULONG *Src, LONG SrcW, LONG SrcH);   /* a picture straight to the whole screen, scaled (full-screen games) */
 VOID ApxwPlaySound(PVOID Wave, ULONG Size, ULONG Volume);
 NTSTATUS ApxwQueryModes(VIDEO_MODE_LIST *Out);
-NTSTATUS ApxwSetMode(ULONG Width, ULONG Height);   /* switches the display and recreates the back buffers */
+NTSTATUS ApxwSetMode(ULONG Width, ULONG Height);
+NTSTATUS ApxwSetScale(ULONG Percent);             /* 100, 125, 150, 200: recreates the back buffers */   /* switches the display and recreates the back buffers */
 
 #endif

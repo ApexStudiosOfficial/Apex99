@@ -1019,6 +1019,17 @@ static VOID CmdScreens(ARGS *A)
     else Out("The %s screen is now %s.\n", boot ? "boot" : "login", ShScreenStyleNames[n - 1]);
 }
 
+/* SCALE [100|125|150|200] (Milestone 27): display scaling, as in Display settings */
+static VOID CmdScale(ARGS *A)
+{
+    if (A->Count < 2) { Out("Display scaling is %u%%. SCALE 100, 125, 150 or 200 changes it.\n", Apxw.Scale); return; }
+    ULONG n = 0;
+    for (PCSTR q = A->V[1]; *q >= '0' && *q <= '9'; q++) n = n * 10 + (ULONG)(*q - '0');
+    NTSTATUS st = ShSetDisplayScale(n);
+    if (NT_SUCCESS(st)) { ShSaveSettings(); Out("Display scaling is now %u%%.\n", n); }
+    else Out(st == STATUS_INVALID_PARAMETER ? "Type SCALE 100, 125, 150 or 200.\n" : "That scale doesn't fit on this screen.\n");
+}
+
 static VOID CmdVol(ARGS *A)
 {
     WCHAR d = CurDrive;

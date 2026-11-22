@@ -1192,8 +1192,8 @@ static int W11HitTest(RECT m, LONG x, LONG y)
             }
         return 0;
     }
-    for (int i = 0; i < W11PinCount; i++) { r = W11PinRect(m, i); if (PtInRect(&r, x, y)) return W11_PINNED + i; }
-    for (int i = 0; i < W11RecCount; i++) { r = W11RecRect(m, i); if (PtInRect(&r, x, y)) return W11_RECOMMENDED + i; }
+    for (int i = 0; i < W11PinCount; i++) { r = W11PinRect(m, i); if (r.bottom <= W11Foot(m).top - 4 && PtInRect(&r, x, y)) return W11_PINNED + i; }
+    for (int i = 0; i < W11RecCount; i++) { r = W11RecRect(m, i); if (r.bottom <= W11Foot(m).top - 4 && PtInRect(&r, x, y)) return W11_RECOMMENDED + i; }
     return 0;
 }
 
@@ -1271,8 +1271,10 @@ static VOID W11Paint(PSURFACE s, RECT m, int Hot, int Pressed)
         /* Pinned */
         FontDraw(s, Apxw.FontUiBold, m.left + 40, m.top + 103, "Pinned", ink);
         W11Pill(s, W11HeadButton(m), "All apps", FALSE, Hot == W11_ALLAPPS);
+        LONG room = W11Foot(m).top - 4;            /* a short screen (display scaling): what fits */
         for (int i = 0; i < W11PinCount; i++) {
             RECT r = W11PinRect(m, i);
+            if (r.bottom > room) break;
             const SH_PROGRAM *p = &ShPrograms[W11Pins[i]];
             if (Hot == W11_PINNED + i) GdiRoundRect(s, r, 4, W11Hot(), W11Hot());
             GdiDrawImageScaled(s, *p->Icon, MakeRect(r.left + (r.right - r.left - 32) / 2, r.top + 10, 32, 32), 255);
@@ -1281,9 +1283,10 @@ static VOID W11Paint(PSURFACE s, RECT m, int Hot, int Pressed)
         }
         /* Recommended */
         RECT r0 = W11RecRect(m, 0);
-        FontDraw(s, Apxw.FontUiBold, m.left + 40, r0.top - 14, "Recommended", ink);
+        if (r0.bottom <= room) FontDraw(s, Apxw.FontUiBold, m.left + 40, r0.top - 14, "Recommended", ink);
         for (int i = 0; i < W11RecCount; i++) {
             RECT r = W11RecRect(m, i);
+            if (r.bottom > room) break;
             const SH_PROGRAM *p = &ShPrograms[W11Rec[i]];
             if (Hot == W11_RECOMMENDED + i) GdiRoundRect(s, r, 4, W11Hot(), W11Hot());
             GdiDrawImageScaled(s, *p->Icon, MakeRect(r.left + 10, r.top + 8, 32, 32), 255);

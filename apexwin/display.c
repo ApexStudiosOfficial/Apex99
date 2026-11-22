@@ -9,7 +9,7 @@ extern BOOLEAN Svga3dDx11Only;   /* drivers/video/svga3d.c */
 SHWINDOW DisplayWindow;
 static SHWINDOW KeepWindow;
 
-enum { DS_RES = EL_FIRST, DS_OK, DS_CANCEL, DS_APPLY, DS_ANIM, DS_FOLLOW, DS_3D, CMD_RES = 100 };
+enum { DS_RES = EL_FIRST, DS_OK, DS_CANCEL, DS_APPLY, DS_ANIM, DS_FOLLOW, DS_3D, DS_SCALE, CMD_RES = 100, CMD_SCALE = 200 };
 enum { KP_KEEP = EL_FIRST, KP_REVERT };
 
 static VIDEO_MODE_LIST Modes;
@@ -26,7 +26,7 @@ ULONG ShSavedResW, ShSavedResH;            /* [Display] in settings.ini */
 static ULONG CurrentIndex(VOID)
 {
     for (ULONG i = 0; i < Modes.Count; i++)
-        if (Modes.Modes[i].Width == (ULONG)Apxw.Width && Modes.Modes[i].Height == (ULONG)Apxw.Height) return i;
+        if (Modes.Modes[i].Width == Apxw.Video.Width && Modes.Modes[i].Height == Apxw.Video.Height) return i;
     return 0;
 }
 
@@ -38,6 +38,7 @@ static VOID ModeText(PCHAR Out, ULONG Size, ULONG i)
 
 /* ------------------------------------------------------------ the applet */
 static RECT ResRect(RECT c) { return MakeRect(c.left + 130, c.top + 220, 220, 26); }
+static RECT ScaleRect(RECT c) { return MakeRect(c.left + 130, c.top + 260, 220, 26); }
 static RECT OptRect(RECT c, int i) { return MakeRect(c.left + 36, c.top + 344 + i * 26, c.right - c.left - 60, 22); }
 static RECT Button(RECT c, int Id) { return MakeRect(c.right - 12 - (DS_APPLY - Id + 1) * 88 + 4, c.bottom - 38, 80, 26); }
 
@@ -66,8 +67,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDraw(s, Apxw.FontUi, c.left + 40, y + 28, "Resolution:", RGB(20, 20, 20));
     ModeText(b, sizeof(b), Pending < Modes.Count ? Pending : 0);
     ShDrawCombo(s, ResRect(c), b, w->Hot == DS_RES && Modes.CanChange, Modes.CanChange);
-    FontDraw(s, Apxw.FontUi, c.left + 40, y + 68, "Orientation:", RGB(150, 150, 150));
-    ShDrawCombo(s, MakeRect(c.left + 130, y + 50, 220, 26), "Landscape", FALSE, FALSE);
+    FontDraw(s, Apxw.FontUi, c.left + 40, y + 68, "Scale:", RGB(20, 20, 20));        /* display scaling (Milestone 27) */
+    _snprintf(b, sizeof(b), "%u%%%s", Apxw.Scale, Apxw.Scale == 100 ? " (Recommended)" : "");
+    ShDrawCombo(s, ScaleRect(c), b, w->Hot == DS_SCALE, Apxw.Video.BitsPerPixel == 32);
     if (!Modes.CanChange)
         FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display adapter can't change resolution while ApexOS is running.",
                     RGB(170, 90, 20), c.right - c.left - 60);
@@ -108,6 +110,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     UNREFERENCED_PARAMETER(w);
     RECT r = ResRect(c);
     if (PtInRect(&r, x, y)) return DS_RES;
+    r = ScaleRect(c);
+    if (PtInRect(&r, x, y)) return DS_SCALE;
     for (int i = 0; i < 3; i++) { r = OptRect(c, i); r.top += 12; r.bottom += 12; if (PtInRect(&r, x, y)) return DS_ANIM + i; }
     for (int id = DS_OK; id <= DS_APPLY; id++) { r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
     return 0;
@@ -125,8 +129,8 @@ static VOID Center(PSHWINDOW w)
 static VOID ApplyMode(BOOLEAN Close)
 {
     if (Pending >= Modes.Count || Pending == CurrentIndex()) { if (Close) ShCloseWindow(&DisplayWindow); return; }
-    OldW = (ULONG)Apxw.Width;
-    OldH = (ULONG)Apxw.Height;
+    OldW = Apxw.Video.Width;
+    OldH = Apxw.Video.Height;
     NTSTATUS st = ShChangeResolution(Modes.Modes[Pending].Width, Modes.Modes[Pending].Height);
     if (!NT_SUCCESS(st)) {
         CHAR m[200], why[96];
@@ -162,6 +166,16 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         }
         RECT r = ResRect(c);
         ShShowPopupMenu(w, m, MIN(Modes.Count, 16u), r.left, r.bottom + 1);
+    } else if (id == DS_SCALE && Apxw.Video.BitsPerPixel == 32) {
+        static SH_MENU_ITEM m[4];
+        static const PCSTR names[4] = { "100% (Recommended)", "125%", "150%", "200%" };
+        static const ULONG pct[4] = { 100, 125, 150, 200 };
+        int k = 0;
+        for (int i = 0; i < 4; i++)
+            if (pct[i] == 100 || (Apxw.Video.Width * 100 / pct[i] >= 800 && Apxw.Video.Height * 100 / pct[i] >= 600))
+                m[k++] = (SH_MENU_ITEM){ names[i], CMD_SCALE + (int)pct[i], FALSE, Apxw.Scale == pct[i], .Radio = TRUE };
+        RECT r = ScaleRect(c);
+        ShShowPopupMenu(w, m, (ULONG)k, r.left, r.bottom + 1);
     } else if (id == DS_ANIM) { ShAnimations = !ShAnimations; ShSaveSettings(); }
     else if (id == DS_FOLLOW && ShProductInstalled("Apex Guest Additions")) { ShAutoResize = !ShAutoResize; ShSaveSettings(); }
     else if (id == DS_3D) {
@@ -208,6 +222,11 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 static VOID Menu(PSHWINDOW w, int Cmd)
 {
     if (Cmd >= CMD_RES && Cmd < CMD_RES + (int)Modes.Count) Pending = (ULONG)(Cmd - CMD_RES);
+    else if (Cmd >= CMD_SCALE && Cmd <= CMD_SCALE + 200) {               /* applies at once, like Windows 10 */
+        NTSTATUS st = ShSetDisplayScale((ULONG)(Cmd - CMD_SCALE));
+        if (NT_SUCCESS(st)) { ShSaveSettings(); Center(w); }
+        else ShErrorBox(w, "Display", "That scale needs a bigger screen: it would leave less than 800 x 600 to work in.");
+    }
     ShInvalidateWindow(w);
 }
 
@@ -223,8 +242,8 @@ static VOID Opened(PSHWINDOW w)
     if (!NT_SUCCESS(ApxwQueryModes(&Modes)) || !Modes.Count) {
         Modes.Count = 1;
         Modes.CanChange = FALSE;
-        Modes.Modes[0].Width = (USHORT)Apxw.Width;
-        Modes.Modes[0].Height = (USHORT)Apxw.Height;
+        Modes.Modes[0].Width = (USHORT)Apxw.Video.Width;
+        Modes.Modes[0].Height = (USHORT)Apxw.Video.Height;
     }
     Pending = CurrentIndex();
 }
@@ -265,8 +284,8 @@ static VOID FinishKeep(BOOLEAN Keep)
         return;
     }
     if (Keep) {
-        ShSavedResW = (ULONG)Apxw.Width;
-        ShSavedResH = (ULONG)Apxw.Height;
+        ShSavedResW = Apxw.Video.Width;
+        ShSavedResH = Apxw.Video.Height;
         ShSaveSettings();
         if (CloseAfterKeep) ShCloseWindow(&DisplayWindow);
     } else {

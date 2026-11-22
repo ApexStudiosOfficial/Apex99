@@ -11,6 +11,43 @@ extern VOID DesktopThread(PVOID Context);
 
 /* ------------------------------------------------------------ presentation */
 
+/* display scaling (Milestone 27): the desktop is drawn at Width x Height and enlarged to the
+   screen as it's shown - smoothly (bilinear) at 125% and 150%, pixel for pixel doubled at 200% */
+static VOID PresentScaled(PSURFACE Src, RECT R, PUCHAR fb, ULONG pitch, BOOLEAN swap)
+{
+    ULONG sc = Apxw.Scale;
+    LONG pw = (LONG)Apxw.Video.Width, ph = (LONG)Apxw.Video.Height;
+    LONG x0 = MAX(0, (LONG)(R.left * sc / 100) - 1), y0 = MAX(0, (LONG)(R.top * sc / 100) - 1);
+    LONG x1 = MIN(pw, (LONG)((R.right * sc + 99) / 100) + 1), y1 = MIN(ph, (LONG)((R.bottom * sc + 99) / 100) + 1);
+    LONG sw = Src->Width, sh = Src->Height;
+    BOOLEAN night = ShNightLight;
+    for (LONG y = y0; y < y1; y++) {
+        PULONG dst = (PULONG)(fb + y * pitch);
+        LONG fy = (LONG)((ULONGLONG)y * 100 * 256 / sc) - (sc == 200 ? 0 : 128);       /* 8.8 fixed point, pixel centres */
+        if (fy < 0) fy = 0;
+        LONG sy = MIN(fy >> 8, sh - 1), sy1 = MIN(sy + 1, sh - 1), ty = sc == 200 ? 0 : fy & 255;
+        PULONG r0 = Src->Bits + sy * Src->Stride, r1 = Src->Bits + sy1 * Src->Stride;
+        for (LONG x = x0; x < x1; x++) {
+            LONG fx = (LONG)((ULONGLONG)x * 100 * 256 / sc) - (sc == 200 ? 0 : 128);
+            if (fx < 0) fx = 0;
+            LONG sx = MIN(fx >> 8, sw - 1), sx1 = MIN(sx + 1, sw - 1), tx = sc == 200 ? 0 : fx & 255;
+            ULONG c;
+            if (!tx && !ty) c = r0[sx];
+            else {
+                ULONG a = r0[sx], b = r0[sx1], cc = r1[sx], d = r1[sx1];
+                ULONG wa = (256 - tx) * (256 - ty), wb = tx * (256 - ty), wc = (256 - tx) * ty, wd = tx * ty;
+                ULONG rr = (((a >> 16) & 255) * wa + ((b >> 16) & 255) * wb + ((cc >> 16) & 255) * wc + ((d >> 16) & 255) * wd) >> 16;
+                ULONG gg = (((a >> 8) & 255) * wa + ((b >> 8) & 255) * wb + ((cc >> 8) & 255) * wc + ((d >> 8) & 255) * wd) >> 16;
+                ULONG bb = ((a & 255) * wa + (b & 255) * wb + (cc & 255) * wc + (d & 255) * wd) >> 16;
+                c = (rr << 16) | (gg << 8) | bb;
+            }
+            if (night) c = (c & 0xFF0000) | ((((c >> 8) & 255) * 225 >> 8) << 8) | ((c & 255) * 150 >> 8);
+            dst[x] = swap ? (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16) : c;
+        }
+    }
+    VidUpdate(x0, y0, x1 - x0, y1 - y0);
+}
+
 VOID ApxwPresent(PSURFACE Src, RECT R)
 {
     RECT full = { 0, 0, Apxw.Width, Apxw.Height };
@@ -27,6 +64,7 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
     PUCHAR fb = Apxw.Video.FrameBuffer;
     ULONG pitch = Apxw.Video.Pitch;
     BOOLEAN swap = Apxw.Video.RedPosition == 0 && Apxw.Video.BluePosition == 16;
+    if (Apxw.Scale > 100 && Apxw.Video.BitsPerPixel == 32) { PresentScaled(Src, R, fb, pitch, swap); return; }
     LONG w = R.right - R.left;
     if (Apxw.Video.BitsPerPixel == 32) {
         for (LONG y = R.top; y < R.bottom; y++) {
@@ -66,7 +104,7 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
    caller does it the ordinary way. */
 BOOLEAN ApxwPresentScaled(const ULONG *Src, LONG SW, LONG SH)
 {
-    LONG W = Apxw.Width, H = Apxw.Height;
+    LONG W = (LONG)Apxw.Video.Width, H = (LONG)Apxw.Video.Height;      /* the screen's own size (display scaling) */
     if (!Src || SW <= 0 || SH <= 0 || Apxw.Video.BitsPerPixel != 32) return FALSE;
     if (InbvFrameBuffer() != Apxw.Video.FrameBuffer) return FALSE;     /* a driver is taking over: the ordinary way */
     if (Apxw.Video.RedPosition == 0 && Apxw.Video.BluePosition == 16) return FALSE;
@@ -130,7 +168,8 @@ NTSTATUS ApxwSetMode(ULONG Width, ULONG Height)
 {
     PDEVICE_OBJECT dev = VideoDevice();
     if (!dev) return STATUS_NO_SUCH_DEVICE;
-    PSURFACE back = GdiCreateSurface(Width, Height), scratch = GdiCreateSurface(Width, Height);
+    ULONG sc = Apxw.Scale ? Apxw.Scale : 100, lw = Width * 100 / sc, lh = Height * 100 / sc;
+    PSURFACE back = GdiCreateSurface(lw, lh), scratch = GdiCreateSurface(lw, lh);
     if (!back || !scratch) {
         if (back) GdiFreeSurface(back);
         if (scratch) GdiFreeSurface(scratch);
@@ -151,12 +190,37 @@ NTSTATUS ApxwSetMode(ULONG Width, ULONG Height)
         GdiFreeSurface(Apxw.Scratch);
         Apxw.Back = back;
         Apxw.Scratch = scratch;
-        Apxw.Width = (LONG)Width;
-        Apxw.Height = (LONG)Height;
+        Apxw.Width = (LONG)lw;
+        Apxw.Height = (LONG)lh;
     }
     ExReleaseFastMutex(&Apxw.ScreenLock);
     if (!NT_SUCCESS(st)) { GdiFreeSurface(back); GdiFreeSurface(scratch); }
     return st;
+}
+
+NTSTATUS ApxwSetScale(ULONG Percent)
+{
+    if (Percent != 100 && Percent != 125 && Percent != 150 && Percent != 200) return STATUS_INVALID_PARAMETER;
+    if (Percent != 100 && Apxw.Video.BitsPerPixel != 32) return STATUS_NOT_SUPPORTED;
+    ULONG lw = Apxw.Video.Width * 100 / Percent, lh = Apxw.Video.Height * 100 / Percent;
+    if (Percent != 100 && (lw < 800 || lh < 600)) return STATUS_NOT_SUPPORTED;   /* like Windows: only scales that leave a usable desktop */
+    PSURFACE back = GdiCreateSurface(lw, lh), scratch = GdiCreateSurface(lw, lh);
+    if (!back || !scratch) {
+        if (back) GdiFreeSurface(back);
+        if (scratch) GdiFreeSurface(scratch);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    ExAcquireFastMutex(&Apxw.ScreenLock);
+    GdiFreeSurface(Apxw.Back);
+    GdiFreeSurface(Apxw.Scratch);
+    Apxw.Back = back;
+    Apxw.Scratch = scratch;
+    Apxw.Scale = Percent;
+    Apxw.Width = (LONG)lw;
+    Apxw.Height = (LONG)lh;
+    ExReleaseFastMutex(&Apxw.ScreenLock);
+    DbgPrint("Display: scaling %u%%: the desktop is %ux%u on a %ux%u screen\n", Percent, lw, lh, Apxw.Video.Width, Apxw.Video.Height);
+    return STATUS_SUCCESS;
 }
 
 /* ------------------------------------------------------------ init */
@@ -177,6 +241,7 @@ NTSTATUS ApxwInitialize(VOID)
     strcpy(Apxw.Video.AdapterName, "VESA compatible display adapter");
     Apxw.Width = fb->Width;
     Apxw.Height = fb->Height;
+    Apxw.Scale = 100;
 
     Apxw.Back = GdiCreateSurface(Apxw.Width, Apxw.Height);
     Apxw.Scratch = GdiCreateSurface(Apxw.Width, Apxw.Height);

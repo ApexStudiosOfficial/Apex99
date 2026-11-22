@@ -34,7 +34,9 @@ typedef struct {
     PTR32 Paint, HitTest, Click, Drag, Key, Wheel, Tick, Opened, ContextMenu, MenuCommand, QueryClose;
     BOOLEAN Elevated, WantKeyUp;
     CHAR ElevTitle[96];
-    UCHAR Pad2[2];
+    UCHAR SnapL, SnapT, SnapR, SnapB;
+    BOOLEAN NoDarkFilter;
+    UCHAR Pad2[1];
     ULONG WowShadow;
 } SHWINDOW32;
 

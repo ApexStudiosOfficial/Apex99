@@ -410,6 +410,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "AutoArrange")) ShSettings.DeskAutoArrange = v != 0;
         else if (!_stricmp(buf, "AutoHide")) ShTaskbar.AutoHide = v != 0;
         else if (!_stricmp(buf, "Width") && v >= 640 && v <= 4096) ShSavedResW = v;
+        else if (!_stricmp(buf, "Scale") && (v == 100 || v == 125 || v == 150 || v == 200)) ShDisplayScale = v;
         else if (!_stricmp(buf, "Height") && v >= 480 && v <= 4096) ShSavedResH = v;
         else if (!_stricmp(buf, "Accelerate3D")) ShAccelerate3d = v != 0;
         else if (!_stricmp(buf, "PointerSpeed") && v >= 1 && v <= 20) ShPointerSpeed = (LONG)v;
@@ -460,6 +461,7 @@ NTSTATUS ShSaveSettings(VOID)
                           ShSettings.DeskHideIcons ? 1 : 0, ShSettings.DeskAutoArrange ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "[Display]\r\n");
         if (ShSavedResW) n += _snprintf(text + n, sizeof(text) - n, "Width=%u\r\nHeight=%u\r\n", ShSavedResW, ShSavedResH);
+        n += _snprintf(text + n, sizeof(text) - n, "Scale=%u\r\n", ShDisplayScale);
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n"
@@ -1287,7 +1289,7 @@ static VOID HwCursorSync(VOID)
         VidDefineCursor(c->Bits, (ULONG)c->Width, (ULONG)c->Height, (ULONG)c->HotX, (ULONG)c->HotY);
         HwCursorImage = c;
     }
-    VidMoveCursor(ShMouseX, ShMouseY, CursorVisible);
+    VidMoveCursor(ShMouseX * (LONG)Apxw.Scale / 100, ShMouseY * (LONG)Apxw.Scale / 100, CursorVisible);
 }
 
 /* a full-screen game drew straight to the screen: the back buffer is behind; the drawn pointer needs it */
@@ -4065,23 +4067,44 @@ static VOID FollowHostWindow(VOID)
     if (NT_SUCCESS(ShChangeResolution(w, h))) DbgPrint("Shell: following the %s window, %ux%u\n", VidHostName(), w, h);
 }
 
-NTSTATUS ShChangeResolution(ULONG Width, ULONG Height)
+/* after the screen's size or its scaling changed: everything fitted to the new desktop size */
+static VOID ScreenChanged(VOID)
 {
-    if ((LONG)Width == W && (LONG)Height == H) return STATUS_SUCCESS;
-    ClosePopup();
-    if (MenuOpen) ToggleMenu(FALSE);
-    if (VolOpen) ToggleVolume(FALSE);
-    NTSTATUS st = ApxwSetMode(Width, Height);
-    if (!NT_SUCCESS(st)) return st;
-    W = (LONG)Width;
-    H = (LONG)Height;
+    W = Apxw.Width;
+    H = Apxw.Height;
     TbShown = TbH();
     RECT wa = ShWorkArea();
     for (int i = 0; i < WinCount; i++) FitWindowToScreen(Windows[i], wa);
     ShMouseX = MIN(ShMouseX, W - 1);
     ShMouseY = MIN(ShMouseY, H - 1);
     Dirty = (RECT){ 0, 0, 0, 0 };
-    InstallWallpaper(CurrentWallpaper(), FALSE);           /* rebuilds the wallpaper at the new size and repaints */
+    InstallWallpaper(CurrentWallpaper(), FALSE);
+}
+
+ULONG ShDisplayScale = 100;                       /* settings.ini [Display] Scale= (Milestone 27) */
+NTSTATUS ShSetDisplayScale(ULONG Percent)
+{
+    if (Percent == Apxw.Scale) { ShDisplayScale = Percent; return STATUS_SUCCESS; }
+    ClosePopup();
+    if (MenuOpen) ToggleMenu(FALSE);
+    NTSTATUS st = ApxwSetScale(Percent);
+    if (!NT_SUCCESS(st)) return st;
+    ShDisplayScale = Percent;
+    ScreenChanged();
+    HwCursorImage = NULL;
+    HwCursorSync();
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS ShChangeResolution(ULONG Width, ULONG Height)
+{
+    if (Width == Apxw.Video.Width && Height == Apxw.Video.Height) return STATUS_SUCCESS;
+    ClosePopup();
+    if (MenuOpen) ToggleMenu(FALSE);
+    if (VolOpen) ToggleVolume(FALSE);
+    NTSTATUS st = ApxwSetMode(Width, Height);
+    if (!NT_SUCCESS(st)) return st;
+    ScreenChanged();                                        /* rebuilds the wallpaper at the new size and repaints */
     DbgPrint("Shell: resolution %ux%u\n", Width, Height);
     return STATUS_SUCCESS;
 }
@@ -4153,7 +4176,7 @@ static VOID ApplyUserSettings(VOID)
     ULONG oldW = ShSavedResW, oldH = ShSavedResH;
     ShSavedResW = ShSavedResH = 0;
     ShLoadSettings();
-    if (ShSavedResW && ShSavedResH && ((LONG)ShSavedResW != W || (LONG)ShSavedResH != H)) {
+    if (ShSavedResW && ShSavedResH && (ShSavedResW != Apxw.Video.Width || ShSavedResH != Apxw.Video.Height)) {
         if (!NT_SUCCESS(ShChangeResolution(ShSavedResW, ShSavedResH))) InstallWallpaper(CurrentWallpaper(), FALSE);
     } else {
         if (!ShSavedResW) { ShSavedResW = oldW; ShSavedResH = oldH; }
@@ -4497,10 +4520,11 @@ VOID DesktopThread(PVOID Context)
 
     /* the saved screen resolution (the boot screens run at the loader's 1024 x 768) */
     BOOLEAN resized = FALSE;
-    if (ShSavedResW && ShSavedResH && ((LONG)ShSavedResW != W || (LONG)ShSavedResH != H) &&
+    if (ShDisplayScale != 100) ApxwSetScale(ShDisplayScale);   /* display scaling (Milestone 27): before the mode, which keeps it */
+    if (ShSavedResW && ShSavedResH && (ShSavedResW != Apxw.Video.Width || ShSavedResH != Apxw.Video.Height) &&
         NT_SUCCESS(ApxwSetMode(ShSavedResW, ShSavedResH))) {
-        W = (LONG)ShSavedResW;
-        H = (LONG)ShSavedResH;
+        W = Apxw.Width;
+        H = Apxw.Height;
         TbShown = TbH();
         RECT wa = ShWorkArea();
         for (int i = 0; i < WinCount; i++) FitWindowToScreen(Windows[i], wa);
