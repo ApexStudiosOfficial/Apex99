@@ -66,6 +66,10 @@ typedef struct _ATA_EXTENSION {
     BOOLEAN DiscChanged;            /* CD-ROM: the drive said UNIT ATTENTION (a new disc) since the last check */
     BOOLEAN DiscEmpty;              /* CD-ROM: the last check found no disc */
     PUCHAR RamImage;                /* CD-ROM: the disc image the boot manager read into memory (a USB boot) */
+    /* a disk or CD drive behind another controller (AHCI, NVMe: Milestone 23 / 37): its transfers */
+    PVOID Port;
+    NTSTATUS (*Transfer)(PVOID Port, BOOLEAN Write, ULONGLONG Lba, ULONG Count, PUCHAR Buf);
+    NTSTATUS (*Packet)(PVOID Port, UCHAR *Cdb, PUCHAR Buf, ULONG MaxBytes, PULONG Got, BOOLEAN Write);
 } ATA_EXTENSION, *PATA_EXTENSION;
 
 static ATA_CHANNEL AtaChannels[2] = { { 0x1F0, 0x3F6 }, { 0x170, 0x376 } };
@@ -890,6 +894,71 @@ NTSTATUS IoInitializeDisk(ULONG DiskNumber, PCSTR VolumeLabel)
     return IoFormatPartition(DiskNumber, num, VolumeLabel);
 }
 
+/* ------------------------------------------------------------ the crash record (Milestone 27)
+   KeBugCheckEx saves 8 KB about the stop in the 16 sectors in front of disk 0's first partition,
+   when the boot files Setup packed there (from sector 64, listed in APXLDR's boot table) leave
+   them free. At the stop it is written with polled I/O and no locks: nothing else runs. */
+static ULONGLONG AtaCrashLba;           /* 0 = no place for it */
+
+static VOID AtaFindCrashArea(VOID)
+{
+    if (!AtaDiskCount) return;
+    PDEVICE_OBJECT disk = AtaDisks[0];
+    PATA_EXTENSION dx = disk->DeviceExtension;
+    if (dx->SectorSize != 512) return;
+    PUCHAR buf = ExAllocatePoolWithTag(NonPagedPool, 0x8000, 'rCaA');
+    if (!buf) return;
+    ULONGLONG first = ~0ull;
+    if (NT_SUCCESS(AtaDoIo(disk, FALSE, 0, 512, buf)) && buf[510] == 0x55 && buf[511] == 0xAA)
+        for (ULONG p = 0; p < 4; p++) {
+            PUCHAR e = buf + 446 + p * 16;
+            ULONG start = *(PULONG)(e + 8), count = *(PULONG)(e + 12);
+            if (e[4] && count && start < first) first = start;
+        }
+    /* the boot files end where the boot table says (the loader itself is in sectors 1-63) */
+    ULONG end = 63;
+    if (first != ~0ull && NT_SUCCESS(AtaDoIo(disk, FALSE, 512, 0x7E00, buf)))
+        for (ULONG i = 0; i + 24 <= 0x7E00; i++) {
+            if (memcmp(buf + i, "APXBOOTTABLE", 12)) continue;
+            ULONG n = MIN(*(PULONG)(buf + i + 12), 63u);
+            for (ULONG k = 0; k < n && i + 24 + (k + 1) * 48 <= 0x7E00; k++) {
+                PUCHAR e = buf + i + 24 + k * 48;
+                ULONG lba = *(PULONG)e, size = *(PULONG)(e + 4);
+                if (size) end = MAX(end, lba + (size + 511) / 512);
+            }
+            break;
+        }
+    ExFreePool(buf);
+    if (first == ~0ull || first < (ULONGLONG)end + 16) return;
+    AtaCrashLba = first - 16;
+    DbgPrint("atapi: crash records go to disk 0 sectors %u-%u\n", (ULONG)AtaCrashLba, (ULONG)AtaCrashLba + 15);
+}
+
+NTSTATUS IoWriteCrashRecord(const CRASH_RECORD *Record)
+{
+    if (!AtaCrashLba || !AtaDiskCount) return STATUS_NOT_FOUND;
+    PATA_EXTENSION x = AtaDisks[0]->DeviceExtension;
+    if (x->Transfer) return x->Transfer(x->Port, TRUE, AtaCrashLba, sizeof(*Record) / 512, (PUCHAR)Record);
+    return AtaPioTransfer(x, TRUE, AtaCrashLba, sizeof(*Record) / 512, (PUCHAR)Record);
+}
+
+NTSTATUS IoReadCrashRecord(CRASH_RECORD *Record)
+{
+    if (!AtaCrashLba || !AtaDiskCount) return STATUS_NOT_FOUND;
+    NTSTATUS st = AtaDoIo(AtaDisks[0], FALSE, AtaCrashLba * 512, sizeof(*Record), (PUCHAR)Record);
+    if (!NT_SUCCESS(st)) return st;
+    if (memcmp(Record->Magic, "APXCRSH2", 8) || !Record->Version) return STATUS_NOT_FOUND;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS IoClearCrashRecord(VOID)
+{
+    if (!AtaCrashLba || !AtaDiskCount) return STATUS_NOT_FOUND;
+    UCHAR z[512];
+    memset(z, 0, sizeof(z));
+    return AtaDoIo(AtaDisks[0], TRUE, AtaCrashLba * 512, 512, z);
+}
+
 /* Started from a USB drive: the drive holds the disc image (a "hybrid" ISO that Rufus or dd wrote),
    and the boot manager read all of it into memory, because without a USB storage driver the drive
    can't be read once ApexOS runs. That image becomes CdRom0, so everything works as from the disc. */
@@ -941,6 +1010,7 @@ NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
 
     for (ULONG i = 0; i < AtaDiskCount; i++)
         AtaScanPartitions(AtaDisks[i]);
+    AtaFindCrashArea();
     /* CD drives get the letters after C: (C: stays reserved for the first hard disk) */
     for (ULONG i = 0; i < AtaCdRomCount; i++) {
         WCHAR name[32];

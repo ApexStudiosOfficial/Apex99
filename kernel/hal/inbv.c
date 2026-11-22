@@ -34,6 +34,20 @@ VOID InbvSetMode(PVOID FrameBuffer, ULONG Width, ULONG Height, ULONG Pitch)
     InbvPitch = Pitch;
 }
 
+/* the stop screen's painter (apexwin/crashscreen.c) draws into a surface of its own and hands it over */
+VOID InbvBltBuffer(const ULONG *Bits, ULONG Width, ULONG Height, ULONG Stride)
+{
+    if (!InbvFb || !Bits) return;
+    Width = MIN(Width, InbvWidth);
+    Height = MIN(Height, InbvHeight);
+    for (ULONG y = 0; y < Height; y++) {
+        const ULONG *s = Bits + y * Stride;
+        PUCHAR d = InbvFb + y * InbvPitch;
+        if (InbvBpp == 4) memcpy(d, s, Width * 4);
+        else for (ULONG x = 0; x < Width; x++, d += InbvBpp) { d[0] = (UCHAR)s[x]; d[1] = (UCHAR)(s[x] >> 8); d[2] = (UCHAR)(s[x] >> 16); }
+    }
+}
+
 static inline VOID PutPixel(ULONG x, ULONG y, ULONG rgb)
 {
     PUCHAR p = InbvFb + y * InbvPitch + x * InbvBpp;

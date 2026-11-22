@@ -90,6 +90,23 @@ typedef struct _BOOT_VIDEO_MODES {
     LUSHORT SavedWidth, SavedHeight;           /* EDITION.INI's Resolution=, as the boot manager read it */
 } BOOT_VIDEO_MODES;
 
+/*
+ * Milestone 35: started through UEFI (boot/efi/efildr.c). The UEFI boot manager left boot services
+ * and entered APXLDR as if the BIOS had, with this page filled in: where the firmware's ACPI tables
+ * are (there is no BIOS area to search) and what GOP said about the screen. Magic 0 on a BIOS start.
+ */
+#define LOADER_EFI_PHYS         (LOADER_BLOCK_PHYS + 3584)
+#define LOADER_EFI_MAGIC        0x31494645u   /* 'EFI1' */
+typedef struct _BOOT_EFI_INFO {
+    LULONG  Magic;
+    LULONG  FirmwareBits;                      /* 32 or 64: BOOTIA32.EFI or GRUBX64.EFI */
+    LULONGLONG Rsdp;                           /* physical address of the RSDP (ACPI 2.0 table if there was one) */
+    LULONGLONG SystemTable;                    /* EFI_SYSTEM_TABLE (runtime services only after exit) */
+    LULONG  SecureBoot;                        /* 1 when Secure Boot was on */
+    LULONG  GopMode;
+    char    FirmwareVendor[32];
+} BOOT_EFI_INFO;
+
 #pragma pack(pop)
 
 _Static_assert(sizeof(BOOT_FRAMEBUFFER) == 32, "fb layout");

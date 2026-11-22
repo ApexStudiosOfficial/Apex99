@@ -84,7 +84,7 @@ static VOID KiUnwaitThread(PKTHREAD t, NTSTATUS Status)
     t->WaitStatus = Status;
     /* like NT: a thread whose wait ends gets a short priority boost, so a sound or input
        thread that wakes up runs now instead of after a busy game thread's whole quantum */
-    if (t->BasePriority >= 1 && t->BasePriority < 15 && t->Priority < t->BasePriority + 2)
+    if (!t->NoBoost && t->BasePriority >= 1 && t->BasePriority < 15 && t->Priority < t->BasePriority + 2)
         t->Priority = (CHAR)MIN(t->BasePriority + 2, 15);
     KiReadyThread(t);
 }

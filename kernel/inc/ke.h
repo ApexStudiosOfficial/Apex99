@@ -176,6 +176,10 @@ typedef struct _KTHREAD {
     PVOID PxThread;                         /* POSIX threads: kernel/px's data */
     PVOID GlContext;                        /* Apex GL: the thread's current context */
     PVOID WowThread;                        /* WoW64: what 32-bit code sees of this thread (WOW_KTHREAD) */
+    ULONGLONG ReadySince;                   /* KeTickCount when it last became ready (starvation boosts) */
+    UCHAR HogQuanta;                        /* whole quanta run in a row without waiting */
+    BOOLEAN NoBoost;                        /* demoted for hogging: no more boosts */
+    BOOLEAN Starved;                        /* running on a starvation boost (back to base after one quantum) */
     UCHAR FpuArea[512 + 16];                /* x87/SSE state (FXSAVE), switched with the thread */
 } KTHREAD, ETHREAD, *PETHREAD;
 #endif
@@ -184,6 +188,8 @@ typedef struct _KTHREAD {
 #define LOW_REALTIME_PRIORITY   16
 #define HIGH_PRIORITY           31
 #define THREAD_PRIORITY_NORMAL  8
+
+extern volatile ULONG KeStarvationBoosts;   /* ready threads lifted after waiting too long (Milestone 27) */
 
 VOID    KeInitializeEvent(PKEVENT Event, EVENT_TYPE Type, BOOLEAN State);
 LONG    KeSetEvent(PKEVENT Event, KPRIORITY Increment, BOOLEAN Wait);
@@ -310,6 +316,8 @@ extern KPROCESSOR_INFO KeProcessorInfo;
 
 /* ------------------------------------------------------------ system info */
 extern PLOADER_PARAMETER_BLOCK KeLoaderBlock;
+extern BOOT_EFI_INFO KeEfiInfo;                    /* Magic == LOADER_EFI_MAGIC when started through UEFI */
+BOOLEAN KeBootedFromUefi(VOID);
 extern ULONG NtBuildNumber;
 extern const char *NtVersionString;
 
@@ -361,6 +369,10 @@ ULONGLONG KeQueryInterruptTimeNs(VOID);     /* ns since boot, from the PM timer 
 extern ULONG KiClockInterrupts;
 BOOLEAN HalpAcpiPowerOff(VOID);
 PVOID   HalpAcpiFindTable(PCSTR Signature);
+VOID    HalpAcpiReleaseSci(VOID);                 /* ACPICA took the SCI over (Milestone 35) */
+VOID    HalpAcpiSignalButtons(ULONG Bits);        /* 0x100 power, 0x200 sleep, from ACPICA's fixed events */
+ULONG   HalAcpiPollButtons(VOID);                 /* 1 = power button pressed, 2 = sleep button, 0 = neither */
+VOID    HalpAcpiReset(VOID);                      /* the FADT reset register (restart on real PCs) */
 
 /* ------------------------------------------------------------ Kd (debug output) */
 VOID  KdInitSystem(VOID);
@@ -391,5 +403,51 @@ ULONG   InbvScreenHeight(VOID);
 PVOID   InbvFrameBuffer(VOID);
 ULONG   InbvScreenPitch(VOID);
 VOID    InbvSetMode(PVOID FrameBuffer, ULONG Width, ULONG Height, ULONG Pitch);
+VOID    InbvBltBuffer(const ULONG *Bits, ULONG Width, ULONG Height, ULONG Stride);   /* 32-bit pixels, Stride in pixels */
+
+/* ------------------------------------------------------------ the stop screen and crash record (Milestone 27) */
+typedef struct _KE_PANIC_INFO {
+    ULONG Code;
+    PCSTR Name;                         /* IRQL_NOT_LESS_OR_EQUAL ... */
+    ULONG_PTR Parameters[4];
+    ULONG Percent;                      /* the crash record being saved: 0 - 100 */
+    ULONG SecondsLeft;                  /* until the restart; 0xFFFFFFFF: no restart (/NOREBOOTONCRASH) */
+    BOOLEAN Saved;                      /* the crash record reached the disk */
+    PCSTR Culprit;                      /* "Function+0x1A" of the code that stopped, or NULL */
+} KE_PANIC_INFO;
+typedef VOID (*PKE_PANIC_PAINTER)(const KE_PANIC_INFO *Info);
+extern PKE_PANIC_PAINTER KePanicPainter;    /* apexwin/crashscreen.c: the theme's stop screen */
+extern volatile BOOLEAN KeBugCheckInProgress;
+
+#define CRASH_FRAMES 16
+/* 8 KB, in the 16 sectors in front of disk 0's first partition (IoWriteCrashRecord) */
+typedef struct _CRASH_RECORD {
+    CHAR Magic[8];                      /* "APXCRSH2" */
+    ULONG Version;                      /* 1; 0 = cleared */
+    ULONG Code;
+    ULONGLONG Parameters[4];
+    USHORT Year, Month, Day, Hour, Minute, Second;
+    ULONGLONG UptimeMs;
+    ULONG Irql;
+    ULONG Bits;                         /* 32 or 64 */
+    CHAR Name[48];
+    CHAR Thread[32];
+    CHAR Detail[320];                   /* registers, or the failed assertion */
+    ULONG KernelStamp;                  /* the kernel's PE stamp: frames can be named by the same kernel only */
+    ULONG FrameCount;
+    ULONGLONG Frames[CRASH_FRAMES];
+    ULONG LogLength;
+    CHAR Log[0x1D98];                   /* the end of the kernel log */
+} __attribute__((packed)) CRASH_RECORD;
+_Static_assert(sizeof(CRASH_RECORD) == 0x2000, "the crash record is 16 sectors");
+
+/* kesym.c (Milestone 35): the kernel's function names, from APEXKRNL.SYM */
+ULONG    KeKernelStamp(VOID);
+BOOLEAN  KeIsKernelCode(ULONG_PTR Address);
+NTSTATUS KeLoadKernelSymbols(PCWSTR Path);
+BOOLEAN  KeLookupSymbol(ULONG_PTR Address, PCHAR Out, ULONG OutSize);
+BOOLEAN  KeLookupReturnAddress(ULONG_PTR Address, PCHAR Out, ULONG OutSize);
+ULONG_PTR KeFunctionStart(ULONG_PTR ReturnAddress);
+ULONG    KeCaptureStack(ULONG_PTR Sp, ULONG_PTR Pc, ULONGLONG *Frames, ULONG Max);
 
 #endif

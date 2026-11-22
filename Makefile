@@ -205,7 +205,7 @@ $(B)/obj/%.o: %.asm
 	$(NASM) -f $(NASMOBJ) $< -o $@
 
 # the TLS glue includes BearSSL's headers, which want <string.h>
-$(B)/obj/kernel/net/tls.o: KCFLAGS += -Iext/bearssl/libc
+$(B)/obj/kernel/net/tls.o $(B)/obj/kernel/net/tls13.o $(B)/obj/kernel/net/wlan.o: KCFLAGS += -Iext/bearssl/libc
 
 # BearSSL (ext/bearssl, MIT): an archive, so only the parts TLS uses get linked
 BR_C     := $(wildcard ext/bearssl/*.c)
@@ -334,6 +334,7 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $
 	cp $(B)/SPEECH.DLL $(B)/iso/APEX/SYSTEM32/SPEECH.DLL
 	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\n' > $(B)/iso/README.TXT
+	$(PY) tools/chkbootarea.py $(B)/iso
 	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
 
 # The edition discs (Milestone 20): the same system, marked by \APEX\EDITION.INI, so Setup takes
@@ -398,7 +399,6 @@ $(eval $(call PROGRAM,$(OFFDIR)/PUBLISH.EXE,$(wildcard office/publish/*.c) $(OFF
 $(eval $(call PROGRAM,$(OFFDIR)/NOTEBOOK.EXE,$(wildcard office/notebook/*.c) $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/BASE.EXE,$(wildcard office/base/*.c) $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/MAIL.EXE,$(wildcard office/mail/*.c) $(OFFICE_COMMON)))
-	$(PY) tools/chkbootarea.py $(B)/iso
 $(eval $(call PROGRAM,$(OFFDIR)/FORMS.EXE,office/forms/designer.c office/forms/formcore.c $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/FILLER.EXE,office/forms/filler.c office/forms/formcore.c $(OFFICE_COMMON)))
 $(eval $(call PROGRAM,$(OFFDIR)/WORKSPACE.EXE,$(wildcard office/workspace/*.c) $(OFFICE_COMMON)))

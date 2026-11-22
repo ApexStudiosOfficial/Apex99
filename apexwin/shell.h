@@ -293,6 +293,7 @@ VOID    StyDrawTray(PSURFACE s, RECT r);
 ULONG   StyTrayText(VOID);
 BOOLEAN StyTrayGlow(VOID);
 VOID    StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN Hot, BOOLEAN Small);
+VOID    StyDrawTaskItem(PSURFACE s, RECT b, PAPXIMAGE Icon, PCSTR Title, BOOLEAN Active, BOOLEAN Hot, int Count, BOOLEAN Minimized, BOOLEAN Small);
 VOID    StyDrawStart(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Open);
 PAPXIMAGE StyLogo(BOOLEAN Hot);              /* the ApexOS logo in the current theme family's style */
 BOOLEAN StyMenuCentered(VOID);
@@ -806,7 +807,9 @@ NTSTATUS ShChangeResolution(ULONG Width, ULONG Height);   /* shell.c: switch and
 typedef struct _SH_TASKBAR_SETTINGS {
     BOOLEAN AutoHide, Small, Top, Clock, Speaker, ShowDesktop;
     UCHAR MenuStyle;            /* SMS_*: the Start menu */
+    UCHAR Combine;              /* TBC_* (Milestone 25) */
 } SH_TASKBAR_SETTINGS;
+enum { TBC_ALWAYS, TBC_FULL, TBC_NEVER };   /* "Always combine, hide labels", "Combine when taskbar is full", "Never combine" */
 enum { SMS_DEFAULT, SMS_STANDARD, SMS_CLASSIC };   /* the theme's (Classic: Windows 95's), the theme's modern one, Classic */
 extern SH_TASKBAR_SETTINGS ShTaskbar;
 VOID ShApplyTaskbar(VOID);
@@ -1004,5 +1007,82 @@ VOID     ShGadgetToggle(int g);
 VOID     ShGadgetClick(int Hit);
 VOID     ShGadgetMove(int Hit, LONG X, LONG Y);
 VOID     StyDarkFilter(PSURFACE s, RECT r);
+
+/* ------------------------------------------------------------ Milestones 28 - 38 */
+/* power.c (Milestone 35): the battery, the lid and the battery flyout */
+#define PW_CHANGED      1
+#define PW_LID_SHUT     2
+#define PW_LID_OPENED   4
+BOOLEAN  PwTrayVisible(VOID);
+int      PwPercent(VOID);
+VOID     PwDrawBattery(PSURFACE s, LONG x, LONG y, LONG Width, ULONG Color, int Percent, BOOLEAN Charging, BOOLEAN Plugged);
+VOID     PwDrawTrayIcon(PSURFACE s, LONG x, LONG y, ULONG Color);
+RECT     PwFlyRect(RECT Tray, BOOLEAN Top, LONG ScreenW, LONG TaskbarEdge);
+int      PwFlyHit(RECT r, LONG x, LONG y);
+VOID     PwFlyClick(RECT r, int Element, LONG x);
+VOID     PwFlyPaint(PSURFACE s, RECT r);
+ULONG    PwTick(VOID);
+VOID     PwBrightnessChanged(VOID);
+/* vdesk.c (Milestone 36): virtual desktops, Task View and hot corners */
+enum { HC_NOTHING, HC_TASKVIEW, HC_DESKTOP, HC_START, HC_ACTION, HC_SAVER, HC_LOCK, HC_COUNT };
+extern ULONG ShDeskCount, ShCurDesk;
+extern BOOLEAN ShTaskbarAllDesks, ShAltTabAllDesks;
+extern UCHAR ShHotCorners[4];
+extern PCSTR const ShHotCornerNames[HC_COUNT];
+ULONG    ShWindowDesk(PSHWINDOW w);
+VOID     ShSetWindowDesk(PSHWINDOW w, ULONG Desk);
+BOOLEAN  ShOnCurrentDesk(PSHWINDOW w);
+VOID     ShSwitchDesktop(ULONG Desk);
+VOID     ShNewDesktop(BOOLEAN Go);
+VOID     ShCloseDesktop(ULONG Desk);
+VOID     ShMoveWindowToDesk(PSHWINDOW w, ULONG Desk, BOOLEAN Follow);
+BOOLEAN  ShVdKey(USHORT Code, BOOLEAN E0, BOOLEAN Shift);
+VOID     ShShowTaskView(VOID);
+VOID     ShHotCornerTick(BOOLEAN Busy);
+BOOLEAN  ShVdSetting(PCSTR Key, PCSTR Value);
+ULONG    ShVdWriteSettings(PCHAR Out, ULONG Size);
+VOID     ShShowOsd(PCSTR Text);                  /* the on-screen note in the middle ("Desktop 2", "Magnifier 200%"); NULL hides it */
+VOID     ShOsdPaint(PSURFACE s);
+VOID     ShVdTick(VOID);
+VOID     ShDesktopChanged(VOID);                 /* shell.c: windows came or went with a desktop switch */
+VOID     ShRunHotCorner(ULONG Action);           /* shell.c: HC_* */
+/* spotlight.c, quicklook.c (Milestone 36) */
+VOID     ShShowSearch(VOID);
+BOOLEAN  ShQuickLookOpen(VOID);
+VOID     ShQuickLook(PSHWINDOW From, PCWSTR File);
+VOID     ShQuickLookFollow(PCWSTR File);
+/* Ease of Access (Milestone 37): narrator/narrator.c, access.c */
+extern BOOLEAN ShNarratorOn;
+extern ULONG ShNarratorRate;
+extern PSHWINDOW ShFloatingWindow;           /* the On-Screen Keyboard: always on top, never takes the keyboard */
+VOID     ShSpeak(PCSTR Text);
+VOID     ShSpeakf(PCSTR Fmt, ...);
+VOID     ShSpeakStop(VOID);
+VOID     ShSetNarrator(BOOLEAN On);
+VOID     ShNarratorKey(PKEY_EVENT k);
+VOID     ShNarratorSpoken(PSHWINDOW w);
+BOOLEAN  ShMagnifierFollow(LONG x, LONG y);
+VOID     ShSetMagnifier(ULONG Zoom);
+VOID     ShSetFilter(ULONG Filter);
+VOID     ShToggleHighContrast(VOID);
+BOOLEAN  ShAccessKey(USHORT Code, BOOLEAN E0, BOOLEAN Ctrl, BOOLEAN Shift);
+BOOLEAN  ShAccessSetting(PCSTR Key, PCSTR Value);
+ULONG    ShAccessWriteSettings(PCHAR Out, ULONG Size);
+VOID     ShInjectKey(USHORT Code, BOOLEAN E0, BOOLEAN Up);     /* shell.c: a key as if typed (On-Screen Keyboard) */
+/* autoplay.c, firewall.c (Milestone 38) */
+BOOLEAN  ShReadAutorun(WCHAR Letter, PWCHAR Program, ULONG Chars, PCHAR Label, ULONG LabelSize);
+BOOLEAN  ShRunAutorun(WCHAR Letter);
+VOID     ShFirewallLoad(VOID);
+BOOLEAN  SmMatch(PCSTR Hay, PCSTR Needle);           /* startmenu.c: case-insensitive "contains" */
+/* shell.c */
+VOID     ShShowNetworkChooser(VOID);             /* the Windows 7 network chooser above the tray (Milestone 25) */
+BOOLEAN  ShIsPinnedToTaskbar(PCSTR Command);
+VOID     ShPinToTaskbar(PCSTR Command, BOOLEAN Pin);
+VOID     ShSleep(VOID);                          /* Milestone 35: the screen off, waiting for a key, the mouse or the power button */
+int      ShOpenWindows(PSHWINDOW *Out, int Max);
+/* style.c */
+BOOLEAN  StyOwnCaptionButtons(VOID);
+ULONG    StyClassicFace(VOID);
+ULONG    StyClassicHot(VOID);
 
 #endif

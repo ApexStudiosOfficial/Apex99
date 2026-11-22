@@ -42,6 +42,7 @@ typedef struct _GAMEWIN {
     BOOLEAN Focused, Captured, WantCapture, FullScreen, WantFullScreen, CursorHidden;
     BOOLEAN ButtonsDown;                /* a button went down inside: moves follow it out */
     BOOLEAN CloseRequested;
+    ULONGLONG CloseAskedAt, LastPresent;     /* Milestone 33 */
     /* Ctrl+Shift+F: frames per second, as made by the program and as shown */
     BOOLEAN ShowFps;
     ULONG Made, Shown, MadeFps, ShownFps;
@@ -49,9 +50,9 @@ typedef struct _GAMEWIN {
 } GAMEWIN;
 
 static GAMEWIN Games[MAX_GAMEWIN];
-    BOOLEAN CloseRequested;
-    ULONGLONG CloseAskedAt, LastPresent;     /* Milestone 33 */
+static KEVENT DesktopWake;
 static BOOLEAN GwReady;
+static VOID SetCapture(GAMEWIN *g, BOOLEAN On);
 
 /* requests for the desktop thread */
 enum { RQ_CREATE = 1, RQ_DESTROY, RQ_TITLE, RQ_FULLSCREEN, RQ_CAPTURE, RQ_SIZE, RQ_MSGBOX, RQ_CLIPGET, RQ_CLIPSET, RQ_OPENURL };

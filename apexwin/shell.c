@@ -22,6 +22,7 @@ typedef enum {
     HP_NONE, HP_DESKTOP, HP_DESKICON, HP_TASKBAR, HP_ORB, HP_TASKBTN, HP_SHOWDESK, HP_MENU, HP_MENU_ITEM,
     HP_WIN_TITLE, HP_WIN_CLOSE, HP_WIN_MAX, HP_WIN_MIN, HP_WIN_CLIENT, HP_WIN_EDGE, HP_POPUP, HP_SUBPOPUP,
     HP_SPEAKER, HP_VOLUME, HP_NETTRAY, HP_APPTRAY, HP_BALLOON,
+    HP_CLOCK, HP_GADGET, HP_ACTION, HP_PREVIEW, HP_SNAPLAYOUT, HP_BATTRAY, HP_BATFLY, HP_NETFLY,
 } HIT_PART;
 
 enum { EDGE_L = 1, EDGE_T = 2, EDGE_R = 4, EDGE_B = 8 };
@@ -31,6 +32,7 @@ enum {
     DESK_OPEN, DESK_OPENNOTEPAD, DESK_CUT, DESK_COPY, DESK_DELETE, DESK_RENAME, DESK_PROPERTIES,
     DESK_SOUNDS, DESK_DATETIME, DESK_MUTE, DESK_VOLUME, DESK_SHOWDESK, DESK_TBPROPS, DESK_CLOSEWIN, DESK_MINWIN, DESK_RESTOREWIN, DESK_RESOLUTION, DESK_TASKMGR, DESK_EMPTYGARBAGE, DESK_DELETENOW,
     DESK_AUTOARRANGE, DESK_SELECTALL, DESK_OPENLOCATION, DESK_DESKICON, DESK_DESKICON_LAST = DESK_DESKICON + 3,
+    DESK_GADGET, DESK_GADGET_LAST = DESK_GADGET + 3, DESK_PIN, DESK_UNPIN, DESK_NEWWINDOW, DESK_CLOSEALL,
 };
 enum { DK_COMPUTER, DK_USER, DK_EXPLORER, DK_SETUP, DK_GARBAGE, DK_ITEM };       /* desktop icon kinds (User, Explorer: Milestone 32) */
 typedef enum { CUR_ARROW, CUR_WE, CUR_NS, CUR_NWSE, CUR_NESW } CURSOR_KIND;
@@ -42,8 +44,50 @@ typedef struct _HIT {
     int Element;
 } HIT;
 
+/* taskbar items (Milestone 25): the pinned programs, then the running ones, each program's
+   windows on one button (or not: Taskbar Properties' "Combine taskbar buttons") */
+#define TB_MAX_ITEMS 40
+#define TB_MAX_WINS  16
+#define TB_MAX_PINS  12
+typedef struct _TB_ITEM {
+    const SH_PROGRAM *Prog;     /* pinned or recognised; NULL: a program of its own (an .EXE's window) */
+    PAPXIMAGE Icon;
+    PSHWINDOW Win[TB_MAX_WINS];
+    int N;
+    BOOLEAN Pinned;
+    RECT Rect;
+} TB_ITEM;
+static TB_ITEM TbItems[TB_MAX_ITEMS];
+static int TbItemCount;
+static BOOLEAN TbLabels;                     /* buttons with titles ("Never combine", or "when full" with room) */
+static int TbMenuItem = -1;                  /* the item whose button was right-clicked */
+static VOID LayoutItems(VOID);
+static RECT ItemRect(int i);
+static CHAR TbPins[TB_MAX_PINS][32];
+static int TbPinCount = -1;                  /* -1: never set, the defaults */
+static VOID SetPins(PCSTR List);
+static VOID PinsText(PCHAR Out, ULONG Size);
+
+/* taskbar previews, Aero Peek and snap layouts (Milestone 27) */
+#define PV_MAX 16
+static RECT PvRect;
+static int PvItem = -1, PvHot = -1, PvCount, PvPending = -1;
+static PSHWINDOW PvWin[PV_MAX];
+static PSURFACE PvThumb[PV_MAX];
+static ULONGLONG PvSince, PvLeftAt, PvHotSince, SdHotSince;
+static PSHWINDOW PeekWin;
+static BOOLEAN PeekAll;
+static BOOLEAN Peeking(VOID) { return PeekWin != NULL || PeekAll; }
+static PSHWINDOW SlWin;
+static RECT SlRect;
+static int PvHitTest(LONG x, LONG y);
+static int SlHitTest(LONG x, LONG y);
+static VOID DrawPreview(PSURFACE s);
+static VOID DrawSnapLayouts(PSURFACE s);
+static VOID DrawGhost(PSURFACE s, PSHWINDOW w);
+
 /* ------------------------------------------------------------ themes */
-const APX_THEME ShThemes[SH_THEME_COUNT] = {
+APX_THEME ShThemes[SH_THEME_COUNT] = {
     /* Aero */
     { "Aurora", "Green and gold light curving out of the dark", L"\\SystemRoot\\WEB\\AURORA.JPG", L"\\SystemRoot\\WEB\\THUMB1.AIM",
       { 28, 104, 176 }, { 8, 28, 52 }, { 40, 120, 215 }, STYLE_AERO, FALSE },
@@ -501,7 +545,7 @@ static VOID ShLoadSettingsFile(VOID)
     while (p < end) {
         PCHAR line = p;
         while (p < end && *p != '\n') p++;
-        CHAR buf[64];
+        CHAR buf[512];
         ULONG n = MIN((ULONG)(p - line), (ULONG)sizeof(buf) - 1);
         memcpy(buf, line, n);
         buf[n] = 0;
@@ -546,12 +590,15 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "Animations")) ShAnimations = v != 0;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
         else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
+        else if (!_stricmp(buf, "Combine") && v <= TBC_NEVER) ShTaskbar.Combine = (UCHAR)v;
+        else if (!_stricmp(buf, "Pins")) SetPins(eq + 1);
         else if (!_stricmp(buf, "Location")) ShTaskbar.Top = v == 1;
         else if (!_stricmp(buf, "Clock")) ShTaskbar.Clock = v != 0;
         else if (!_stricmp(buf, "VolumeIcon")) ShTaskbar.Speaker = v != 0;
         else if (!_stricmp(buf, "ShowDesktopButton")) ShTaskbar.ShowDesktop = v != 0;
         else if (!_stricmp(buf, "StartMenu") && v <= SMS_CLASSIC) ShTaskbar.MenuStyle = (UCHAR)v;
-        else if (!ShScreenSaverSetting(buf, eq + 1) && !ShAppearanceSetting(buf, eq + 1) && !ShStartMenuSetting(buf, eq + 1))
+        else if (!ShScreenSaverSetting(buf, eq + 1) && !ShAppearanceSetting(buf, eq + 1) && !ShStartMenuSetting(buf, eq + 1) &&
+                 !ShVdSetting(buf, eq + 1) && !ShAccessSetting(buf, eq + 1))
             ShSoundSetting(buf, eq + 1);
     }
     ExFreePool(data);
@@ -564,7 +611,7 @@ NTSTATUS ShSaveSettings(VOID)
     NTSTATUS st = ZwCreateFile(&h, L"C:\\ApexOS", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL);
     if (NT_SUCCESS(st)) {
         ZwClose(h);
-        CHAR text[2600];
+        CHAR text[4096];
         int n = _snprintf(text, sizeof(text),
                           "; ApexOS settings (the registry arrives later)\r\n"
                           "[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\nGlassIntensity=%u\r\nGlassTransparency=%u\r\n"
@@ -585,6 +632,13 @@ NTSTATUS ShSaveSettings(VOID)
         n += _snprintf(text + n, sizeof(text) - n, "[Taskbar]\r\nAutoHide=%u\r\nSmallButtons=%u\r\nLocation=%u\r\nClock=%u\r\n"
                        "VolumeIcon=%u\r\nShowDesktopButton=%u\r\nStartMenu=%u\r\n", ShTaskbar.AutoHide, ShTaskbar.Small, ShTaskbar.Top,
                        ShTaskbar.Clock, ShTaskbar.Speaker, ShTaskbar.ShowDesktop, ShTaskbar.MenuStyle);
+        if (TbPinCount >= 0) {
+            CHAR pins[TB_MAX_PINS * 34];
+            PinsText(pins, sizeof(pins));
+            n += _snprintf(text + n, sizeof(text) - n, "Combine=%u\r\nPins=%s\r\n", ShTaskbar.Combine, pins);
+        } else n += _snprintf(text + n, sizeof(text) - n, "Combine=%u\r\n", ShTaskbar.Combine);
+        n += (int)ShVdWriteSettings(text + n, sizeof(text) - n);
+        n += (int)ShAccessWriteSettings(text + n, sizeof(text) - n);
         n += (int)ShSoundWriteSettings(text + n, sizeof(text) - n);
         n += (int)ShScreenSaverWriteSettings(text + n, sizeof(text) - n);
         n += (int)ShAppearanceWriteSettings(text + n, sizeof(text) - n);
@@ -1099,26 +1153,164 @@ RECT ShClientRect(PSHWINDOW w)
     return (RECT){ w->Rect.left + FRAME, w->Rect.top + TITLE_H, w->Rect.right - FRAME, w->Rect.bottom - FRAME };
 }
 
-static int TaskButtonCount(VOID)
+/* ------------------------------------------------------------ taskbar items (Milestone 25) */
+static const PCSTR TbDefaultPins[] = { "fileexplorer.exe", "iexplore.exe", "wmplayer.exe" };
+
+/* "Pins=" in settings.ini: the programs' .exe names, | between them */
+static VOID SetPins(PCSTR List)
 {
-    int n = 0;
-    for (int i = 0; i < WinCount; i++) if (HasTaskButton(Windows[i])) n++;
-    return n;
+    TbPinCount = 0;
+    while (List && *List && TbPinCount < TB_MAX_PINS) {
+        PCSTR e = strchr(List, '|');
+        ULONG n = e ? (ULONG)(e - List) : (ULONG)strlen(List);
+        if (n && n < sizeof(TbPins[0])) {
+            memcpy(TbPins[TbPinCount], List, n);
+            TbPins[TbPinCount][n] = 0;
+            if (!_stricmp(TbPins[TbPinCount], "explorer.exe")) strcpy(TbPins[TbPinCount], "fileexplorer.exe");   /* the old default */
+            TbPinCount++;
+        }
+        List = e ? e + 1 : NULL;
+    }
 }
+
+static VOID PinsText(PCHAR Out, ULONG Size)
+{
+    ULONG n = 0;
+    Out[0] = 0;
+    for (int i = 0; i < TbPinCount; i++) n += (ULONG)_snprintf(Out + n, Size - n, "%s%s", i ? "|" : "", TbPins[i]);
+}
+
+static VOID EnsurePins(VOID)
+{
+    if (TbPinCount >= 0) return;
+    TbPinCount = 0;
+    for (ULONG i = 0; i < ARRAYSIZE(TbDefaultPins); i++)
+        if (ShFindProgram(TbDefaultPins[i])) strcpy(TbPins[TbPinCount++], TbDefaultPins[i]);
+}
+
+BOOLEAN ShIsPinnedToTaskbar(PCSTR Command)
+{
+    EnsurePins();
+    const SH_PROGRAM *p = ShFindProgram(Command);
+    for (int i = 0; i < TbPinCount; i++)
+        if (!_stricmp(TbPins[i], Command) || (p && ShFindProgram(TbPins[i]) == p)) return TRUE;
+    return FALSE;
+}
+
+VOID ShPinToTaskbar(PCSTR Command, BOOLEAN Pin)
+{
+    EnsurePins();
+    const SH_PROGRAM *p = ShFindProgram(Command);
+    if (!p) return;
+    if (Pin) {
+        if (ShIsPinnedToTaskbar(Command) || TbPinCount >= TB_MAX_PINS) return;
+        strncpy(TbPins[TbPinCount], p->Exe, sizeof(TbPins[0]) - 1);
+        TbPins[TbPinCount++][sizeof(TbPins[0]) - 1] = 0;
+    } else {
+        for (int i = 0; i < TbPinCount; i++)
+            if (ShFindProgram(TbPins[i]) == p) {
+                memmove(TbPins[i], TbPins[i + 1], (TbPinCount - i - 1) * sizeof(TbPins[0]));
+                TbPinCount--;
+                break;
+            }
+    }
+    ShSaveSettings();
+    ShInvalidate(MakeRect(0, 0, W, H));
+}
+
+/* the built-in program a window belongs to: the first in the list that opens it (so every
+   Explorer window is File Explorer's) */
+static const SH_PROGRAM *ProgramOf(PSHWINDOW w)
+{
+    for (ULONG i = 0; i < ShProgramCount; i++) if (ShPrograms[i].Window == w) return &ShPrograms[i];
+    return NULL;
+}
+
+static BOOLEAN SameProgram(const TB_ITEM *t, PSHWINDOW w, const SH_PROGRAM *p)
+{
+    if (p) return t->Prog == p;
+    return !t->Prog && t->N && t->Win[0]->Icon == w->Icon && w->Icon;     /* an .EXE's windows share its icon */
+}
+
+static int BuildItems(BOOLEAN Combine)
+{
+    EnsurePins();
+    TbItemCount = 0;
+    if (!ShSetupMode)
+        for (int i = 0; i < TbPinCount && TbItemCount < TB_MAX_ITEMS; i++) {
+            const SH_PROGRAM *p = ShFindProgram(TbPins[i]);
+            if (!p) continue;
+            TB_ITEM *t = &TbItems[TbItemCount++];
+            memset(t, 0, sizeof(*t));
+            t->Prog = p;
+            t->Icon = p->Icon ? *p->Icon : NULL;
+            t->Pinned = TRUE;
+        }
+    for (int i = 0; i < WinCount; i++) {
+        PSHWINDOW w = Windows[i];
+        if (!HasTaskButton(w) || !ShOnCurrentDesk(w)) continue;
+        const SH_PROGRAM *p = ProgramOf(w);
+        TB_ITEM *t = NULL;
+        for (int k = 0; k < TbItemCount && !t; k++)
+            if (SameProgram(&TbItems[k], w, p) && (Combine || TbItems[k].N == 0) && TbItems[k].N < TB_MAX_WINS) t = &TbItems[k];
+        if (!t) {
+            if (TbItemCount >= TB_MAX_ITEMS) continue;
+            t = &TbItems[TbItemCount++];
+            memset(t, 0, sizeof(*t));
+            t->Prog = p;
+            t->Icon = w->Icon;
+        }
+        if (!t->Icon) t->Icon = w->Icon;
+        t->Win[t->N++] = w;
+    }
+    return TbItemCount;
+}
+
+static LONG ItemW(VOID)
+{
+    if (!TbLabels) return ShTaskbar.Small && ShStyle != STYLE_FLUENT ? 34 : 44;
+    LONG x0 = OrbRect().right + (ShStyle == STYLE_CLASSIC ? 4 : 8), avail = TrayLeft() - x0 - 8;
+    return MIN(176, TbItemCount ? avail / TbItemCount - 4 : 176);
+}
+
+static VOID LayoutItems(VOID)
+{
+    /* "Combine when taskbar is full": labelled buttons while they fit at 120 px or more */
+    UCHAR mode = StyIconButtons() ? TBC_ALWAYS : ShTaskbar.Combine;
+    LONG orbRight = OrbRect().right;
+    TbLabels = mode != TBC_ALWAYS;
+    BuildItems(mode != TBC_NEVER);
+    if (mode == TBC_FULL) {
+        BuildItems(FALSE);
+        LONG avail = TrayLeft() - orbRight - 16;
+        if (TbItemCount && avail / TbItemCount < 120) BuildItems(TRUE);
+    }
+    LONG x = orbRight + (ShStyle == STYLE_CLASSIC ? 4 : TbLabels ? 8 : 0), bw = ItemW();
+    for (int i = 0; i < TbItemCount; i++) {
+        TbItems[i].Rect = TbLabels ? MakeRect(x, TbY() + 3, bw, TbH() - 6) : MakeRect(x, TbY() + 2, bw, TbH() - 4);
+        x += bw + (TbLabels ? 4 : 0);
+    }
+}
+
+static RECT ItemRect(int i)
+{
+    if (i < 0 || i >= TbItemCount) return MakeRect(0, 0, 0, 0);
+    return TbItems[i].Rect;
+}
+
+static int ItemOfWindow(PSHWINDOW w)
+{
+    for (int i = 0; i < TbItemCount; i++)
+        for (int k = 0; k < TbItems[i].N; k++) if (TbItems[i].Win[k] == w) return i;
+    return -1;
+}
+
+static int TaskButtonCount(VOID) { return BuildItems(TRUE); }     /* for the centred Fluent row (always combined) */
 
 static RECT TaskButtonRect(PSHWINDOW w)
 {
-    int slot = 0, open = 0;
-    for (int i = 0; i < WinCount; i++) {
-        if (!HasTaskButton(Windows[i])) continue;
-        if (Windows[i] == w) slot = open;
-        open++;
-    }
-    if (StyIconButtons()) return MakeRect(OrbRect().right + slot * 44, TbY() + 2, 44, TbH() - 4);
-    LONG x0 = OrbRect().right + (ShStyle == STYLE_CLASSIC ? 4 : 8);
-    LONG avail = TrayLeft() - x0 - 8;
-    LONG bw = MIN(176, open ? avail / open - 6 : 176);
-    return MakeRect(x0 + slot * (bw + 6), TbY() + 3, bw, TbH() - 6);
+    LayoutItems();
+    return ItemRect(ItemOfWindow(w));
 }
 
 VOID ShInvalidate(RECT r) { UnionRect(&Dirty, &r); }
@@ -1314,10 +1506,10 @@ static HIT HitTest(LONG x, LONG y)
     }
     if (PtInRect(&tb, x, y)) {
         h.Part = HP_TASKBAR;
-        for (int i = 0; i < WinCount; i++) {
-            if (!HasTaskButton(Windows[i])) continue;
-            RECT r = TaskButtonRect(Windows[i]);
-            if (PtInRect(&r, x, y)) { h.Part = HP_TASKBTN; h.Win = Windows[i]; }
+        LayoutItems();
+        for (int i = 0; i < TbItemCount; i++) {
+            RECT r = ItemRect(i);
+            if (PtInRect(&r, x, y)) { h.Part = HP_TASKBTN; h.Element = i; h.Win = TbItems[i].N ? TbItems[i].Win[0] : NULL; }
         }
         return h;
     }
@@ -1375,7 +1567,7 @@ static VOID InvalidateHit(HIT h)
 {
     switch (h.Part) {
     case HP_ORB: ShInvalidate(OrbRect()); break;
-    case HP_TASKBTN: ShInvalidate(TaskButtonRect(h.Win)); break;
+    case HP_TASKBTN: ShInvalidate(ItemRect(h.Element)); break;
     case HP_SHOWDESK: ShInvalidate(ShowDeskRect()); break;
     case HP_MENU_ITEM: SmInvalidateElement(MenuRect(), h.Element); break;
     case HP_DESKICON: ShInvalidate(DeskIconRect(h.Element)); break;
@@ -1782,10 +1974,14 @@ static VOID DrawTaskbar(PSURFACE s)
 
     PSHWINDOW top = TopWindow();
     while (top && top->Owner) top = top->Owner;          /* a dialog's owner keeps its button lit */
-    for (int i = 0; i < WinCount; i++) {
-        PSHWINDOW w = Windows[i];
-        if (!HasTaskButton(w)) continue;
-        StyDrawTaskButton(s, TaskButtonRect(w), w, w == top, Hot.Part == HP_TASKBTN && Hot.Win == w, ShTaskbar.Small);
+    LayoutItems();
+    for (int i = 0; i < TbItemCount; i++) {
+        TB_ITEM *t = &TbItems[i];
+        BOOLEAN active = FALSE, allMin = t->N > 0;
+        for (int k = 0; k < t->N; k++) { if (t->Win[k] == top) active = TRUE; if (!t->Win[k]->Minimized) allMin = FALSE; }
+        PCSTR title = t->N == 1 ? ShTitle(t->Win[0]) : t->Prog ? t->Prog->Name : t->N ? ShTitle(t->Win[0]) : "";
+        StyDrawTaskItem(s, t->Rect, t->Icon, TbLabels ? title : NULL, active, Hot.Part == HP_TASKBTN && Hot.Element == i,
+                        t->N, allMin, ShTaskbar.Small);
     }
     ULONG trayInk = StyTrayText();
     BOOLEAN glow = StyTrayGlow();
@@ -3035,6 +3231,16 @@ static VOID DesktopCommand(int Cmd)
     case DESK_TBPROPS: ShOpenWindow(&TaskbarPropsWindow); break;
     case DESK_DATETIME: ShOpenWindow(&DateTimeWindow); break;
     case DESK_CLOSEWIN: if (TbMenuWin && TbMenuWin->Open) ShRequestClose(TbMenuWin); break;
+    case DESK_PIN: case DESK_UNPIN: case DESK_NEWWINDOW: case DESK_CLOSEALL:
+        if (TbMenuItem < 0 || TbMenuItem >= TbItemCount) break;
+        if (Cmd == DESK_CLOSEALL) {
+            TB_ITEM t = TbItems[TbMenuItem];
+            for (int k = 0; k < t.N; k++) if (t.Win[k]->Open) ShRequestClose(t.Win[k]);
+        } else if (TbItems[TbMenuItem].Prog) {
+            if (Cmd == DESK_NEWWINDOW) ShLaunchProgram(TbItems[TbMenuItem].Prog);
+            else ShPinToTaskbar(TbItems[TbMenuItem].Prog->Exe, Cmd == DESK_PIN);
+        }
+        break;
     case DESK_MINWIN: if (TbMenuWin && TbMenuWin->Open) MinimizeWindow(TbMenuWin); break;
     case DESK_RESTOREWIN: if (TbMenuWin && TbMenuWin->Open) ShOpenWindow(TbMenuWin); break;
     case DESK_VOLUME: ToggleVolume(TRUE); break;
@@ -3445,11 +3651,19 @@ static VOID ActivateHit(HIT h, BOOLEAN Dbl, LONG x, LONG y)
     switch (h.Part) {
     case HP_ORB: ToggleMenu(!MenuOpen); break;
     case HP_SHOWDESK: ShowDesktop(); break;
-    case HP_TASKBTN:
+    case HP_TASKBTN: {
+        if (h.Element < 0 || h.Element >= TbItemCount) break;
+        TB_ITEM *t = &TbItems[h.Element];
+        if (!t->N) { if (t->Prog) ShLaunchProgram(t->Prog); break; }      /* a pinned program that isn't running */
+        if (t->N > 1) {                                                    /* several: the previews list them */
+            if (PvItem == h.Element) PvClose(); else PvOpen(h.Element);
+            break;
+        }
         if (h.Win->Minimized) ShOpenWindow(h.Win);
         else if (ShIsActive(h.Win)) MinimizeWindow(h.Win);
         else BringToFront(h.Win);
         break;
+    }
     case HP_WIN_CLOSE: ShRequestClose(h.Win); break;
     case HP_WIN_MAX: ToggleMaximize(h.Win); break;
     case HP_WIN_MIN: MinimizeWindow(h.Win); break;
@@ -4193,14 +4407,27 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
                 h.Win->ContextMenu(h.Win, h.Element, ShMouseX, ShMouseY);
             } else if (h.Part == HP_DESKTOP || h.Part == HP_DESKICON) {
                 DesktopContextMenu(h.Part == HP_DESKICON ? h.Element : -1, ShMouseX, ShMouseY);
-            } else if (h.Part == HP_TASKBTN && h.Win) {
-                static SH_MENU_ITEM m[3];
+            } else if (h.Part == HP_TASKBTN && h.Element >= 0 && h.Element < TbItemCount) {
+                /* Windows 7's jump list, the short of it: the program, pin or unpin, close */
+                static SH_MENU_ITEM m[7];
+                TB_ITEM *t = &TbItems[h.Element];
+                ULONG n = 0;
+                TbMenuItem = h.Element;
                 TbMenuWin = h.Win;
-                m[0] = h.Win->Minimized ? (SH_MENU_ITEM){ "Restore", DESK_RESTOREWIN, .Bold = TRUE }
-                                        : (SH_MENU_ITEM){ "Minimize", DESK_MINWIN };
-                m[1] = (SH_MENU_ITEM){ NULL, 0 };
-                m[2] = (SH_MENU_ITEM){ "Close window", DESK_CLOSEWIN };
-                ShShowPopupMenu(NULL, m, 3, ShMouseX, ShMouseY);
+                if (t->Prog) m[n++] = (SH_MENU_ITEM){ t->Prog->Name, DESK_NEWWINDOW, .Bold = t->N == 0 };
+                if (t->Prog && !ShSetupMode)
+                    m[n++] = ShIsPinnedToTaskbar(t->Prog->Exe) ? (SH_MENU_ITEM){ "Unpin this program from taskbar", DESK_UNPIN }
+                                                               : (SH_MENU_ITEM){ "Pin this program to taskbar", DESK_PIN };
+                if (t->N == 1) {
+                    if (n) m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+                    m[n++] = h.Win->Minimized ? (SH_MENU_ITEM){ "Restore", DESK_RESTOREWIN, .Bold = TRUE }
+                                              : (SH_MENU_ITEM){ "Minimize", DESK_MINWIN };
+                    m[n++] = (SH_MENU_ITEM){ "Close window", DESK_CLOSEWIN };
+                } else if (t->N > 1) {
+                    if (n) m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+                    m[n++] = (SH_MENU_ITEM){ "Close all windows", DESK_CLOSEALL };
+                }
+                if (n) ShShowPopupMenu(NULL, m, n, ShMouseX, ShMouseY);
             } else if (h.Part == HP_TASKBAR || h.Part == HP_ORB || h.Part == HP_SHOWDESK) {
                 static const SH_MENU_ITEM m[] = { { "Show the desktop", DESK_SHOWDESK }, { NULL, 0 }, { "Start Task Manager", DESK_TASKMGR },
                                                   { NULL, 0 }, { "Properties", DESK_TBPROPS } };

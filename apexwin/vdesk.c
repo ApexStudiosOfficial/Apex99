@@ -150,7 +150,7 @@ static VOID Build(VOID)
     /* a grid that fits under the desktops */
     LONG top = 28 + CARD_H + 50, availW = Apxw.Width - 80, availH = Apxw.Height - top - 60;
     int cols = 1;
-    while (cols < TvCount && (TvCount + cols - 1) / cols * 1.0 * availW / cols > availH * 1.6) cols++;
+    while (cols < TvCount && (LONG)((TvCount + cols - 1) / cols) * availW * 10 / cols > availH * 16) cols++;   /* no floating point in the kernel */
     cols = MIN(cols, 4);
     int rows = (TvCount + cols - 1) / cols;
     LONG cw = MIN(360, availW / cols - 28), ch = MIN(260, availH / rows - 44);

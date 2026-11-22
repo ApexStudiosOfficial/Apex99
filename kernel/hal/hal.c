@@ -384,6 +384,7 @@ VOID HalReturnToFirmware(int Routine)
         HalpAcpiPowerOff();
         for (;;) __halt();                   /* no ACPI: caller showed "safe to turn off" */
     }
+    HalpAcpiReset();                         /* the FADT's reset register first: what real PCs want */
     /* reboot: pulse the reset line through the keyboard controller */
     for (int i = 0; i < 0x10000; i++)
         if (!(READ_PORT_UCHAR(0x64) & 0x02)) break;

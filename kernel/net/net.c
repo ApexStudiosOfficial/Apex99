@@ -285,6 +285,7 @@ static struct { BOOLEAN Waiting, Answered; ULONG Ip; USHORT Id, Seq; UCHAR Ttl; 
 static VOID IcmpInput(ULONG Src, PUCHAR p, ULONG n, UCHAR Ttl)
 {
     if (n < 8 || NetChecksum(p, n, 0) != 0) return;
+    if (p[0] == 8 && !NetFwAllowPingFrom(Src)) return;    /* Apex Firewall (Milestone 38) */
     if (p[0] == 8) {                                       /* echo request: answer it */
         UCHAR r[1480];
         if (n > sizeof(r)) return;
@@ -350,6 +351,7 @@ NTSTATUS NetUdpSend(ULONG Dst, USHORT SrcPort, USHORT DstPort, PVOID Data, ULONG
     memcpy(p + 8, Data, Length);
     USHORT c = NetChecksum(p, 8 + Length, NetPseudoSum(NetCfg.Address, Dst, 17, 8 + Length));
     PUT16(p + 6, c ? c : 0xFFFF);
+    NetFwUdpSent(SrcPort);                                 /* its replies get through the firewall */
     return NetIpSend(Dst, 17, p, 8 + Length);
 }
 
@@ -371,7 +373,7 @@ NTSTATUS NetUdpBind(USHORT Port, NET_UDP_HANDLER Handler)
         }
     if (!Handler) return STATUS_SUCCESS;
     for (int i = 0; i < UDP_HANDLERS; i++)
-        if (!UdpPorts[i].Port) { UdpPorts[i].Handler = Handler; UdpPorts[i].Port = Port; return STATUS_SUCCESS; }
+        if (!UdpPorts[i].Port) { UdpPorts[i].Handler = Handler; UdpPorts[i].Port = Port; NetFwListening(17, Port); return STATUS_SUCCESS; }
     return STATUS_INSUFFICIENT_RESOURCES;
 }
 ULONG NetBroadcastAddress(VOID)
@@ -387,6 +389,7 @@ VOID NetUdpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
     ULONG len = GET16(p + 4);
     if (len < 8 || len > n) return;
     USHORT dport = GET16(p + 2);
+    if (!NetFwAllowUdp(Src, dport)) return;
     for (int i = 0; i < UDP_HANDLERS; i++)
         if (UdpPorts[i].Port == dport) { UdpPorts[i].Handler(Src, GET16(p), p + 8, len - 8); return; }
 }

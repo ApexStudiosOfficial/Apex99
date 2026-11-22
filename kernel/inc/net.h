@@ -38,6 +38,94 @@ BOOLEAN  RtlStart(PPCI_DEVICE_INFO Pci);          /* Realtek RTL8111/8168, 8125,
 BOOLEAN  RtlSupports(USHORT VendorId, USHORT DeviceId);
 #ifndef KeMemoryBarrier
 #define KeMemoryBarrier() __sync_synchronize()
+
+/* ------------------------------------------------------------ Apex Firewall (firewall.c, Milestone 38)
+   Connections and datagrams from other computers reach only the ports a rule allows; replies to
+   what this computer sent always get through, and so does everything from itself. */
+typedef struct _NET_FW_RULE {
+    USHORT Port;
+    UCHAR Protocol;                 /* 6 TCP, 17 UDP, 0 both */
+    BOOLEAN Allow;
+    CHAR Name[56];
+} NET_FW_RULE;
+#define NET_FW_MAX_RULES 64
+extern BOOLEAN NetFwEnabled;
+extern BOOLEAN NetFwAllowPing;
+extern ULONG NetFwBlocked;
+/* a program started listening on a port no rule mentions (the desktop asks: allow or keep blocking) */
+typedef VOID (*NET_FW_LISTEN_HOOK)(UCHAR Protocol, USHORT Port);
+extern NET_FW_LISTEN_HOOK NetFwListenHook;
+BOOLEAN  NetFwAllowTcp(ULONG Remote, USHORT LocalPort);       /* a SYN came in */
+BOOLEAN  NetFwAllowUdp(ULONG Remote, USHORT LocalPort);
+BOOLEAN  NetFwAllowPingFrom(ULONG Remote);
+VOID     NetFwUdpSent(USHORT LocalPort);                      /* replies to it are let in for 2 minutes */
+VOID     NetFwListening(UCHAR Protocol, USHORT Port);
+ULONG    NetFwRuleCount(VOID);
+BOOLEAN  NetFwGetRule(ULONG Index, NET_FW_RULE *Out);
+BOOLEAN  NetFwSetRule(const NET_FW_RULE *Rule);              /* adds, or replaces the one for the same port and protocol */
+BOOLEAN  NetFwRemoveRule(ULONG Index);
+
+/* ------------------------------------------------------------ Wi-Fi (wlan.c, Milestone 25)
+   WPA2-Personal (and open networks) for any wireless adapter that registers here: a simulated one
+   (F8, "Start with simulated Wi-Fi") until a real chip's driver can join networks. */
+typedef enum { WLAN_NO_ADAPTER, WLAN_RADIO_OFF, WLAN_DISCONNECTED, WLAN_SCANNING, WLAN_ASSOCIATING,
+               WLAN_AUTHENTICATING, WLAN_CONNECTED } WLAN_STATE;
+enum { WLAN_SEC_OPEN, WLAN_SEC_WEP, WLAN_SEC_WPA2_PSK, WLAN_SEC_WPA3, WLAN_SEC_ENTERPRISE };
+typedef struct _WLAN_NETWORK {
+    CHAR Ssid[33];
+    UCHAR Bssid[6];
+    UCHAR Security;                 /* WLAN_SEC_* */
+    UCHAR Channel;
+    LONG Rssi;                      /* dBm */
+    ULONG Bars;                     /* 0 - 5 */
+    BOOLEAN Saved;                  /* a profile remembers it */
+} WLAN_NETWORK;
+typedef struct _WLAN_STATUS {
+    WLAN_STATE State;
+    CHAR AdapterName[64];
+    CHAR HardwareNote[160];         /* a card found that can't be used yet, and why */
+    CHAR Ssid[33];
+    ULONG Bars;
+    BOOLEAN Simulated;
+    NTSTATUS LastError;             /* why the last connection failed (STATUS_WRONG_PASSWORD ...) */
+} WLAN_STATUS;
+/* what a wireless driver gives the stack (it hands 802.3 frames to NetIndicateReceive itself) */
+typedef struct _WLAN_ADAPTER {
+    CHAR Name[64];
+    BOOLEAN Simulated;
+    PVOID Context;
+    NTSTATUS (*Scan)(struct _WLAN_ADAPTER *A);                                     /* results: WlanIndicateScanResult/Done */
+    NTSTATUS (*Associate)(struct _WLAN_ADAPTER *A, const WLAN_NETWORK *Net);       /* then WlanIndicateAssociated */
+    VOID     (*Disassociate)(struct _WLAN_ADAPTER *A);
+    NTSTATUS (*SendEapol)(struct _WLAN_ADAPTER *A, PVOID Frame, ULONG Length);     /* an 802.1X frame, unencrypted */
+    NTSTATUS (*SetKey)(struct _WLAN_ADAPTER *A, BOOLEAN Group, ULONG KeyIndex, const UCHAR *Key, ULONG KeyLength);
+    PNET_ADAPTER Net;               /* the Ethernet-like side the IP stack sends through */
+} WLAN_ADAPTER, *PWLAN_ADAPTER;
+NTSTATUS WlanRegisterAdapter(PWLAN_ADAPTER Adapter);
+VOID     WlanNoteHardware(PCSTR Name, PCSTR Note);              /* a card that was found but can't be used */
+VOID     WlanIndicateScanResult(PWLAN_ADAPTER A, const WLAN_NETWORK *Net);
+VOID     WlanIndicateScanDone(PWLAN_ADAPTER A);
+VOID     WlanIndicateAssociated(PWLAN_ADAPTER A, const UCHAR *Bssid);
+VOID     WlanIndicateDisconnected(PWLAN_ADAPTER A);
+VOID     WlanIndicateEapol(PWLAN_ADAPTER A, PVOID Frame, ULONG Length);
+BOOLEAN  WlanEapolFromNet(PVOID Frame, ULONG Length);           /* net.c: an EtherType 0x888E frame */
+VOID     WlanInitialize(VOID);
+VOID     WlanQueryStatus(WLAN_STATUS *Out);
+ULONG    WlanGetNetworks(WLAN_NETWORK *Out, ULONG Max);         /* strongest first */
+NTSTATUS WlanScan(VOID);
+BOOLEAN  WlanHasProfile(PCSTR Ssid);
+NTSTATUS WlanConnect(PCSTR Ssid, PCSTR Passphrase, BOOLEAN Remember);   /* Passphrase NULL: the saved profile's key */
+VOID     WlanRememberOpen(PCSTR Ssid);
+VOID     WlanForget(PCSTR Ssid);
+VOID     WlanDisconnect(VOID);
+extern ULONG WlanGeneration;                                     /* bumped when anything shown changed */
+/* the crypto (checked against the 802.11i test vectors in the self-tests) */
+VOID     WlanPassphraseToPmk(PCSTR Passphrase, PCSTR Ssid, UCHAR Pmk[32]);
+VOID     WlanPrf(const UCHAR *Key, ULONG KeyLength, PCSTR Label, const UCHAR *Data, ULONG DataLength, PUCHAR Out, ULONG OutLength);
+BOOLEAN  WlanAesWrap(const UCHAR *Kek, const UCHAR *In, ULONG Length, PUCHAR Out);
+BOOLEAN  WlanAesUnwrap(const UCHAR *Kek, const UCHAR *In, ULONG Length, PUCHAR Out);
+#define STATUS_WRONG_PASSWORD       ((NTSTATUS)0xC000006A)
+
 #endif
 
 /* ------------------------------------------------------------ configuration */

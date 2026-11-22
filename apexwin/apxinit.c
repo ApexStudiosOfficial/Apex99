@@ -330,6 +330,81 @@ static KEVENT SplashStopped;
 static CHAR SplashText[96] = "Starting ApexOS";
 static volatile ULONG SplashTextSerial;
 static ULONGLONG SplashStartTick;
+VOID ShRestoreAtStart(VOID (*Status)(PCSTR));    /* restore.c */
+VOID ShCrashReportAtStart(VOID);                 /* crashscreen.c */
+static CHAR SplashNote[96];                 /* a line under the boot animation: System Restore, the disk check */
+
+/* System Restore's progress at start-up (restore.c) */
+static VOID RestoreStatus(PCSTR Text) { strncpy(SplashNote, Text ? Text : "", sizeof(SplashNote) - 1); }
+
+/* ------------------------------------------------------------ the disk check at start-up (Milestone 38)
+   C: that wasn't marked clean (the computer was turned off, or ApexOS stopped), or CHKDSK /F
+   scheduled for the next start: checked and repaired before the desktop, like Windows's autochk,
+   with the progress under the boot animation and the results in C:\ApexOS\Logs\CHKDSK.LOG. */
+static KEVENT CheckDone;
+static volatile ULONG CheckPermille;
+static IO_CHECK_RESULT CheckResult;
+static NTSTATUS CheckStatus;
+
+static VOID CheckThread(PVOID Context)
+{
+    UNREFERENCED_PARAMETER(Context);
+    CheckStatus = IoCheckVolume('C', &CheckResult);
+    KeSetEvent(&CheckDone, 0, FALSE);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static VOID StartupDiskCheck(VOID)
+{
+    PVOID flag;
+    ULONG size;
+    BOOLEAN scheduled = NT_SUCCESS(IoReadWholeFile(IO_CHKDSK_FLAG, &flag, &size));
+    if (scheduled) ExFreePool(flag);
+    BOOLEAN dirty = IoVolumeWasDirty('C');
+    if (!scheduled && !dirty) return;
+    DbgPrint("Boot: checking C: (%s)\n", dirty ? "it wasn't shut down properly" : "CHKDSK /F asked for it");
+    KeInitializeEvent(&CheckDone, NotificationEvent, FALSE);
+    CheckPermille = 0;
+    memset(&CheckResult, 0, sizeof(CheckResult));
+    CheckResult.Fix = TRUE;
+    CheckResult.Permille = &CheckPermille;
+    strcpy(SplashNote, "Scanning and repairing drive (C:): 0% complete");
+    if (!NT_SUCCESS(PsCreateSystemThread(NULL, CheckThread, NULL, 12, "Chkdsk"))) { SplashNote[0] = 0; return; }
+    LARGE_INTEGER step = { .QuadPart = KE_MS_TO_RELATIVE(200) };
+    do _snprintf(SplashNote, sizeof(SplashNote), "Scanning and repairing drive (C:): %u%% complete", MIN(CheckPermille, 990u) / 10);
+    while (KeWaitForSingleObject(&CheckDone, Executive, KernelMode, FALSE, &step) != STATUS_SUCCESS);
+    strcpy(SplashNote, "Scanning and repairing drive (C:): 100% complete");
+    KeSleepMs(1200);
+    SplashNote[0] = 0;
+    if (scheduled) ZwDeleteFile(IO_CHKDSK_FLAG);
+
+    IO_CHECK_RESULT *r = &CheckResult;
+    ULONG problems = r->BadEntries + r->CrossLinked + r->BadSizes + r->LostChains + (r->FatsDiffer ? 1 : 0);
+    TIME_FIELDS tf;
+    memset(&tf, 0, sizeof(tf));
+    HalQueryRealTimeClock(&tf);
+    PCHAR log = ExAllocatePoolWithTag(PagedPool, 2048, 'kdhC');
+    if (log) {
+        ULONG n = (ULONG)_snprintf(log, 2048,
+            "Checking file system on C: (%04u-%02u-%02u %02u:%02u)\r\nWhy: %s\r\n\r\n%u files and %u folders checked.\r\n"
+            "  Directory entries that pointed at nothing:  %u\r\n"
+            "  Clusters claimed by two files (cross-links): %u\r\n"
+            "  File sizes that didn't match their data:    %u\r\n"
+            "  Lost chains freed:                          %u (%u KB)\r\n"
+            "  FAT copies that didn't agree:               %s\r\n\r\n%s\r\n%u KB total disk space, %u KB available.\r\n%s%s",
+            tf.Year, tf.Month, tf.Day, tf.Hour, tf.Minute,
+            dirty ? "C: wasn't shut down properly (the computer was turned off, or ApexOS stopped)" : "CHKDSK /F was scheduled",
+            r->Files, r->Folders, r->BadEntries, r->CrossLinked, r->BadSizes, r->LostChains, r->LostKb,
+            r->FatsDiffer ? "repaired" : "no",
+            problems ? "ApexOS found problems and fixed them." : "ApexOS has scanned the file system and found no problems.",
+            r->TotalKb, r->FreeKb, NT_SUCCESS(CheckStatus) ? "" : "\r\n", NT_SUCCESS(CheckStatus) ? "" : "The check couldn't finish.");
+        HANDLE h;
+        if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\ApexOS\\Logs", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
+        IoWriteWholeFile(L"C:\\ApexOS\\Logs\\CHKDSK.LOG", log, n);
+        ExFreePool(log);
+    }
+    DbgPrint("Boot: disk check done (%08x): %u problem(s) %s\n", CheckStatus, problems, problems ? "fixed" : "");
+}
 
 /*
  * The Kid's Toy boot screen of an installed ApexOS, like Windows XP's: black, the ApexOS logo with the
@@ -913,6 +988,12 @@ VOID ApxwStartDesktop(VOID)
     }
     Apxw.WallBlur = GdiCreateSurface(Apxw.Width, Apxw.Height);
     GdiBoxBlur(Apxw.WallBlur, Apxw.Wallpaper, 10, 3);
+
+    if (!KeHasBootOption("/BOOTMEDIA=CD")) {
+        StartupDiskCheck();
+        ShRestoreAtStart(RestoreStatus);       /* System Restore asked to put a restore point back (Milestone 27) */
+        ShCrashReportAtStart();                /* the last stop's crash record */
+    }
 
     ULONGLONG elapsed = KeQueryTickCount() - SplashStartTick;
     if (elapsed < 3400) KeSleepMs((ULONG)(3400 - elapsed));      /* let the animation finish */

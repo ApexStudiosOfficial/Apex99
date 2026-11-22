@@ -16,6 +16,11 @@ static ULONG KiReadySummary;
 static LIST_ENTRY KiThreadListHead;
 static LIST_ENTRY KiReaperListHead;
 static ULONG KiNextThreadId = 4;
+volatile ULONG KeStarvationBoosts;
+extern volatile ULONGLONG KeTickCount;
+
+#define STARVE_MS     3000                  /* a thread ready this long without running gets a turn */
+#define STARVE_SCAN   250                   /* how often the ready queues are looked at (ticks) */
 static KTHREAD KiIdleThreadObject;
 
 VOID KiSchedule(VOID);
@@ -113,6 +118,7 @@ PKTHREAD KeGetCurrentThread(VOID) { return KiPcr.CurrentThread; }
 
 static VOID KiInsertReady(PKTHREAD t)
 {
+    if (t->State != Ready) t->ReadySince = KeTickCount;
     t->State = Ready;
     InsertTailList(&KiReadyQueue[(int)t->Priority], &t->ReadyListEntry);
     KiReadySummary |= 1u << t->Priority;
@@ -190,6 +196,32 @@ NTSTATUS KiSwapThread(VOID)
     return cur->WaitStatus;
 }
 
+/* The balance set, like NT's: a thread kept off the processor by busier, higher-priority ones
+   gets one quantum at priority 15 once it has been ready for STARVE_MS, so nothing below the
+   desktop starves. Threads already demoted for hogging (NoBoost) and real-time ones are left be. */
+static VOID KiBalanceReady(VOID)
+{
+    ULONGLONG now = KeTickCount;
+    for (int p = 1; p < 15; p++) {
+        if (!(KiReadySummary & (1u << p))) continue;
+        PLIST_ENTRY e = KiReadyQueue[p].Flink;
+        while (e != &KiReadyQueue[p]) {
+            PKTHREAD t = CONTAINING_RECORD(e, KTHREAD, ReadyListEntry);
+            e = e->Flink;
+            if (t->NoBoost || now - t->ReadySince < STARVE_MS) continue;
+            RemoveEntryList(&t->ReadyListEntry);
+            if (IsListEmpty(&KiReadyQueue[p])) KiReadySummary &= ~(1u << p);
+            t->Priority = 15;
+            t->Starved = TRUE;
+            t->Quantum = THREAD_QUANTUM;
+            InsertTailList(&KiReadyQueue[15], &t->ReadyListEntry);
+            KiReadySummary |= 1u << 15;
+            KeStarvationBoosts++;
+            if (15 > KiPcr.CurrentThread->Priority) KiPcr.ReschedulePending = 1;
+        }
+    }
+}
+
 /* clock tick accounting (from the clock ISR, IF=0) */
 VOID KiQuantumTick(VOID)
 {
@@ -199,8 +231,10 @@ VOID KiQuantumTick(VOID)
         if (KiReadySummary) KiPcr.ReschedulePending = 1;
         return;
     }
+    if ((KeTickCount % STARVE_SCAN) == 0) KiBalanceReady();
     if (cur->Quantum && --cur->Quantum == 0) {
-        if (cur->Priority > cur->BasePriority) cur->Priority--;     /* a wait boost wears off */
+        if (cur->Starved) { cur->Starved = FALSE; cur->Priority = cur->BasePriority; }
+        else if (cur->Priority > cur->BasePriority) cur->Priority--;     /* a wait boost wears off */
         /* A thread raised above the desktop (an audio feeder) has to wait now and then: one that runs
            three whole quanta in a row without waiting would freeze the desktop and the mouse, so it
            goes back to an ordinary program's priority, for good. */

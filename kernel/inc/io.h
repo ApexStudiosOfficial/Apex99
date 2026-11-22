@@ -667,4 +667,31 @@ VOID     SpkPurge(ULONG Owner);
 VOID     SpkPause(ULONG Owner, BOOLEAN Pause);
 ULONG    SpkRender(ULONG Voice, LONG Rate, PCSTR Text, PSHORT Out, ULONG Max, PULONG SampleRate);   /* Out NULL: just the count */
 
+/* the crash record (drivers/storage/atapi.c, Milestone 27): 16 sectors in front of disk 0's first partition */
+NTSTATUS IoWriteCrashRecord(const CRASH_RECORD *Record);   /* at the stop: polled I/O, interrupts off */
+NTSTATUS IoReadCrashRecord(CRASH_RECORD *Record);          /* STATUS_NOT_FOUND when there's none */
+NTSTATUS IoClearCrashRecord(VOID);
+
+/* ------------------------------------------------------------ volume control (Milestone 38) */
+#define FSCTL_APEX_CHECK_VOLUME   0x00094001     /* FAT: CHKDSK; in/out IO_CHECK_RESULT */
+#define FSCTL_APEX_IS_DIRTY       0x00094002     /* out BOOLEAN: the volume wasn't marked clean (not shut down properly) */
+#define FSCTL_APEX_MARK_CLEAN     0x00094003     /* at shutdown */
+typedef struct _IO_CHECK_RESULT {
+    BOOLEAN Fix;                    /* in: repair what's found (CHKDSK /F) */
+    BOOLEAN FatsDiffer;             /* the two copies of the FAT didn't agree */
+    BOOLEAN Fixed;                  /* corrections were written */
+    ULONG Files, Folders;
+    ULONG BadEntries;               /* directory entries that pointed at clusters that aren't there */
+    ULONG CrossLinked;              /* files that shared clusters with another */
+    ULONG BadSizes;                 /* file sizes that didn't match the data */
+    ULONG LostChains, LostKb;
+    ULONG TotalKb, FreeKb, ClusterBytes;
+    volatile ULONG *Permille;       /* in: where to report progress (0 - 1000), may be NULL */
+} IO_CHECK_RESULT;
+NTSTATUS ZwFsControlFile(HANDLE File, ULONG Code, PVOID In, ULONG InLength, PVOID Out, ULONG OutLength);
+NTSTATUS IoCheckVolume(WCHAR Letter, IO_CHECK_RESULT *Result);    /* STATUS_INVALID_DEVICE_REQUEST: not FAT */
+BOOLEAN  IoVolumeWasDirty(WCHAR Letter);
+VOID     IoShutdownSystem(VOID);                                   /* every volume marked clean, NVMe drives told */
+#define  IO_CHKDSK_FLAG  L"C:\\ApexOS\\CHKDSK.FLG"                     /* CHKDSK /F on C: at the next start */
+
 #endif

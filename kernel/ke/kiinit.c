@@ -137,9 +137,16 @@ static VOID Phase1Initialization(PVOID Context)
     DbgPrint("Ke: phase 1 complete, System thread exiting\n");
 }
 
+BOOT_EFI_INFO KeEfiInfo;
+BOOLEAN KeBootedFromUefi(VOID) { return KeEfiInfo.Magic == LOADER_EFI_MAGIC; }
+
 VOID KiInitializeKernel(PLOADER_PARAMETER_BLOCK LoaderBlock)
 {
     KeLoaderBlock = LoaderBlock;
+    {
+        BOOT_EFI_INFO *e = (BOOT_EFI_INFO *)((PUCHAR)LoaderBlock + (LOADER_EFI_PHYS - LOADER_BLOCK_PHYS));
+        if (e->Magic == LOADER_EFI_MAGIC) KeEfiInfo = *e;
+    }
     KiInitializeGdt(KiBootStackTop);
     KiInitializeIdt();
     KdInitSystem();

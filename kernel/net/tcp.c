@@ -202,6 +202,7 @@ VOID NetTcpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
         NET_SOCKET *x = CONTAINING_RECORD(e, NET_SOCKET, Link);
         if (x->State != TCP_CLOSED && x->RemoteIp == Src && x->RemotePort == sport && x->LocalPort == dport) { s = x; break; }
     }
+    if (!s && (flags & F_SYN) && !(flags & (F_ACK | F_RST)) && !NetFwAllowTcp(Src, dport)) return;   /* Apex Firewall: dropped, no reset */
     if (!s && (flags & F_SYN) && !(flags & (F_ACK | F_RST))) {
         /* a connection to a port someone listens on: SYN+ACK, and it waits for the ACK */
         for (PLIST_ENTRY e = Listeners.Flink; e != &Listeners; e = e->Flink) {
@@ -588,6 +589,7 @@ NTSTATUS NetTcpListen(USHORT Port, PNET_LISTENER *Listener)
     InsertTailList(&Listeners, &l->Link);
     ExReleaseFastMutex(&NetLock);
     DbgPrint("Net: listening on TCP port %u\n", Port);
+    NetFwListening(6, Port);
     *Listener = l;
     return STATUS_SUCCESS;
 }

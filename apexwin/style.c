@@ -554,8 +554,22 @@ ULONG StyTrayText(VOID)
 
 BOOLEAN StyTrayGlow(VOID) { return ShStyle == STYLE_AERO; }
 
-VOID StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN Hot, BOOLEAN Small)
+/* a taskbar button (Milestone 25): Count windows of one program (0: pinned, not running), with
+   its title or (Title NULL) the icon alone */
+VOID StyDrawTaskItem(PSURFACE s, RECT b, PAPXIMAGE Icon, PCSTR Title, BOOLEAN Active, BOOLEAN Hot, int Count, BOOLEAN Minimized, BOOLEAN Small)
 {
+    if (!Icon) Icon = Apxw.Orb;
+    if (Count == 0 && !Hot) {                       /* pinned and not running: the icon on the bare taskbar */
+        LONG isz = Small ? 16 : (ShStyle == STYLE_CLASSIC ? 16 : 22);
+        LONG cx = Title ? b.left + 8 + isz / 2 : (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2 - (ShStyle == STYLE_FLUENT ? 1 : 0);
+        GdiDrawImageScaled(s, Icon, MakeRect(cx - isz / 2, cy - isz / 2, isz, isz), 255);
+        return;
+    }
+    if (Count > 1 && ShStyle != STYLE_FLUENT && ShStyle != STYLE_CLASSIC) {   /* Windows 7: a stack of buttons */
+        RECT e = MakeRect(b.right - 4, b.top + 2, 3, b.bottom - b.top - 4);
+        GdiRoundRect(s, e, 1, ARGB(70, 255, 255, 255), ARGB(30, 255, 255, 255));
+        b.right -= 3;
+    }
     RECT clip = s->Clip, tc;
     LONG isz = Small ? 16 : (ShStyle == STYLE_CLASSIC ? 16 : 22);
     ULONG ink = StyTrayText();
@@ -564,8 +578,9 @@ VOID StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN 
         if (Active || Hot) GdiRoundRect(s, b, 4, ShDark ? ARGB(Active ? 40 : 25, 255, 255, 255) : ARGB(Active ? 200 : 120, 255, 255, 255),
                                          ShDark ? ARGB(Active ? 30 : 18, 255, 255, 255) : ARGB(Active ? 170 : 100, 255, 255, 255));
         LONG cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2 - 1;
-        GdiDrawImageScaled(s, w->Icon ? w->Icon : Apxw.Orb, MakeRect(cx - isz / 2, cy - isz / 2, isz, isz), 255);
-        LONG pw = Active ? 16 : 6;                               /* the little pill under open apps */
+        GdiDrawImageScaled(s, Icon, MakeRect(cx - isz / 2, cy - isz / 2, isz, isz), 255);
+        if (!Count) return;
+        LONG pw = Active ? 16 : Count > 1 ? 10 : 6;                               /* the little pill under open apps */
         GdiRoundRect(s, MakeRect(cx - pw / 2, b.bottom - 3, pw, 3), 1, Active ? ShColors.Accent : RGB(140, 140, 140),
                      Active ? ShColors.Accent : RGB(140, 140, 140));
         return;
@@ -619,17 +634,27 @@ VOID StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN 
     }
     }
     LONG off = ShStyle == STYLE_CLASSIC && Active ? 1 : 0;
-    GdiDrawImageScaled(s, w->Icon ? w->Icon : Apxw.Orb, MakeRect(b.left + 8 + off, b.top + (b.bottom - b.top - isz) / 2 + off, isz, isz),
-                       w->Minimized ? 170 : 255);
+    if (!Title) {
+        GdiDrawImageScaled(s, Icon, MakeRect((b.left + b.right - isz) / 2 + off, b.top + (b.bottom - b.top - isz) / 2 + off, isz, isz),
+                           Minimized ? 170 : 255);
+        return;
+    }
+    GdiDrawImageScaled(s, Icon, MakeRect(b.left + 8 + off, b.top + (b.bottom - b.top - isz) / 2 + off, isz, isz),
+                       Minimized ? 170 : 255);
     RECT label = { b.left + 12 + isz, b.top, b.right - 4, b.bottom };
     if (IntersectRect(&tc, &clip, &label)) {
         GdiSetClip(s, &tc);
         PAPXFONT f = ShStyle == STYLE_CLASSIC && Active ? Apxw.FontUiBold : Apxw.FontUi;
         LONG y = b.top + (b.bottom - b.top) / 2 + 5 + off;
-        if (ShStyle == STYLE_AERO) FontDrawGlow(s, f, label.left + 2 + off, y, ShTitle(w), ink, ARGB(40, 0, 0, 0));
-        else FontDraw(s, f, label.left + 2 + off, y, ShTitle(w), ink);
+        if (ShStyle == STYLE_AERO) FontDrawGlow(s, f, label.left + 2 + off, y, Title, ink, ARGB(40, 0, 0, 0));
+        else FontDraw(s, f, label.left + 2 + off, y, Title, ink);
         GdiSetClip(s, &clip);
     }
+}
+
+VOID StyDrawTaskButton(PSURFACE s, RECT b, PSHWINDOW w, BOOLEAN Active, BOOLEAN Hot, BOOLEAN Small)
+{
+    StyDrawTaskItem(s, b, w->Icon, StyIconButtons() ? NULL : ShTitle(w), Active, Hot, 1, w->Minimized, Small);
 }
 
 /* the ApexOS logo in each family's style (tools/mklogo.py): Fluent like Windows 11's, Metro like
