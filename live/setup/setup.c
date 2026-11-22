@@ -263,13 +263,14 @@ static VOID Register(VOID)
     for (int i = 0; i < IT_COUNT; i++)
         if (Items[i].Want && Items[i].File)
             progs[n++] = (SH_INSTALL_PROGRAM_EX){ Items[i].Name, Items[i].Exe, Items[i].File, Items[i].Icon, Items[i].Text, Items[i].Ext, NULL };
-    progs[n++] = (SH_INSTALL_PROGRAM_EX){ "Apex Live Setup", "livesetup.exe", "SETUP.EXE", "SETUP.AIM", "Add or remove Apex Live programs", NULL, NULL };
+    progs[n++] = (SH_INSTALL_PROGRAM_EX){ "Apex Live Setup", "livesetup.exe", "SETUP.EXE", "SETUP.AIM", "Add or remove Apex Live programs", NULL, "setup" };
     ULONG kb = TotalKB;
     for (ULONG k = 0; k < ShProductCount; k++) if (!_stricmp(ShProducts[k].Name, "Apex Live")) kb += ShProducts[k].SizeKB;
     if (!AnyWanted()) {
         st = ShUninstallProduct("Apex Live");
         if (!NT_SUCCESS(st)) { Fail("Apex Live couldn't be removed.", st); return; }
     } else {
+        ShInstallOptions(SH_INSTALL_NO_DESKTOP);              /* asked at the end (Milestone 38) */
         st = ShInstallProductEx("Apex Live", "Apex Studios", "2026", TARGET, MAX(kb, 1u), progs, n);
         if (!NT_SUCCESS(st)) { Fail("Apex Live couldn't be added to Programs and Features.", st); return; }
     }
@@ -278,6 +279,7 @@ static VOID Register(VOID)
     DbgPrint("Live Setup: done (%u programs, %u KB copied)\n", n - 1, TotalKB);
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
+    if (AnyWanted()) { static PCSTR const p[] = { "Apex Live" }; ShAskDesktopIcons(&Win, "Apex Live", p, 1); }
 }
 
 static VOID CopyNext(VOID)

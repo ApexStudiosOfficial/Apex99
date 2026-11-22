@@ -212,6 +212,11 @@ NTSTATUS ShInstallProduct(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWSTR 
 NTSTATUS ShInstallProductEx(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWSTR Folder, ULONG SizeKB,
                             const SH_INSTALL_PROGRAM_EX *Programs, ULONG Count);
 NTSTATUS ShUninstallProduct(PCSTR Product);         /* removes its files and its Start menu entries */
+/* Milestone 38: Setups ask about desktop icons instead of always making them */
+#define SH_INSTALL_NO_DESKTOP 1
+VOID    ShInstallOptions(ULONG Flags);              /* for the next ShInstallProduct(Ex) only */
+ULONG   ShProductDesktopShortcuts(PCSTR Product);   /* icons on the desktop for its programs; how many */
+VOID    ShAskDesktopIcons(PSHWINDOW Owner, PCSTR Title, const PCSTR *Products, ULONG Count);   /* Yes: those */
 VOID     ShInstalledChanged(VOID);                  /* re-read programs.ini, rebuild the Start menu */
 VOID     ShRunStartupPrograms(VOID);                /* the installed programs marked "startup" (at boot) */
 BOOLEAN  ShProductInstalled(PCSTR Product);

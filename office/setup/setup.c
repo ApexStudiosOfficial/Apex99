@@ -513,6 +513,7 @@ static VOID Register(VOID)
     SH_INSTALL_PROGRAM list[PROGRAMS];
     ULONG n = 0;
     for (int i = 0; i < PROGRAMS; i++) if (Want[i] && Has(i)) list[n++] = Programs[i];
+    if (!Auto) ShInstallOptions(SH_INSTALL_NO_DESKTOP);       /* asked at the end (Milestone 38) */
     NTSTATUS st = ShInstallProduct(PRODUCT, PUBLISHER, VERSION, Target, MAX(TotalKB, 1u), list, n);
     if (!NT_SUCCESS(st)) { Fail("Apex Office couldn't be added to the Start menu.", st); return; }
     /* which edition this is (Setup's maintenance page and Help > About read it) */
@@ -530,6 +531,7 @@ static VOID Register(VOID)
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
     if (Auto) { Auto = FALSE; ShCloseWindow(&Win); }
+    else { static PCSTR const p[] = { PRODUCT }; ShAskDesktopIcons(&Win, "Apex Office", p, 1); }
 }
 
 static VOID CopyNext(VOID)

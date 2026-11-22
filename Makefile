@@ -418,6 +418,7 @@ $(B)/office.stamp: tools/iconsets.py tools/mkoffice.py build/officefonts.stamp
 	cp -r $(OFONTS) $(B)/office/disc/FONTS
 	@touch $@
 $(B)/ApexOffice.iso: $(OFFICE_FILES) $(B)/office.stamp tools/mkiso.py
+	$(PY) tools/mkautorun.py $(B)/office/disc "Apex Office"
 	APEX_VOLID=APEX_OFFICE $(PY) tools/mkiso.py $(B)/office/disc - $@
 
 # ------------------------------------------------------------------ the upgrade (Milestone 29)
@@ -555,6 +556,7 @@ $(B)/games.stamp: tools/mkgames.py $(wildcard ext/cores/info/*)
 	UZ_DIR=$(abspath $(UZ_DIR)) $(PY) tools/mkgames.py $(B)/games/disc
 	@touch $@
 $(B)/ApexGames.iso: $(GAMES_FILES) $(B)/games.stamp tools/mkiso.py
+	$(PY) tools/mkautorun.py $(B)/games/disc "Apex Games"
 	APEX_VOLID=APEX_GAMES $(PY) tools/mkiso.py $(B)/games/disc - $@
 games: $(B)/ApexGames.iso
 
@@ -582,6 +584,7 @@ $(B)/plus.stamp: tools/iconsets.py tools/mkplus.py tools/mkassets.py $(wildcard 
 	$(PY) tools/mkplus.py $(B)/plus/disc
 	@touch $@
 $(B)/ApexPlus.iso: $(PLUS_FILES) $(B)/plus.stamp tools/mkiso.py
+	$(PY) tools/mkautorun.py $(B)/plus/disc "Apex Plus"
 	APEX_VOLID=APEX_PLUS $(PY) tools/mkiso.py $(B)/plus/disc - $@
 plus: $(B)/ApexPlus.iso
 
@@ -609,6 +612,7 @@ $(B)/live.stamp: tools/mklive.py tools/mkassets.py tools/iconsets.py
 	$(PY) tools/mklive.py $(B)/live/disc
 	@touch $@
 $(B)/ApexLive.iso: $(LIVE_FILES) $(B)/live.stamp tools/mkiso.py
+	$(PY) tools/mkautorun.py $(B)/live/disc "Apex Live"
 	APEX_VOLID=APEX_LIVE $(PY) tools/mkiso.py $(B)/live/disc - $@
 live: $(B)/ApexLive.iso
 
@@ -636,6 +640,10 @@ release:
 	rm -rf $(REL) && mkdir -p $(REL)/discs
 	cp $(foreach e,Full $(EDITIONS),build/ApexOS-$(e)-x86.iso build64/ApexOS-$(e)-x86-64.iso) $(REL)/
 	for d in ga office games plus live; do $(PY) tools/mkdual.py build/$$d/disc build64/$$d/disc $(REL)/discs/$$d || exit 1; done
+	$(PY) tools/mkautorun.py $(REL)/discs/office "Apex Office"
+	$(PY) tools/mkautorun.py $(REL)/discs/games "Apex Games"
+	$(PY) tools/mkautorun.py $(REL)/discs/plus "Apex Plus"
+	$(PY) tools/mkautorun.py $(REL)/discs/live "Apex Live"
 	APEX_VOLID=APEX_GUESTADD $(PY) tools/mkiso.py $(REL)/discs/ga - $(REL)/ApexGuestAdditions.iso
 	for e in Personal Professional Web Complete; do printf 'Edition=%s\r\n' $$e > $(REL)/discs/office/EDITION.INI; APEX_VOLID=APEX_OFFICE $(PY) tools/mkiso.py $(REL)/discs/office - $(REL)/ApexOffice-$$e.iso || exit 1; done
 	rm -f $(REL)/discs/office/EDITION.INI

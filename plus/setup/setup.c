@@ -312,6 +312,7 @@ static VOID Register(VOID)
             progs[n++] = (SH_INSTALL_PROGRAM_EX){ Items[g].Name, Items[g].Exe, Items[g].File, Items[g].Icon, Items[g].Text, NULL, "games" };
     ULONG kb = TotalKB;
     for (ULONG k = 0; k < ShProductCount; k++) if (!_stricmp(ShProducts[k].Name, "Apex Plus")) kb += ShProducts[k].SizeKB;
+    if (!Auto) ShInstallOptions(SH_INSTALL_NO_DESKTOP);
     st = ShInstallProductEx("Apex Plus", "Apex Studios", "1.0", TARGET, MAX(kb, 1u), progs, n);
     if (!NT_SUCCESS(st)) { Fail("Apex Plus couldn't be added to Programs and Features.", st); return; }
     ShThemesChanged();
@@ -321,6 +322,7 @@ static VOID Register(VOID)
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
     if (Auto) { Auto = FALSE; ShCloseWindow(&Win); }
+    else if (n) { static PCSTR const p[] = { "Apex Plus" }; ShAskDesktopIcons(&Win, "the Apex Plus games", p, 1); }   /* asked at the end (Milestone 38) */
 }
 
 static VOID CopyNext(VOID)

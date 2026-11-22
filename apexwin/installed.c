@@ -259,6 +259,66 @@ static NTSTATUS Save(VOID)
 }
 
 /* the Milestone 13 call: programs without Flags */
+/* Milestone 38: the next ShInstallProduct(Ex) leaves the desktop alone; Setup asks afterwards */
+static BOOLEAN NoDesktop;
+VOID ShInstallOptions(ULONG Flags) { NoDesktop = (Flags & SH_INSTALL_NO_DESKTOP) != 0; }
+
+/* this account's Shortcuts.ini: Product has had its chance at desktop shortcuts */
+static VOID MarkShortcutsSeen(PCSTR Product)
+{
+    WCHAR prof[260], list[300];
+    if (!ShGetUserFolder(NULL, prof, ARRAYSIZE(prof), FALSE)) return;
+    ShJoinPath(list, ARRAYSIZE(list), prof, L"Shortcuts.ini");
+    PCHAR old = NULL;
+    ULONG oldLen = 0, pl = (ULONG)strlen(Product);
+    IoReadWholeFile(list, (PVOID *)&old, &oldLen);
+    for (ULONG i = 0; old && i + pl <= oldLen; i++)
+        if ((i == 0 || old[i - 1] == '\n') && !_strnicmp(old + i, Product, pl) && (i + pl == oldLen || old[i + pl] == '\r' || old[i + pl] == '\n')) {
+            ExFreePool(old);
+            return;
+        }
+    PCHAR all = ExAllocatePoolWithTag(NonPagedPool, oldLen + pl + 3, 'tsnI');
+    if (all) {
+        if (old) memcpy(all, old, oldLen);
+        memcpy(all + oldLen, Product, pl);
+        memcpy(all + oldLen + pl, "\r\n", 2);
+        IoWriteWholeFile(list, all, oldLen + pl + 2);
+        ExFreePool(all);
+    }
+    if (old) ExFreePool(old);
+}
+
+/* icons on the desktop for an installed product's programs (games too; not services that start by themselves) */
+ULONG ShProductDesktopShortcuts(PCSTR Product)
+{
+    WCHAR desk[260];
+    ULONG made = 0;
+    if (!ShGetDesktopPath(desk, ARRAYSIZE(desk), TRUE)) return 0;
+    for (ULONG i = 0; i < RecCount; i++)
+        if (!_stricmp(Recs[i].Product, Product) && !strstr(Recs[i].Flags, "startup") && !strstr(Recs[i].Flags, "setup") && NT_SUCCESS(ShCreateShortcut(desk, Recs[i].Name, Recs[i].Exe))) made++;
+    if (made) ShFilesChanged();
+    return made;
+}
+
+/* "Put icons on the desktop?" at the end of a Setup (Milestone 38) */
+typedef struct { CHAR Products[8][48]; ULONG Count; } ASK_ICONS;
+static VOID IconsAnswer(PVOID Ctx, int Button)
+{
+    ASK_ICONS *a = Ctx;
+    if (Button == 0) for (ULONG i = 0; i < a->Count; i++) ShProductDesktopShortcuts(a->Products[i]);
+    ExFreePool(a);
+}
+VOID ShAskDesktopIcons(PSHWINDOW Owner, PCSTR Title, const PCSTR *Products, ULONG Count)
+{
+    ASK_ICONS *a = ExAllocatePoolZero(NonPagedPool, sizeof(ASK_ICONS), 'tsnI');
+    if (!a || !Count) { if (a) ExFreePool(a); return; }
+    for (ULONG i = 0; i < Count && i < 8; i++) { strncpy(a->Products[i], Products[i], 47); a->Count++; }
+    CHAR m[200];
+    _snprintf(m, sizeof(m), "Would you like icons for %s on the desktop?\n\nThey're on the Start menu either way.", Title);
+    static PCSTR const b[] = { "Yes", "No" };
+    ShMessageBox(Owner, Owner && Owner->Title ? Owner->Title : "Setup", m, MB_ICON_QUESTION, b, 2, 0, 1, IconsAnswer, a);
+}
+
 NTSTATUS ShInstallProduct(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWSTR Folder, ULONG SizeKB,
                           const SH_INSTALL_PROGRAM *Programs, ULONG Count)
 {
@@ -318,11 +378,15 @@ NTSTATUS ShInstallProductEx(PCSTR Product, PCSTR Publisher, PCSTR Version, PCWST
     }
     NTSTATUS st = Save();
     ShInstalledChanged();
-    /* a shortcut on the desktop for each program, like Windows installers make (not for services) */
+    /* a shortcut on the desktop for each program, like Windows installers make (not for services);
+       Setups since Milestone 38 ask first (ShInstallOptions, ShAskDesktopIcons) */
     WCHAR desk[260];
-    if (NT_SUCCESS(st) && ShGetDesktopPath(desk, ARRAYSIZE(desk), TRUE)) {
+    if (NT_SUCCESS(st) && NoDesktop) {
+        NoDesktop = FALSE;
+        MarkShortcutsSeen(Product);                 /* nor made later, when another account first logs on here */
+    } else if (NT_SUCCESS(st) && ShGetDesktopPath(desk, ARRAYSIZE(desk), TRUE)) {
         for (ULONG i = 0; i < Count; i++)
-            if (Programs[i].Name && Programs[i].Exe && (!Programs[i].Flags || (!strstr(Programs[i].Flags, "startup") && !strstr(Programs[i].Flags, "games"))))
+            if (Programs[i].Name && Programs[i].Exe && (!Programs[i].Flags || (!strstr(Programs[i].Flags, "startup") && !strstr(Programs[i].Flags, "games") && !strstr(Programs[i].Flags, "setup"))))
                 ShCreateShortcut(desk, Programs[i].Name, Programs[i].Exe);
         ShMakeMissingShortcuts();           /* and remember this product has had them */
         ShFilesChanged();
@@ -541,7 +605,7 @@ VOID ShMakeMissingShortcuts(VOID)
             if ((i == 0 || old[i - 1] == '\n') && !_strnicmp(old + i, prod, pl) && (i + pl == oldLen || old[i + pl] == '\r' || old[i + pl] == '\n')) seen = TRUE;
         if (seen) continue;
         for (ULONG i = 0; i < RecCount; i++) {
-            if (_stricmp(Recs[i].Product, prod) || strstr(Recs[i].Flags, "startup") || strstr(Recs[i].Flags, "games")) continue;
+            if (_stricmp(Recs[i].Product, prod) || strstr(Recs[i].Flags, "startup") || strstr(Recs[i].Flags, "games") || strstr(Recs[i].Flags, "setup")) continue;
             if (NT_SUCCESS(ShCreateShortcut(desk, Recs[i].Name, Recs[i].Exe))) made = TRUE;
         }
         if (n + pl + 3 < sizeof(add)) n += (ULONG)_snprintf(add + n, sizeof(add) - n, "%s\r\n", prod);

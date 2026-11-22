@@ -313,6 +313,7 @@ static VOID Register(VOID)
         if (!Games[g].Want) continue;
         WCHAR dst[260];
         TargetOf(g, dst, ARRAYSIZE(dst));
+        if (!Auto) ShInstallOptions(SH_INSTALL_NO_DESKTOP);   /* asked at the end (Milestone 38) */
         NTSTATUS st = ShInstallProduct(Games[g].Name, Games[g].Publisher, Games[g].Version, dst, MAX(GameKB[g], 1u), &Games[g].Program, 1);
         if (!NT_SUCCESS(st)) {
             CHAR m[160];
@@ -327,6 +328,12 @@ static VOID Register(VOID)
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
     if (Auto) { Auto = FALSE; ShCloseWindow(&Win); }
+    else {
+        PCSTR names[GAME_COUNT];
+        ULONG n = 0;
+        for (int g = 0; g < GAME_COUNT; g++) if (Games[g].Want) names[n++] = Games[g].Name;
+        ShAskDesktopIcons(&Win, n == 1 ? names[0] : "the games", names, n);
+    }
 }
 
 static VOID CopyNext(VOID)
