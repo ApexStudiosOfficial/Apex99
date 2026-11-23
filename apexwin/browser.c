@@ -36,7 +36,7 @@ static BOOLEAN LiveFocus;                   /* typing in its search box */
 enum { BR_BACK = EL_FIRST, BR_FORWARD, BR_REFRESH, BR_HOME, BR_ADDRESS, BR_GO, BR_PAGE, BR_SCROLL, BR_NEWTAB, BR_MENU,
        BR_TAB = 60, BR_TABCLOSE = 80,
        BR_LV_ENGINE = 120, BR_LV_SEARCH, BR_LV_GO, BR_LV_CLOSE, BR_LV_BUTTON = 130 };
-enum { CMD_NEWTAB = 200, CMD_CLOSETAB, CMD_HOME, CMD_ABOUT, CMD_LIVEBAR, CMD_ENGINE = 220 };
+enum { CMD_NEWTAB = 200, CMD_CLOSETAB, CMD_HOME, CMD_ABOUT, CMD_LIVEBAR, CMD_OPTIONS, CMD_ENGINE = 220 };
 
 /* ------------------------------------------------------------ a page being loaded */
 typedef struct _PAGELOAD {
@@ -53,6 +53,11 @@ typedef struct _PAGELOAD {
     BOOLEAN Adopted;                        /* the window took the document */
     HTTP_RESPONSE *Resp;                    /* while downloading, for the byte count */
 } PAGELOAD;
+
+/* Thundershock Options (Milestone 38), in C:\ApexOS\thundershock.ini: everything on by default */
+static struct { BOOLEAN Js, Css, Pictures, Modern; int Search; } Opt = { TRUE, TRUE, TRUE, TRUE, 2 };
+static VOID OptLoad(VOID);
+static PCSTR AddressSearchUrl(VOID);
 
 static PAGELOAD *Load;                      /* the page in the window (or coming) */
 static PAGELOAD *Retired;                   /* replaced loads whose threads may still run */
@@ -297,10 +302,11 @@ static VOID PageWorker(PVOID Context)
     if (!D) goto done;
     D->Status = R ? R->Status : 200;
     D->ViewportWidth = P->Viewport;
+    if (!ours) D->Options = (Opt.Css ? 0 : WOPT_NO_CSS) | (Opt.Modern ? 0 : WOPT_NO_MODERN);
 
     /* style sheets */
     WNODE *links[10];
-    ULONG nl = WebStyleLinks(D, links, ARRAYSIZE(links));
+    ULONG nl = D->Options & WOPT_NO_CSS ? 0 : WebStyleLinks(D, links, ARRAYSIZE(links));
     HTTP_RESPONSE *SR = ExAllocatePoolWithTag(NonPagedPool, sizeof(HTTP_RESPONSE), 'pRbW');
     for (ULONG i = 0; i < nl && SR && !P->Cancel; i++) {
         CHAR su[HTTP_URL_MAX];
@@ -315,7 +321,7 @@ static VOID PageWorker(PVOID Context)
     if (SR) ExFreePool(SR);
     if (P->Cancel) { WebFreeDocument(D); goto done; }
     /* the page's scripts, before it's styled and shown */
-    if (!image && !ours) WebJsRunScripts(D, FetchScript, P);
+    if (!image && !ours && Opt.Js) WebJsRunScripts(D, FetchScript, P);
     if (P->Cancel) { WebFreeDocument(D); goto done; }
     t0 = KeQueryTickCount();
     WebComputeStyles(D);
@@ -340,6 +346,7 @@ static VOID PageWorker(PVOID Context)
     for (WIMG *im = D->Images; im && !P->Cancel; im = im->Next) {
         if (im->State != IMG_WAITING) { P->ImagesDone++; continue; }
         if (!R) break;
+        if (!Opt.Pictures && !image) { im->State = IMG_FAILED; P->ImagesDone++; continue; }
         NTSTATUS st = HttpRequest(im->Url, NULL, NULL, NULL, 0, R, &P->Cancel);
         if (NT_SUCCESS(st) && R->Status == 200 && R->Body && R->BodyLen && R->BodyLen < (6u << 20)) {
             im->Data = R->Body;
@@ -456,7 +463,7 @@ static VOID Normalize(PCSTR In, PCHAR Out, ULONG Size)
         if (!_stricmp(t, "localhost") || !strncmp(t, "localhost:", 10)) { _snprintf(Out, Size, "http://%s/", t); return; }
         CHAR q[HTTP_URL_MAX];
         HttpUrlEncode(t, q, sizeof(q) - 64);
-        _snprintf(Out, Size, "%s%s", SEARCH_URL, q);
+        _snprintf(Out, Size, "%s%s", AddressSearchUrl(), q);
         return;
     }
     _snprintf(Out, Size, "http://%s", t);
@@ -1005,6 +1012,154 @@ static VOID LiveSave(VOID)
     int n = _snprintf(t, sizeof(t), "Hidden=%d\r\nEngine=%d\r\n", LiveHidden ? 1 : 0, Engine);
     IoWriteWholeFile(L"C:\\ApexOS\\livebar.ini", t, (ULONG)n);
 }
+/* ------------------------------------------------------------ Thundershock Options (Milestone 38)
+ * Run JavaScript, use the pages' style sheets, show pictures, modern web standards (flex, grid,
+ * sticky and fixed boxes) - all on unless you turn them off - and the address bar's search site. */
+SHWINDOW BrowserOptionsWindow;
+enum { OP_JS = EL_FIRST, OP_CSS, OP_PICS, OP_MODERN, OP_SEARCH, OP_OK, OP_CANCEL, OP_APPLY, CMD_OPSEARCH = 240 };
+static BOOLEAN OptLoaded;
+static typeof(Opt) OptPend;
+static BOOLEAN OptDirty;
+
+static PCSTR AddressSearchUrl(VOID) { OptLoad(); return Opt.Search >= 0 && Opt.Search < (int)ARRAYSIZE(Engines) ? Engines[Opt.Search].Url : SEARCH_URL; }
+
+static BOOLEAN IniFlag(PCSTR t, PCSTR Key, BOOLEAN Def)
+{
+    PCSTR k = strstr(t, Key);
+    if (!k) return Def;
+    k += strlen(Key);
+    return *k != '0';
+}
+static VOID OptLoad(VOID)
+{
+    if (OptLoaded) return;
+    OptLoaded = TRUE;
+    PVOID d;
+    ULONG n;
+    if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\thundershock.ini", &d, &n))) return;
+    CHAR t[256];
+    ULONG k = MIN(n, (ULONG)sizeof(t) - 1);
+    memcpy(t, d, k);
+    t[k] = 0;
+    ExFreePool(d);
+    Opt.Js = IniFlag(t, "JavaScript=", TRUE);
+    Opt.Css = IniFlag(t, "StyleSheets=", TRUE);
+    Opt.Pictures = IniFlag(t, "Pictures=", TRUE);
+    Opt.Modern = IniFlag(t, "ModernStandards=", TRUE);
+    PCSTR e = strstr(t, "Search=");
+    if (e && e[7] >= '0' && e[7] < '0' + (int)ARRAYSIZE(Engines)) Opt.Search = e[7] - '0';
+}
+static VOID OptSave(VOID)
+{
+    CHAR t[160];
+    int n = _snprintf(t, sizeof(t), "[Thundershock]\r\nJavaScript=%d\r\nStyleSheets=%d\r\nPictures=%d\r\nModernStandards=%d\r\nSearch=%d\r\n",
+                      Opt.Js, Opt.Css, Opt.Pictures, Opt.Modern, Opt.Search);
+    IoWriteWholeFile(L"C:\\ApexOS\\thundershock.ini", t, (ULONG)n);
+}
+
+static BOOLEAN *OptFlag(int Id)
+{
+    switch (Id) {
+    case OP_JS: return &OptPend.Js;
+    case OP_CSS: return &OptPend.Css;
+    case OP_PICS: return &OptPend.Pictures;
+    case OP_MODERN: return &OptPend.Modern;
+    default: return NULL;
+    }
+}
+static RECT OptCheck(RECT c, int Id) { return MakeRect(c.left + 28, c.top + 50 + (Id - OP_JS) * 44, c.right - c.left - 56, 18); }
+static RECT OptSearchRect(RECT c) { return MakeRect(c.left + 28, c.top + 266, MIN(220, c.right - c.left - 56), 26); }
+static RECT OptButton(RECT c, int Id) { return MakeRect(c.right - 12 - (OP_APPLY - Id + 1) * 88 + 4, c.bottom - 38, 80, 26); }
+
+static VOID OptPaint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    static const PCSTR labels[] = { "Run JavaScript", "Use the pages' style sheets (CSS)", "Show pictures", "Use modern web standards" };
+    static const PCSTR notes[] = { "Lets pages run scripts: menus, forms that check what you type, live content.",
+                                   "Off shows every page in plain black and white text, the way it was written.",
+                                   "Off makes pages load faster; pictures you open on their own still show.",
+                                   "Flex and grid layouts, sticky and fixed boxes. Off lays pages out as simple blocks." };
+    GdiFillRect(s, c, RGB(240, 240, 240));
+    RECT p = { c.left + 10, c.top + 8, c.right - 10, c.bottom - 50 };
+    GdiFillRect(s, p, RGB(255, 255, 255));
+    GdiRoundFrame(s, p, 1, RGB(180, 184, 192));
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 32, "Web content", ShColors.Heading);
+    for (int id = OP_JS; id <= OP_MODERN; id++) {
+        RECT r = OptCheck(c, id);
+        ShDrawCheckbox(s, r.left, r.top + 1, *OptFlag(id), w->Hot == id);
+        FontDrawFit(s, Apxw.FontUi, r.left + 22, r.top + 13, labels[id - OP_JS], RGB(20, 20, 20), r.right - r.left - 24);
+        FontDrawFit(s, Apxw.FontSmall, r.left + 22, r.top + 31, notes[id - OP_JS], RGB(96, 104, 116), r.right - r.left - 24);
+    }
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 248, "Searching from the address bar", ShColors.Heading);
+    ShDrawCombo(s, OptSearchRect(c), Engines[OptPend.Search].Name, w->Hot == OP_SEARCH, TRUE);
+    ShDrawButton(s, OptButton(c, OP_OK), "OK", w->Hot == OP_OK, w->Pressed == OP_OK);
+    ShDrawButton(s, OptButton(c, OP_CANCEL), "Cancel", w->Hot == OP_CANCEL, w->Pressed == OP_CANCEL);
+    ShDrawFlatButton(s, OptButton(c, OP_APPLY), "Apply", w->Hot == OP_APPLY, w->Pressed == OP_APPLY, OptDirty);
+    if (OptDirty) GdiRoundFrame(s, OptButton(c, OP_APPLY), 2, RGB(172, 172, 172));
+}
+
+static int OptHitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    RECT r;
+    for (int id = OP_JS; id <= OP_MODERN; id++) {
+        r = OptCheck(c, id);
+        r.right = r.left + 24 + FontMeasure(Apxw.FontUi, "Use the pages' style sheets (CSS)");
+        if (PtInRect(&r, x, y)) return id;
+    }
+    r = OptSearchRect(c); if (PtInRect(&r, x, y)) return OP_SEARCH;
+    for (int id = OP_OK; id <= OP_APPLY; id++) { r = OptButton(c, id); if (PtInRect(&r, x, y)) return id; }
+    return 0;
+}
+
+static VOID OptCommit(VOID)
+{
+    BOOLEAN reload = OptPend.Js != Opt.Js || OptPend.Css != Opt.Css || OptPend.Pictures != Opt.Pictures || OptPend.Modern != Opt.Modern;
+    Opt = OptPend;
+    OptDirty = FALSE;
+    OptSave();
+    if (reload && BrowserWindow.Open && TabCount) {             /* the page again, as the new options show it */
+        RestoreScroll = ScrollY;
+        StartLoad(AddressUrl[0] ? AddressUrl : HOME_URL, NULL, 0);
+    }
+}
+
+static VOID OptClick(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
+{
+    UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
+    RECT c = ShClientRect(w);
+    if (OptFlag(id)) { *OptFlag(id) = !*OptFlag(id); OptDirty = TRUE; }
+    else if (id == OP_SEARCH) {
+        static SH_MENU_ITEM m[ARRAYSIZE(Engines)];
+        for (ULONG i = 0; i < ARRAYSIZE(Engines); i++)
+            m[i] = (SH_MENU_ITEM){ Engines[i].Name, CMD_OPSEARCH + (int)i, FALSE, (int)i == OptPend.Search, .Radio = TRUE };
+        RECT r = OptSearchRect(c);
+        ShShowPopupMenu(w, m, ARRAYSIZE(m), r.left, r.bottom + 1);
+    } else if (id == OP_OK) { if (OptDirty) OptCommit(); ShCloseWindow(w); return; }
+    else if (id == OP_CANCEL) { ShCloseWindow(w); return; }
+    else if (id == OP_APPLY) { if (OptDirty) OptCommit(); }
+    ShInvalidateWindow(w);
+}
+
+static VOID OptMenu(PSHWINDOW w, int Cmd)
+{
+    if (Cmd >= CMD_OPSEARCH && Cmd < CMD_OPSEARCH + (int)ARRAYSIZE(Engines)) { OptPend.Search = Cmd - CMD_OPSEARCH; OptDirty = TRUE; }
+    ShInvalidateWindow(w);
+}
+
+static VOID OptKey(PSHWINDOW w, PKEY_EVENT k)
+{
+    if (k->Code == 0x1C) { if (OptDirty) OptCommit(); ShCloseWindow(w); }
+    else if (k->Code == 0x01 && !k->E0) ShCloseWindow(w);
+}
+
+static VOID OptOpened(PSHWINDOW w)
+{
+    UNREFERENCED_PARAMETER(w);
+    OptLoad();
+    OptPend = Opt;
+    OptDirty = FALSE;
+}
+
 static BOOLEAN LiveBarOn(VOID) { LiveLoad(); return !LiveHidden && ShLiveHas(LIVE_TOOLBAR); }
 static BOOLEAN LiveInstalled(VOID) { return ShLiveHas(LIVE_TOOLBAR); }
 
@@ -1551,7 +1706,8 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     case BR_MENU: {
         static SH_MENU_ITEM m[] = {
             { "New tab\tCtrl+T", CMD_NEWTAB }, { "Close tab\tCtrl+W", CMD_CLOSETAB }, { NULL, 0 },
-            { "Start page", CMD_HOME }, { NULL, 0 }, { "Apex Live Toolbar", CMD_LIVEBAR }, { NULL, 0 }, { "About " APP_NAME, CMD_ABOUT } };
+            { "Start page", CMD_HOME }, { NULL, 0 }, { "Apex Live Toolbar", CMD_LIVEBAR }, { NULL, 0 },
+            { "Options...", CMD_OPTIONS }, { "About " APP_NAME, CMD_ABOUT } };
         m[5].Disabled = !LiveInstalled();
         m[5].Checked = LiveBarOn();
         RECT r = ButtonRect(c, BR_MENU);
@@ -1703,6 +1859,7 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     case CMD_CLOSETAB: CloseTab(Cur); return;
     case CMD_HOME: Navigate(HOME_URL, NULL, 0); ShInvalidateWindow(w); return;
     case CMD_LIVEBAR: LiveHidden = !LiveHidden; LiveSave(); DoLayout(TRUE); ShInvalidateWindow(w); return;
+    case CMD_OPTIONS: ShOpenWindow(&BrowserOptionsWindow); return;
     case CMD_ABOUT: {
         static PCSTR const ok[] = { "OK" };
         ShMessageBox(w, "About " APP_NAME, APP_NAME "\nThe web browser of ApexOS (Apex Browser until Milestone 30)\n\n"
@@ -1825,6 +1982,7 @@ static CHAR PendingUrl[HTTP_URL_MAX];
 static VOID Opened(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
+    OptLoad();
     if (PendingUrl[0]) { CHAR u[HTTP_URL_MAX]; strcpy(u, PendingUrl); PendingUrl[0] = 0; if (TabCount) Navigate(u, NULL, 0); else NewTab(u); }
     else if (!TabCount) NewTab(HOME_URL);
 }
@@ -1905,4 +2063,16 @@ VOID BrowserInitialize(VOID)
     w->Opened = Opened;
     w->QueryClose = QueryClose;
     strcpy(Status, "Done");
+
+    w = &BrowserOptionsWindow;
+    w->Title = APP_NAME " Options";
+    w->Icon = ShIcons.Browser16;
+    w->Rect = MakeRect(240, 110, 460 + 2 * FRAME, 360 + TITLE_H + FRAME);
+    w->FixedSize = TRUE;
+    w->Paint = OptPaint;
+    w->HitTest = OptHitTest;
+    w->Click = OptClick;
+    w->Key = OptKey;
+    w->MenuCommand = OptMenu;
+    w->Opened = OptOpened;
 }

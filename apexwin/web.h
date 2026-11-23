@@ -174,7 +174,11 @@ typedef struct _WDOC {
     PVOID HoverParts[WEB_MAX_HOVER];             /* the selector parts that use :hover */
     ULONG HoverCount;
     BOOLEAN UsesFocus;
+    /* Milestone 38: Thundershock Options */
+    UCHAR Options;                               /* WOPT_* */
 } WDOC;
+#define WOPT_NO_CSS     0x01                     /* the page's own style sheets and style="" are ignored */
+#define WOPT_NO_MODERN  0x02                     /* flex, grid, sticky and fixed boxes lay out as plain blocks */
 
 /* js/webjs.c: the page's scripts */
 VOID    WebJsRunScripts(WDOC *D, PCHAR (*Fetch)(PVOID Ctx, PCSTR Url, PULONG Len), PVOID FetchCtx);  /* Fetch: ExFreePool-able? no: ApexJsFree */

@@ -828,6 +828,7 @@ static BOOLEAN MatchFrom(WDOC *D, WNODE *n, WRULE *r, int idx, int Budget)
 
 /* ------------------------------------------------------------ values */
 static LONG Vw;                                 /* the viewport, for vw units */
+static BOOLEAN Modern = TRUE;                  /* WOPT_NO_MODERN clears it */
 
 /* calc() (Milestone 30): + - * / over lengths and percentages, nested brackets; the result is a
    percentage plus pixels. Values are x256 fixed point. */
@@ -1521,10 +1522,12 @@ static VOID Apply(WDOC *D, WNODE *N, WSTYLE *St, WSTYLE *Parent, WDECL *Dc, int 
         else St->Display = D_BLOCK;               /* block, flow-root ... */
         St->Inner = Is(s, e, "flex") || Is(s, e, "inline-flex") || Is(s, e, "-webkit-box") || Is(s, e, "-ms-flexbox") ||
                     Is(s, e, "-webkit-flex") ? IN_FLEX : Is(s, e, "grid") || Is(s, e, "inline-grid") || Is(s, e, "-ms-grid") ? IN_GRID : IN_FLOW;
+        if (!Modern) St->Inner = IN_FLOW;        /* Thundershock Options: modern web standards off */
         break;
     case P_POSITION:
         St->Position = Is(s, e, "relative") ? POS_RELATIVE : Is(s, e, "absolute") ? POS_ABSOLUTE : Is(s, e, "fixed") ? POS_FIXED :
                        Is(s, e, "sticky") || Is(s, e, "-webkit-sticky") ? POS_STICKY : POS_STATIC;
+        if (!Modern && (St->Position == POS_STICKY || St->Position == POS_FIXED)) St->Position = POS_STATIC;
         break;
     case P_CLIP_PATH:
         if (strstr(val, "inset(50%") || strstr(val, "inset(100%") || strstr(val, "circle(0")) St->Hidden = 2;
@@ -1886,7 +1889,7 @@ static VOID StyleNode(CASCADE *C, WNODE *n, WSTYLE *Parent)
         Collect(C, sh->Universal, n, &count);
     }
     /* style="" */
-    PCSTR inl = WebAttr(n, "style");
+    PCSTR inl = D->Options & WOPT_NO_CSS ? NULL : WebAttr(n, "style");
     WDECL *idecl;
     ULONG icount = 0;
     if (inl && *inl && (idecl = WebAlloc(&D->Arena, sizeof(WDECL) * 32)) != NULL) {
@@ -1965,6 +1968,7 @@ static VOID AddSheets(WDOC *D, WNODE *n)
 VOID WebComputeStyles(WDOC *D)
 {
     Vw = D->ViewportWidth ? D->ViewportWidth : 1024;
+    Modern = !(D->Options & WOPT_NO_MODERN);
     if (!D->Styled) {
         WebSheetAdd(D, UaSheet, sizeof(UaSheet) - 1, NULL);
         if (D->Quirks) {
@@ -1972,7 +1976,7 @@ VOID WebComputeStyles(WDOC *D)
                                          "body{margin:8px}form{margin-bottom:1em}";
             WebSheetAdd(D, quirks, sizeof(quirks) - 1, NULL);
         }
-        AddSheets(D, D->Root);
+        if (!(D->Options & WOPT_NO_CSS)) AddSheets(D, D->Root);
         D->Styled = TRUE;
     }
     CASCADE c = { D, NULL, 0, NULL };

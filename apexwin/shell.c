@@ -5329,6 +5329,7 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&PinballWindow);
     ShRegisterWindow(&PhotosWindow);
     ShRegisterWindow(&BrowserWindow);
+    ShRegisterWindow(&BrowserOptionsWindow);
     ShRegisterWindow(&NetworkWindow);
     ShRegisterWindow(&AdminToolsWindow);
     ShRegisterWindow(&SecurityWindow);

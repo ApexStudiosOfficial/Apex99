@@ -40,9 +40,11 @@ class Machine:
             args += ['-drive', 'if=pflash,format=raw,readonly=on,file=' + firmware]
         self.p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=open(os.path.join(work, name + '.err'), 'w'))
         for _ in range(100):
-            if os.path.exists(self.sock):
+            if os.path.exists(self.sock) or self.p.poll() is not None:
                 break
             time.sleep(0.1)
+        if self.p.poll() is not None:
+            raise RuntimeError('QEMU did not start: ' + open(os.path.join(work, name + '.err')).read().strip()[:300])
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(self.sock)
         self.f = self.s.makefile('rw')
@@ -154,7 +156,10 @@ def main(argv):
         if only and only not in name:
             continue
         print('running %s ...' % name, flush=True)
-        rows.append(run(work, name, iso, **kw))
+        try:
+            rows.append(run(work, name, iso, **kw))
+        except (OSError, RuntimeError) as e:
+            rows.append({'machine': name, 'boot': 'error', 'tests': '', 'failed': [str(e)]})
         print('  %s: boot %s, tests %s' % (name, rows[-1]['boot'], rows[-1]['tests'] or '-'), flush=True)
     print('\n%-18s %-8s %s' % ('Machine', 'Boot', 'Self-tests'))
     bad = 0

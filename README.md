@@ -1,4 +1,4 @@
-# ApexOS — Milestone 26
+# ApexOS — Milestone 38
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,18 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M38) | **Milestone 38**: starting on UEFI PCs (64-bit and 32-bit firmware, Secure Boot through shim), Rufus ISO-mode USB drives under BIOS and UEFI, the speech engine as SPEECH.DLL with SAPI 4 and 5 for Windows programs, game controllers, printing, Apex Firewall, ext4 drives (read-only), and **Thundershock Options** (JavaScript, style sheets, pictures and modern web standards, all on by default) |
+| `ApexOS-<Edition>-<arch>.iso` (M37) | **Milestone 37**: Ease of Access: Narrator (Flite voices), Magnifier, high contrast and colour filters, the On-Screen Keyboard, display scaling to 300% |
+| `ApexOS-<Edition>-<arch>.iso` (M36) | **Milestone 36**: time zones and internet time, virtual desktops with Task View (Win+Tab) and hot corners, Apex Search (Alt+Space, Win+S) and Quick Look, Command Prompt tabs, processor power management |
+| `ApexOS-<Edition>-<arch>.iso` (M35) | **Milestone 35**: ready for real PCs: ACPI (ACPICA) with batteries, lid and brightness, Intel and Realtek Ethernet, firmware display modes and EDID, smoother animations |
+| `ApexOS-<Edition>-<arch>.iso` (M34) | **Milestone 34**: Apex Internal PC, virtual PCs like Windows Virtual PC (a Bochs port) |
+| `ApexOS-<Edition>-<arch>.iso` (M33) | **Milestone 33**: ApexZIP and compressed folders, Thundershock 3.1 (fetch, XMLHttpRequest, cookies) |
+| `ApexOS-<Edition>-<arch>.iso` (M32) | **Milestone 32**: Apex Live (Film Editor, Family Controls, Chat, Live Toolbar, Journal Writer, Live Slideshow), redrawn boot and logon screens |
+| `ApexOS-<Edition>-<arch>.iso` (M31) | **Milestone 31**: the modern web for Thundershock: QuickJS (ES2023), TLS 1.3, gzip, WebP and SVG, :hover, sticky boxes, gradients |
+| `ApexOS-<Edition>-<arch>.iso` (M30) | **Milestone 30**: ApexOS Starter and Apex Thundershock |
+| `ApexOS-<Edition>-<arch>.iso` (M29) | **Milestone 29**: upgrading from a running ApexOS (and from Windows and Linux in M38), icon sets, Metro 2015 |
+| `ApexPlus.iso` (M28) | **Milestone 28**: Apex Plus: Theme Creator, Media Center, new themes and games |
+| `ApexOS-<Edition>-<arch>.iso` (M27) | **Milestone 27**: Blue (bug fixes), Red (shutdown screens per era) and Pink (under the hood) |
 | `ApexOS-<Edition>-<arch>.iso` (M26) | **Milestone 26**: five boot screens and five login screens to choose from in Personalize (Windows 11, 8, 10, Vista/7 and XP looks; Fluent's by default), the lock screen of Windows 8 to 11, and Start menus that fade in (Aero, Kid's Toy) or slide up (Fluent, Metro) |
 | `ApexOS-<Edition>-<arch>.iso` (M25) | **Milestone 25**: a thin taskbar (Aero's orb stands out of it like Vista's), programs pinned to the taskbar, icon-only buttons that combine by program (or not), a Windows 7 network chooser with Wi-Fi (WPA2-Personal) and a simulated adapter to try it, detection of Intel Wi-Fi cards, and Theme Creator in Ultimate: your own themes as .apxtheme files that install on any edition but Server |
 | `ApexOS-<Edition>-<arch>.iso` (M24) | **Milestone 24**: deeper Kid's Toy (XP Luna) and Classic (Windows 9x) taskbars and Start buttons, a Windows 9x Start menu with the banner down its side (Classic's default, and a choice for every theme in Taskbar Properties), a Windows 10 Start menu for Metro and a Windows 11 one for Fluent; Control Panel by category or icons, centred, with search; System Information like Windows 7's; Select, Text, Crop, Rotate and Zoom in Apex Paint; Custom fields, sound and keyboard play in Minesweeper; Vegas scoring, timed games, card backs and Hint in Solitaire; Update and History in Apex Security; Services and Performance Monitor in Administrative Tools |
@@ -45,7 +57,13 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M7.iso` | Control Panel: screen resolution, desktop background and window colour, taskbar settings, screen savers |
 | `ApexOS-M6.iso` | System sounds and sound schemes, proper error dialogs, the copy/move progress window, drive Properties, the desktop right-click menu and desktop files |
 
-The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`, `m25`, `m26`), so any of them can be rebuilt.
+The source for each milestone is tagged in git (`m1`, `m2`, `m3`, `m4-notepad`, `m4`, `m5`, `m6`, `m7`, `m8`, `m9`, `m10`, `m11`, `m12`, `m13`, `m14`, `m15`, `m16`, `m17`, `m18`, `m19`, `m20`, `m21`, `m22`, `m23`, `m24`, `m25`, `m26`, `m27-blue`, `m27-red`, `m28-plus`, `m29` ... `m36`, `m38`), so any of them can be
+rebuilt. The source from Milestone 23 on was lost with an old workspace and rebuilt from the
+released discs; the `m38` tag is the rebuilt source, which builds the same discs.
+
+Releases come as zips: `ApexOS-x86-64.zip` and `ApexOS-x86.zip` (the edition discs and
+ProductKeys.txt), `ApexOSExtras.zip` (Guest Additions, Apex Live, Apex Games, Apex Plus) and
+`ApexOffice.zip` (the four Apex Office editions).
 
 ## Running it in VirtualBox
 
@@ -288,6 +306,51 @@ Start menu → **Minesweeper**. Beginner (9×9, 10 mines), Intermediate (16×16,
 
 *Optional*: to save the kernel debug log, go to Settings → Serial Ports, enable COM1 and choose
 Raw File.
+
+### Milestone 38
+
+**Starting on UEFI PCs.** Every disc now carries a UEFI boot manager next to the BIOS one:
+`BOOTX64.EFI` (shim) loads ApexOS's own `grubx64.efi` on 64-bit firmware, and `BOOTIA32.EFI` starts
+32-bit firmware (some tablets). Both find the boot files on the disc, a DD-mode or ISO-mode USB
+drive or the hard disk, read the display's EDID, and hand over to the same APXLDR the BIOS uses,
+so F8 and everything after it is unchanged. Setup and Startup Repair copy the UEFI files to
+`C:\EFI\BOOT`, so an installed ApexOS starts on UEFI too.
+
+With **Secure Boot** on, the first start shows MokManager: choose *Enroll key from disk* and pick
+`ENROLL_APEXOS_KEY.cer` from the disc's root, then restart. The rebuilt source signs with a new
+key, so a PC that enrolled the older Milestone 38 key needs this new one enrolled once.
+
+**Rufus ISO Image mode** works for BIOS and UEFI: Rufus copies the files to a FAT32 stick, and
+ApexOS starts from them (the `MTLD_F32` loader under BIOS), then reads the stick as its disc.
+
+**Apex Thundershock Options** (the menu → *Options...*): *Run JavaScript*, *Use the pages' style
+sheets (CSS)*, *Show pictures* and *Use modern web standards* (flex and grid layouts, sticky and
+fixed boxes), all on by default, and which site the address bar searches with. Changing them
+reloads the page. They are kept in `C:\ApexOS\thundershock.ini`. On every edition that has
+Thundershock (all but Server).
+
+Also: the speech engine moved into SPEECH.DLL, with SAPI 4 and SAPI 5 for Windows programs;
+game controllers (USB HID); printing (Notepad's *Print...*, Ctrl+P); Apex Firewall; ext4 drives
+(read-only); the Start menu's opening animation; Vista's overhanging orb on the thin Aero
+taskbar; Setup for Windows (`SETUP-WINDOWS.EXE`) and Linux (`Setup-Linux`) in the disc's root,
+to upgrade or prepare an install from another system.
+
+### Milestones 31 to 37
+
+- **M31**: QuickJS (ES2023, modules, async) replaced Duktape, TLS 1.3, gzip and deflate, WebP and
+  SVG pictures, :hover and :focus, `position: sticky` and `fixed`, multi-stop and radial gradients.
+- **M32**: Apex Live on its own disc (Film Editor, Family Controls, Chat and Chat Server, the Live
+  Toolbar in Thundershock, Journal Writer, Live Slideshow), AVI playback in Media Center, and
+  redrawn boot and logon screens.
+- **M33**: ApexZIP and compressed (zipped) folders in Computer; Thundershock 3.1 with fetch,
+  XMLHttpRequest and cookies (React and jQuery pages work).
+- **M34**: Apex Internal PC, like Windows Virtual PC, built on Bochs.
+- **M35**: real PCs: ACPI with batteries, the lid and brightness keys; Intel and Realtek Ethernet;
+  the firmware's display modes; 1.5 GB of RAM mapped directly.
+- **M36**: time zones and internet time, virtual desktops and Task View, hot corners, Apex Search
+  and Quick Look, Command Prompt tabs, processor power saving.
+- **M37**: Ease of Access: Narrator, Magnifier, high contrast and colour filters, the On-Screen
+  Keyboard, scaling to 300%.
 
 ### Milestone 30
 
@@ -1638,6 +1701,12 @@ and formats them while the system runs (`IoCreatePartition`, `IoDeletePartition`
   Results go to the debug log on COM1.
 - During development the FAT32 volumes ApexOS wrote were checked with Linux's `fsck.fat`.
   ApexOS was also tested on a disk formatted by Linux `mkfs.fat`.
+- `make test` (tools/runtests.py) boots both Full discs in QEMU, with BIOS on one and two
+  processors and with UEFI firmware (64-bit and 32-bit) when `OVMF64`/`OVMF32` point to OVMF
+  images, and runs SELFTEST in each.
+- The exFAT and NTFS drivers were tested on the build machine against `fsck.exfat` and
+  ntfs-3g's tools, with thousands of files, renames, deletes and full disks, at cluster sizes from
+  512 bytes to 64 KB.
 - Networking and Apex Browser were tested against a local web server (HTTP and HTTPS) through
   an emulated NE2000. `make B=build-test EXTRA_CA=ca.pem` builds an ISO that also trusts a test
   certificate authority, so a local HTTPS server can be used.
@@ -1646,8 +1715,9 @@ and formats them while the system runs (`IoCreatePartition`, `IoDeletePartition`
 
 - Setup installs on the first IDE hard disk, as one FAT32 drive C:. It can't resize or remove
   other partitions, so use a new, empty disk (or one ApexOS set up before).
-- Disks on the IDE or SATA (AHCI) controller; no NVMe. Setup installs on FAT32; exFAT and NTFS
-  drives can be used but not installed on. BIOS boot only (no EFI).
+- Disks on IDE, SATA (AHCI) or NVMe. Setup installs on FAT32; exFAT and NTFS drives can be read
+  and written but not installed on, and ext4 drives are read-only. NTFS is written only when the
+  volume is clean (Windows shut down fully, no hibernation file).
 - Only one disk partition is set up.
 - The 3D-accelerated desktop needs VirtualBox's older SVGA3D command set. VirtualBox 7 on a
   Windows host draws 3D only through its DirectX 11 back end, which skips those commands, so

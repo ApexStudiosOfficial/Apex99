@@ -505,7 +505,7 @@ VOID    MediaPlayerInitialize(VOID);
 VOID    MediaPlayerOpenFile(PCWSTR Path);
 extern SHWINDOW PinballWindow;
 VOID    PinballInitialize(VOID);
-extern SHWINDOW BrowserWindow;
+extern SHWINDOW BrowserWindow, BrowserOptionsWindow;
 VOID    BrowserInitialize(VOID);
 VOID    BrowserOpenUrl(PCSTR Url);
 VOID    BrowserOpenFile(PCWSTR Path);
