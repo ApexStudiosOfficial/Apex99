@@ -5,3 +5,4 @@ release/
 build-host/
 build64/bochs/
 build64/
+release-zip/
