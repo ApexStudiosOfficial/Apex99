@@ -670,7 +670,7 @@ extern const PCSTR ShArchNames[2];           /* "x86", "x86-64" */
 extern BOOLEAN ShServerDisc;                 /* booted from (or installed from) the ApexOS Server disc */
 extern int ShDiscEdition, ShDiscArch;        /* the disc's \APEX\EDITION.INI (ED_NONE: a disc without one) */
 enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE, FEAT_FULL_DESKTOP /* not Starter */,
-       FEAT_VIRTUAL_PC /* Apex Internal PC: Professional, Workstation, Server, Ultimate (Milestone 34) */ };
+       FEAT_VIRTUAL_PC /* Apex Internal PC: Professional, Workstation, Ultimate (Milestone 34) */ };
 VOID ShLoadDiscEdition(VOID);
 int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
 int     ShEffectiveEdition(VOID);

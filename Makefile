@@ -414,6 +414,8 @@ $(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)
 	rm -rf $(B)/iso-$* && cp -r $(B)/iso $(B)/iso-$*
 	printf '[Edition]\r\nEdition=%s\r\nArch=$(ARCH)\r\nMilestone=$(MILESTONE)\r\n' "$(call edname,$*)" > $(B)/iso-$*/APEX/EDITION.INI
 	rm -rf $(B)/iso-$*/APEX/WEB/EDITIONS
+	@# Apex Internal PC (Bochs) only on the editions that have it: Professional, Workstation, Ultimate
+	case "$*" in Professional|Workstation|Ultimate) ;; *) rm -rf $(B)/iso-$*/APEX/IPC ;; esac
 	$(PY) tools/mkedwall.py "$(call edname,$*)" $(B)/iso-$*/APEX/WEB
 	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
 	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES && cp -r $(B)/live/disc $(B)/iso-$*/APEX/EXTRAS/LIVE; fi

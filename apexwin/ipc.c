@@ -16,15 +16,20 @@
 SHWINDOW IpcWindow, IpcDlgWindow;
 
 /* ================================================================ the virtual PCs */
-enum { OS_APEXOS, OS_WINXP, OS_WIN9X, OS_DOS, OS_LINUX, OS_OTHER, OS_COUNT };
-static const struct { PCSTR Name, Hint; ULONG Memory, DiskGB; BOOLEAN Cirrus; } Oses[OS_COUNT] = {
-    { "ApexOS", "ApexOS itself, from its disc", 512, 8, FALSE },
-    { "Windows XP or 2000", "Windows 2000 and XP", 256, 8, TRUE },
-    { "Windows 95, 98 or Me", "Windows 95, 98 and Me", 64, 2, TRUE },
-    { "MS-DOS or FreeDOS", "DOS and its programs and games", 16, 1, FALSE },
-    { "Linux", "Linux distributions made for older PCs", 256, 8, FALSE },
-    { "Other", "Anything else that runs on a PC", 128, 4, FALSE },
+/* the numbers are kept in each .vpc file, so new ones go on the end; OsOrder is the order shown */
+enum { OS_APEXOS, OS_WINXP, OS_WIN9X, OS_DOS, OS_LINUX, OS_OTHER, OS_WINNT4, OS_COUNT };
+static const struct { PCSTR Name, Hint; ULONG Memory, DiskGB; BOOLEAN Cirrus; PCSTR Cpu; } Oses[OS_COUNT] = {
+    { "ApexOS", "ApexOS itself, from its disc", 512, 8, FALSE, NULL },
+    { "Windows 2000 or XP", "Windows NT 5: Windows 2000 and Windows XP", 256, 8, TRUE, NULL },
+    { "Windows 95, 98 or Me", "Windows 95, 98 and Me", 64, 2, TRUE, NULL },
+    { "MS-DOS or FreeDOS", "DOS and its programs and games", 16, 1, FALSE, NULL },
+    { "Linux", "Linux distributions made for older PCs", 256, 8, FALSE, NULL },
+    { "Other", "Anything else that runs on a PC", 128, 4, FALSE, NULL },
+    /* NT 4.0 stops at startup on processors newer than it knows (their CPUID), so its virtual
+       PC is a Pentium II; its setup can't use disks past 4 GB without a service pack */
+    { "Windows NT 4.0", "Windows NT 4.0 Workstation and Server", 64, 2, TRUE, "p2_klamath" },
 };
+static const int OsOrder[OS_COUNT] = { OS_APEXOS, OS_WINXP, OS_WINNT4, OS_WIN9X, OS_DOS, OS_LINUX, OS_OTHER };
 enum { BOOT_DISK, BOOT_CD, BOOT_FLOPPY };
 static const PCSTR BootNames[] = { "Hard disk", "CD", "Floppy" };
 
@@ -380,7 +385,7 @@ static VOID StartVpc(LONG i)
         "romimage: file=\"%s/BIOS.BIN\"\n"
         "vgaromimage: file=\"%s/%s\"\n"
         "memory: guest=%u, host=%u\n"
-        "cpu: count=1, ips=60000000, reset_on_triple_fault=1\n"
+        "cpu: count=1, ips=60000000, reset_on_triple_fault=1%s%s\n"
         "pci: enabled=1, chipset=i440fx%s\n"
         "vga: extension=%s, update_freq=30\n"
         "clock: sync=realtime, time0=local\n"
@@ -389,7 +394,7 @@ static VOID StartVpc(LONG i)
         "ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14\n"
         "ata1: enabled=1, ioaddr1=0x170, ioaddr2=0x370, irq=15\n",
         title, title, icon, v->FullScreen ? ", fullscreen" : "", e, e, v->Cirrus ? "VGACIRR.BIN" : "VGABIOS.BIN",
-        v->Memory, v->Memory, v->Cirrus ? ", slot1=cirrus" : "", v->Cirrus ? "cirrus" : "vbe");
+        v->Memory, v->Memory, Oses[v->Os].Cpu ? ", model=" : "", Oses[v->Os].Cpu ? Oses[v->Os].Cpu : "", v->Cirrus ? ", slot1=cirrus" : "", v->Cirrus ? "cirrus" : "vbe");
     if (v->Disk[0]) n += _snprintf(t + n, 4096 - n, "ata0-master: type=disk, path=\"%s\", mode=%s\n", disk, HasExt(v->Disk, L".vhd") ? "vpc" : "flat");
     if (hasCd) n += _snprintf(t + n, 4096 - n, "ata1-master: type=cdrom, path=\"%s\", status=inserted\n", cd);
     if (hasFl) n += _snprintf(t + n, 4096 - n, "floppya: type=1_44, 1_44=\"%s\", status=inserted\n", fl);
@@ -817,9 +822,10 @@ static VOID DlPaint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDraw(s, Apxw.FontUi, b.left, b.top + 70, "The operating system you'll put on it:", ink);
         for (int i = 0; i < OS_COUNT; i++) {
             RECT r = OsRow(b, i);
-            ShDrawSelection(s, r, Dl.V.Os == i, w->Hot == DE_OS + i);
-            DrawRadio(s, MakeRect(r.left + 4, r.top + 3, 200, 24), Oses[i].Name, Dl.V.Os == i, FALSE);
-            FontDrawFit(s, Apxw.FontUi, r.left + 220, r.top + 19, Oses[i].Hint, soft, r.right - r.left - 228);
+            int os = OsOrder[i];
+            ShDrawSelection(s, r, Dl.V.Os == os, w->Hot == DE_OS + i);
+            DrawRadio(s, MakeRect(r.left + 4, r.top + 3, 200, 24), Oses[os].Name, Dl.V.Os == os, FALSE);
+            FontDrawFit(s, Apxw.FontUi, r.left + 220, r.top + 19, Oses[os].Hint, soft, r.right - r.left - 228);
         }
         break;
     case P_MEMORY:
@@ -876,7 +882,7 @@ static VOID DlPaint(PSHWINDOW w, PSURFACE s, RECT c)
         DrawRadio(s, Ctl(c, DE_VGA), "Standard VGA with VESA modes", !Dl.V.Cirrus, w->Hot == DE_VGA);
         FontDraw(s, Apxw.FontUi, b.left + 24, b.top + 62, "For ApexOS, Linux and DOS", soft);
         DrawRadio(s, Ctl(c, DE_CIRRUS), "Cirrus Logic GD5446", Dl.V.Cirrus, w->Hot == DE_CIRRUS);
-        FontDraw(s, Apxw.FontUi, b.left + 24, b.top + 112, "For Windows 95 to XP, which have a driver for it", soft);
+        FontDraw(s, Apxw.FontUi, b.left + 24, b.top + 112, "For Windows 95 to XP and NT 4.0, which have a driver for it", soft);
         FontDraw(s, Apxw.FontUiBold, b.left, b.top + 150, "Window", ink);
         ShDrawCheckbox(s, b.left + 2, b.top + 165, Dl.V.FullScreen, w->Hot == DE_FULL);
         FontDraw(s, Apxw.FontUi, b.left + 24, b.top + 176, "Start in full screen", ink);
@@ -1011,7 +1017,7 @@ static VOID DlClick(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     UNREFERENCED_PARAMETER(y);
     RECT c = ShClientRect(w);
-    if (id >= DE_OS && id < DE_OS + OS_COUNT) { SetOs(id - DE_OS); if (Dbl) DlGo(1); }
+    if (id >= DE_OS && id < DE_OS + OS_COUNT) { SetOs(OsOrder[id - DE_OS]); if (Dbl) DlGo(1); }
     else if (id >= DE_NAV && id < DE_NAV + 10) {
         int n;
         const int *p = DlPages(&n);
@@ -1170,7 +1176,7 @@ static VOID PaintInfo(PSHWINDOW w, PSURFACE s, RECT c)
     GdiFillRect(s, MakeRect(i.left, i.top, 1, i.bottom - i.top), RGB(210, 220, 232));
     if (Sel < 0 || Sel >= (LONG)VpcCount) {
         ShDrawWrapped(s, Apxw.FontUi, i.left + 20, i.top + 30, INFO_W - 40,
-                      "Apex Internal PC runs other operating systems in a window: ApexOS, Windows, DOS or Linux. Make a virtual PC, put the operating system's setup disc (an .iso) in its CD drive, and start it.", RGB(70, 84, 100), 10);
+                      "Apex Internal PC runs other operating systems in a window: ApexOS, Windows 95 to XP (and NT 4.0), MS-DOS or Linux. Make a virtual PC, put the operating system's setup disc (an .iso) in its CD drive, and start it.", RGB(70, 84, 100), 10);
         return;
     }
     VPC *v = &Vpcs[Sel];
@@ -1371,7 +1377,7 @@ VOID IpcInitialize(VOID)
 VOID IpcOpenFile(PCWSTR Path)
 {
     if (!ShEditionHas(FEAT_VIRTUAL_PC)) {
-        ShErrorBox(NULL, "Apex Internal PC", "Apex Internal PC comes with ApexOS Professional, Workstation, Server and Ultimate.");
+        ShErrorBox(NULL, "Apex Internal PC", "Apex Internal PC comes with ApexOS Professional, Workstation and Ultimate.");
         return;
     }
     WCHAR folder[260];

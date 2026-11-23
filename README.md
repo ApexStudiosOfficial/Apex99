@@ -344,7 +344,10 @@ to upgrade or prepare an install from another system.
   redrawn boot and logon screens.
 - **M33**: ApexZIP and compressed (zipped) folders in Computer; Thundershock 3.1 with fetch,
   XMLHttpRequest and cookies (React and jQuery pages work).
-- **M34**: Apex Internal PC, like Windows Virtual PC, built on Bochs.
+- **M34**: Apex Internal PC, like Windows Virtual PC, built on Bochs, in Professional, Workstation
+  and Ultimate (only those edition discs carry it). Its New Virtual PC wizard has settings for
+  ApexOS, Windows 2000 and XP, Windows NT 4.0 (a Pentium II, which NT 4.0 knows), Windows 95, 98
+  and Me, MS-DOS and FreeDOS, and Linux.
 - **M35**: real PCs: ACPI with batteries, the lid and brightness keys; Intel and Realtek Ethernet;
   the firmware's display modes; 1.5 GB of RAM mapped directly.
 - **M36**: time zones and internet time, virtual desktops and Task View, hot corners, Apex Search

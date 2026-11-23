@@ -19,7 +19,7 @@ static const SH_PROGRAM BuiltIn[] = {
     /* first of the Explorer windows' programs, so they all sit on its taskbar button, like Windows 7's */
     { "File Explorer", "fileexplorer.exe", "Your files and folders", &ShIcons.Folder, &ExplorerWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Computer", "explorer.exe", "Browse drives, folders and files", &ShIcons.Pc, &ExplorerWindow, NULL, PC_MAIN, FALSE },
-    { "Apex Internal PC", "vpc.exe", "Virtual PCs: run ApexOS, Windows, DOS or Linux in a window", &ShIcons.Vpc, &IpcWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Apex Internal PC", "vpc.exe", "Virtual PCs: run ApexOS, Windows 9x or NT, MS-DOS or Linux in a window", &ShIcons.Vpc, &IpcWindow, NULL, PC_ACCESSORIES, FALSE },
     { "ApexZIP", "apexzip.exe", "Make .zip archives, and open and extract them", &ShIcons.Zip, &ApexZipWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Notepad", "notepad.exe", "Write and edit text files", &ShIcons.Notepad, &NotepadWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Apex Paint", "mspaint.exe", "Draw and edit pictures", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
