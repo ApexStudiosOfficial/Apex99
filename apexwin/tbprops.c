@@ -101,7 +101,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 230, "Taskbar buttons:", RGB(20, 20, 20));
     BOOLEAN fixed = StyIconButtons();
     ShDrawCombo(s, CombineRect(c), CombineNames[fixed ? TBC_ALWAYS : MIN(Pend.Combine, (UCHAR)TBC_NEVER)], w->Hot == TB_COMBINE && !fixed, !fixed);
-    if (fixed) FontDrawFit(s, Apxw.FontSmall, c.left + 200, c.top + 252, "Fluent always combines them, like Windows 11; other themes can change it.",
+    if (fixed) FontDrawFit(s, Apxw.FontSmall, c.left + 200, c.top + 252, "Fluent themes always combine them.",
                            RGB(96, 104, 116), c.right - c.left - 214);
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 272, "Notification area", ShColors.Heading);
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 380, "Start menu", ShColors.Heading);

@@ -1315,11 +1315,16 @@ static int BuildItems(BOOLEAN Combine)
     return TbItemCount;
 }
 
+static LONG IconItemW(VOID) { return ShTaskbar.Small && ShStyle != STYLE_FLUENT ? 34 : 44; }
+
+/* the width of a labelled button; pinned programs that aren't running stay icon-sized, as in Windows 7 */
 static LONG ItemW(VOID)
 {
-    if (!TbLabels) return ShTaskbar.Small && ShStyle != STYLE_FLUENT ? 34 : 44;
+    if (!TbLabels) return IconItemW();
     LONG x0 = OrbRect().right + (ShStyle == STYLE_CLASSIC || StyOrbOverhangs() ? 4 : 8), avail = TrayLeft() - x0 - 8;
-    return MIN(176, TbItemCount ? avail / TbItemCount - 4 : 176);
+    int labelled = 0;
+    for (int i = 0; i < TbItemCount; i++) if (TbItems[i].N) labelled++; else avail -= IconItemW() + 4;
+    return MAX(IconItemW(), MIN(176, labelled ? avail / labelled - 4 : 176));
 }
 
 static VOID LayoutItems(VOID)
@@ -1332,12 +1337,15 @@ static VOID LayoutItems(VOID)
     if (mode == TBC_FULL) {
         BuildItems(FALSE);
         LONG avail = TrayLeft() - orbRight - 16;
-        if (TbItemCount && avail / TbItemCount < 120) BuildItems(TRUE);
+        int labelled = 0;
+        for (int i = 0; i < TbItemCount; i++) if (TbItems[i].N) labelled++; else avail -= IconItemW() + 4;
+        if (labelled && avail / labelled < 120) BuildItems(TRUE);
     }
     LONG x = orbRight + (ShStyle == STYLE_CLASSIC || StyOrbOverhangs() ? 4 : TbLabels ? 8 : 0), bw = ItemW();
     for (int i = 0; i < TbItemCount; i++) {
-        TbItems[i].Rect = TbLabels ? MakeRect(x, TbY() + 3, bw, TbH() - 6) : MakeRect(x, TbY() + 2, bw, TbH() - 4);
-        x += bw + (TbLabels ? 4 : 0);
+        LONG iw = TbLabels && TbItems[i].N ? bw : IconItemW();
+        TbItems[i].Rect = TbLabels ? MakeRect(x, TbY() + 3, iw, TbH() - 6) : MakeRect(x, TbY() + 2, iw, TbH() - 4);
+        x += iw + (TbLabels ? 4 : 0);
     }
 }
 
@@ -2039,7 +2047,7 @@ static VOID DrawTaskbar(PSURFACE s)
         BOOLEAN active = FALSE, allMin = t->N > 0;
         for (int k = 0; k < t->N; k++) { if (t->Win[k] == top) active = TRUE; if (!t->Win[k]->Minimized) allMin = FALSE; }
         PCSTR title = t->N == 1 ? ShTitle(t->Win[0]) : t->Prog ? t->Prog->Name : t->N ? ShTitle(t->Win[0]) : "";
-        StyDrawTaskItem(s, t->Rect, t->Icon, TbLabels ? title : NULL, active, Hot.Part == HP_TASKBTN && Hot.Element == i,
+        StyDrawTaskItem(s, t->Rect, t->Icon, TbLabels && t->N ? title : NULL, active, Hot.Part == HP_TASKBTN && Hot.Element == i,
                         t->N, allMin, ShTaskbar.Small);
     }
     ULONG trayInk = StyTrayText();
