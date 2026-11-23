@@ -997,7 +997,7 @@ VOID     ShAcHover(int El);
 VOID     ShAcClick(int El, LONG x);
 VOID     ShAcSlide(LONG x);
 VOID     ShSetDarkApps(BOOLEAN On);
-VOID     ShSoundsForFamily(ULONG Style);      /* sound.c */
+VOID     ShSoundsForTheme(ULONG Theme);       /* sound.c */
 extern ULONG ShDisplayScale;
 NTSTATUS ShSetDisplayScale(ULONG Percent);       /* shell.c: 100, 125, 150 or 200 */
 /* gadgets.c (Milestone 27) */

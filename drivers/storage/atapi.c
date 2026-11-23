@@ -64,6 +64,7 @@ typedef struct _ATA_EXTENSION {
     PDEVICE_OBJECT Disk;            /* parent disk device */
     ULONGLONG StartLba;
     ULONG PartitionNumber;
+    UCHAR PartitionType;            /* the MBR's type byte (0xEF: an EFI system partition, no letter) */
     /* removable: the volume on the medium in the drive (StartLba above), the whole medium */
     ULONGLONG MediaSectors;
     BOOLEAN MediaKnown, WriteProtected;
@@ -565,6 +566,7 @@ static PDEVICE_OBJECT AtaCreateVolume(PDEVICE_OBJECT Disk, ULONG Slot, ULONGLONG
     vx->SectorSize = 512;
     vx->Number = dx->Number;
     vx->PartitionNumber = Slot;
+    vx->PartitionType = Type;
     strcpy(vx->Model, dx->Model);
     vol->SectorSize = 512;
     IoAllocateVpb(vol);
@@ -614,6 +616,7 @@ VOID IoAssignHardDiskLetters(PCWSTR SystemVolume)
     for (ULONG i = 0; i < AtaVolumeCount; i++) {
         PATA_EXTENSION vx = AtaVolumes[i]->DeviceExtension;
         if (!vx->Sectors || AtaVolumeLetter(AtaVolumes[i])) continue;
+        if (SystemVolume && vx->PartitionType == 0xEF) continue;    /* "System Reserved": hidden, like Windows' */
         WCHAR l = IoFreeDriveLetter('C');
         AtaVolumeName(AtaVolumes[i], name, ARRAYSIZE(name));
         if (l) IoAssignDriveLetter(l, name);
@@ -754,25 +757,35 @@ NTSTATUS IoDeletePartition(ULONG DiskNumber, ULONG Number)
 }
 
 extern NTSTATUS FatFormatVolume(PDEVICE_OBJECT Volume, ULONGLONG Sectors, ULONG HiddenSectors, PCSTR Label);
+extern NTSTATUS ExFatFormatVolume(PDEVICE_OBJECT Volume, ULONGLONG Sectors, ULONGLONG HiddenSectors, PCSTR Label);
+extern NTSTATUS NtfsFormatVolume(PDEVICE_OBJECT Volume, ULONGLONG Sectors, ULONGLONG HiddenSectors, PCSTR Label);
 
-NTSTATUS IoFormatPartition(ULONG DiskNumber, ULONG Number, PCSTR Label)
+NTSTATUS IoFormatPartitionEx(ULONG DiskNumber, ULONG Number, PCSTR Label, ULONG FileSystem)
 {
     PDEVICE_OBJECT vol = AtaFindVolume(DiskNumber, Number);
     if (!vol) return STATUS_NO_SUCH_DEVICE;
     PATA_EXTENSION vx = vol->DeviceExtension;
     IoMediaChanged(vol);                                   /* forget the old file system */
-    NTSTATUS st = FatFormatVolume(vol, vx->Sectors, (ULONG)vx->StartLba, Label);
+    NTSTATUS st = FileSystem == IO_FS_EXFAT ? ExFatFormatVolume(vol, vx->Sectors, vx->StartLba, Label)
+                : FileSystem == IO_FS_NTFS ? NtfsFormatVolume(vol, vx->Sectors, vx->StartLba, Label)
+                : FatFormatVolume(vol, vx->Sectors, (ULONG)vx->StartLba, Label);
+    CcPurgeDevice(vol);
     IoMediaChanged(vol);
-    /* FAT32 partition type, whatever it was */
+    /* the partition type for the file system, whatever it was: FAT32 (LBA), NTFS/exFAT, EFI system */
     UCHAR mbr[512];
-    if (NT_SUCCESS(st) && NT_SUCCESS(AtaDoIo(vx->Disk, FALSE, 0, 512, mbr))) {
+    if (NT_SUCCESS(st) && Number <= 4 && NT_SUCCESS(AtaDoIo(vx->Disk, FALSE, 0, 512, mbr))) {
         PUCHAR e = mbr + 446 + (Number - 1) * 16;
-        if (e[4] != 0x0C && e[4] != 0x0B) { e[4] = 0x0C; AtaWriteMbr(vx->Disk, mbr); }
+        UCHAR want = FileSystem == IO_FS_EFI ? 0xEF : FileSystem == IO_FS_FAT32 ? (e[4] == 0x0B ? 0x0B : 0x0C) : 0x07;
+        if (e[4] != want) { e[4] = want; AtaWriteMbr(vx->Disk, mbr); }
+        vx->PartitionType = want;
     }
     IoDriveGeneration++;
-    DbgPrint("atapi: disk %u partition %u formatted (%08x)\n", DiskNumber, Number, st);
+    static PCSTR const names[] = { "FAT32", "exFAT", "NTFS", "FAT32, EFI system" };
+    DbgPrint("atapi: disk %u partition %u formatted %s (%08x)\n", DiskNumber, Number, names[FileSystem & 3], st);
     return st;
 }
+
+NTSTATUS IoFormatPartition(ULONG DiskNumber, ULONG Number, PCSTR Label) { return IoFormatPartitionEx(DiskNumber, Number, Label, IO_FS_FAT32); }
 
 NTSTATUS IoSetActivePartition(ULONG DiskNumber, ULONG Number)
 {

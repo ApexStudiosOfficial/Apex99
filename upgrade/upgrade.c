@@ -22,6 +22,9 @@
 #include "apexprog.h"
 #include "../boot/inc/apxlz.h"
 
+static PVOID UpLdr;                     /* APXLDR.BIN with the new boot table */
+static ULONG UpLdrSize;
+
 static SHWINDOW Win;
 
 enum { PG_WELCOME, PG_READY, PG_WORK, PG_DONE, PG_FAILED, PG_CANT };
@@ -239,7 +242,7 @@ static BOOLEAN Skip(PCWSTR Rel, BOOLEAN Dir)
 {
     if (!_wcsicmp(Rel, L"WEB\\EDITIONS") || !_wcsicmp(Rel, L"WEB\\EDITION.JPG") || !_wcsicmp(Rel, L"WEB\\EDTHUMB.AIM") || !_wcsicmp(Rel, L"EDITION.INI")) return TRUE;
     if (!_wcsicmp(Rel, L"MEDIA\\PICTURES") || !_wcsicmp(Rel, L"MEDIA\\MUSIC") || !_wcsicmp(Rel, L"MEDIA\\VIDEOS")) return !Component("Media");
-    if (!_wcsicmp(Rel, L"MEDIA\\CALM") || !_wcsicmp(Rel, L"MEDIA\\RETRO")) return !Component("Sounds");
+    if (!_wcsicmp(Rel, L"MEDIA\\SPACE") || !_wcsicmp(Rel, L"MEDIA\\SEA") || !_wcsicmp(Rel, L"MEDIA\\FIELD")) return !Component("Sounds");
     if (!_wcsicmp(Rel, L"PINBALL")) return !Component("Games");
     if (!Dir && !_wcsnicmp(Rel, L"WEB\\", 4) && !Component("Backgrounds")) {
         SIZE_T n = wcslen(Rel);
@@ -421,6 +424,9 @@ static NTSTATUS WriteBootManager(VOID)
     mbr[511] = 0xAA;
     st = IoReadWriteDevice(dev, TRUE, 0, mbr, 512);
     CcPurgeDevice(dev);
+    UpLdr = ldr;                                    /* with its boot table: for UEFI's copy (Finish) */
+    UpLdrSize = ldrSize;
+    ldr = NULL;
     DbgPrint("Upgrade: boot manager written (%u loader sectors, partition %u, first partition at %u): %08x\n", ldrSectors, part, partStart, st);
 out:
     if (packedMods) { for (ULONG i = 0; i < ARRAYSIZE(modules); i++) if (packedMods[i]) ExFreePool(packedMods[i]); ExFreePool(packedMods); }
@@ -434,18 +440,39 @@ out:
 
 static VOID Finish(VOID)
 {
-    /* UEFI's boot files */
-    static const PCWSTR efi[] = { L"BOOTX64.EFI", L"BOOTIA32.EFI" };
+    /* UEFI's boot files, where UEFI PCs start from: C: when it's FAT32, else the System Reserved partition
+       (Milestone 38: an exFAT or NTFS ApexOS), which has no letter - it's reached by its device name */
+    static const PCWSTR efi[] = { L"BOOTX64.EFI", L"BOOTIA32.EFI", L"grubx64.efi", L"mmx64.efi" };
+    WCHAR root[48] = L"C:";
+    DISK_LAYOUT *lay = ExAllocatePoolWithTag(NonPagedPool, sizeof(DISK_LAYOUT), 'grpU');
+    if (lay && NT_SUCCESS(IoQueryDiskLayout(0, lay))) {
+        BOOLEAN cFat = TRUE;
+        for (ULONG i = 0; i < lay->Count; i++) if (lay->Partitions[i].Letter == 'C') cFat = lay->Partitions[i].Type != 0x07;
+        if (!cFat)
+            for (ULONG i = 0; i < lay->Count; i++)
+                if (lay->Partitions[i].Type == 0xEF && lay->Partitions[i].DeviceName[0]) { wcsncpy(root, lay->Partitions[i].DeviceName, 40); root[40] = 0; break; }
+    }
+    if (lay) ExFreePool(lay);
     HANDLE h;
-    if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\EFI", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
-    if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\EFI\\BOOT", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
+    WCHAR dir[96];
+    _snwprintf(dir, ARRAYSIZE(dir), L"%s\\EFI", root);
+    if (NT_SUCCESS(ZwCreateFile(&h, dir, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
+    _snwprintf(dir, ARRAYSIZE(dir), L"%s\\EFI\\BOOT", root);
+    if (NT_SUCCESS(ZwCreateFile(&h, dir, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
     for (ULONG i = 0; i < ARRAYSIZE(efi); i++) {
-        WCHAR from[96], to[64];
+        WCHAR from[96], to[112];
         _snwprintf(from, ARRAYSIZE(from), L"%sEFI\\BOOT\\%s", Disc, efi[i]);
-        _snwprintf(to, ARRAYSIZE(to), L"C:\\EFI\\BOOT\\%s", efi[i]);
+        _snwprintf(to, ARRAYSIZE(to), L"%s\\EFI\\BOOT\\%s", root, efi[i]);
         PVOID d;
         ULONG n;
         if (NT_SUCCESS(IoReadWholeFile(from, &d, &n))) { IoWriteWholeFile(to, d, n); ExFreePool(d); }
+    }
+    if (UpLdr) {                                    /* the boot table for UEFI's boot manager */
+        _snwprintf(dir, ARRAYSIZE(dir), L"%s\\BOOT", root);
+        if (NT_SUCCESS(ZwCreateFile(&h, dir, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
+        _snwprintf(dir, ARRAYSIZE(dir), L"%s\\BOOT\\APXLDR.BIN", root);
+        NTSTATUS ws = IoWriteWholeFile(dir, UpLdr, UpLdrSize);
+        DbgPrint("Upgrade: %S: %08x\n", dir, ws);
     }
     /* setup.ini: when, and to what */
     PCHAR old;

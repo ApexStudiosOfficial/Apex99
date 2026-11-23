@@ -38,6 +38,9 @@ static ITEM Items[IT_COUNT] = {
 static PCSTR const ThemeFiles[] = { "AQUA.JPG", "AQUA.AIM", "LIQUID.JPG", "LIQUID.AIM", "PLEX.JPG", "PLEX.AIM", "SLATE.JPG", "SLATE.AIM",
                                     "JADE.JPG", "JADE.AIM", "Y2K.AIM", "EIGHTIES.AIM" };
 
+static PCSTR const SoundFiles[] = { "STARTUP.WAV", "SHUTDOWN.WAV", "CRITICAL.WAV", "EXCLAIM.WAV", "ASTERISK.WAV", "QUESTION.WAV",
+                                    "DING.WAV", "NOTIFY.WAV", "RECYCLE.WAV", "NAVIGATE.WAV", "MENU.WAV", "LOGON.WAV", "LOGOFF.WAV" };
+
 enum { PG_WELCOME, PG_OPTIONS, PG_COPY, PG_DONE, PG_FAILED, PG_NOTHERE };
 static int Page;
 static WCHAR DiscRoot[260], ProgDir[260];
@@ -267,7 +270,13 @@ static VOID StartCopy(VOID)
             AddJob(from, Items[g].Small, to, Items[g].Small);
         }
     }
-    if (Items[IT_THEMES].Want) for (ULONG f = 0; f < ARRAYSIZE(ThemeFiles); f++) AddJob(themes, ThemeFiles[f], themesTo, ThemeFiles[f]);
+    if (Items[IT_THEMES].Want) {
+        for (ULONG f = 0; f < ARRAYSIZE(ThemeFiles); f++) AddJob(themes, ThemeFiles[f], themesTo, ThemeFiles[f]);
+        /* the Metro 2015 sound scheme (Milestone 38): SOUNDS -> Apex Plus\Sounds */
+        WCHAR sounds[260];
+        ShJoinPath(sounds, ARRAYSIZE(sounds), DiscRoot, L"SOUNDS");
+        for (ULONG f = 0; f < ARRAYSIZE(SoundFiles); f++) AddJob(sounds, SoundFiles[f], TARGET L"\\Sounds", SoundFiles[f]);
+    }
     for (int g = IT_REVERSI; g <= IT_WAR; g++) {
         if (!Items[g].Want) continue;
         AddJob(ProgDir, Items[g].File, TARGET, Items[g].File);

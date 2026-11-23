@@ -5,8 +5,6 @@ mksounds.py - synthesizes the ApexOS sound schemes (MEDIA\\<SCHEME>\\<EVENT>.WAV
 Three schemes, each a family of event sounds built from the same instrument:
 
   APEX   ApexOS Default   glassy bells with a soft reverb tail (Aero-like)
-  CALM   Calm             wooden marimba and gentle sine glides
-  RETRO  Retro            square-wave chip tunes, like a 90s sound card
 
 and (Milestone 27) one per theme family that hasn't got its own, picked with the theme:
 
@@ -366,21 +364,22 @@ def scheme_play():
 
 
 def make_all(media_dir, apex_startup=None):
-    """writes MEDIA\\APEX, MEDIA\\CALM, MEDIA\\RETRO; apex_startup = the old boot chime, the APEX Logon"""
-    for folder, fn in (('APEX', scheme_apex), ('CALM', scheme_calm), ('RETRO', scheme_retro),
-                       ('FLUENT', scheme_fluent), ('METRO', scheme_metro), ('PLAY', scheme_play)):
-        sounds = fn()
-        for ev, sig in sounds.items():
-            assert ev in EVENTS, ev
-            peak = 0.70 if ev in ('LOGON', 'SHUTDOWN') else 0.66 if ev == 'LOGOFF' else 0.55 if ev in ('MENU', 'NAVIGATE', 'MINIMIZE',
-                                                                           'MAXIMIZE', 'RESTORE', 'OPEN', 'CLOSE') else 0.62
-            write_wav(os.path.join(media_dir, folder, ev + '.WAV'), sig, peak)
-    if apex_startup:                    # the old boot chime: the default scheme's Logon
+    """writes MEDIA\\APEX, ApexOS Original (Milestone 38: the others are mkschemes.py's); apex_startup = the
+    old boot chime, its Logon. Stored at 22.05 kHz like the other schemes, to keep the discs small."""
+    import mkschemes
+    sounds = scheme_apex()
+    for ev, sig in sounds.items():
+        assert ev in EVENTS, ev
+        peak = 0.70 if ev in ('LOGON', 'SHUTDOWN') else 0.66 if ev == 'LOGOFF' else 0.55 if ev in ('MENU', 'NAVIGATE', 'MINIMIZE',
+                                                                       'MAXIMIZE', 'RESTORE', 'OPEN', 'CLOSE') else 0.62
+        write_wav(os.path.join(media_dir, 'APEX', ev + '.WAV'), sig, peak)
+    if apex_startup:                    # the old boot chime: the scheme's Logon
         with open(apex_startup, 'rb') as a, open(os.path.join(media_dir, 'APEX', 'LOGON.WAV'), 'wb') as b:
             b.write(a.read())
-    for folder in ('APEX', 'CALM', 'RETRO', 'FLUENT', 'METRO', 'PLAY'):       # schemes have no startup sound any more
-        try: os.remove(os.path.join(media_dir, folder, 'STARTUP.WAV'))
-        except OSError: pass
+    try: os.remove(os.path.join(media_dir, 'APEX', 'STARTUP.WAV'))     # Original's is MEDIA\STARTUP.WAV, the boot module's
+    except OSError: pass
+    for f in os.listdir(os.path.join(media_dir, 'APEX')):
+        mkschemes.halve_rate(os.path.join(media_dir, 'APEX', f))
 
 
 if __name__ == '__main__':

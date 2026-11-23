@@ -51,7 +51,7 @@ enum {
     E_NEXT = EL_FIRST, E_BACK, E_INSTALLNOW, E_REPAIR, E_TRY, E_KEY, E_ACCEPT, E_LICTEXT, E_UPGRADE, E_CUSTOM,
     E_REFRESH, E_DELETE, E_FORMAT, E_NEW, E_SIZE, E_APPLY, E_CANCELNEW, E_USER, E_PW, E_PW2, E_PC,
     E_REP_STARTUP, E_REP_CMD, E_REP_DISK, E_REP_RESTART, E_TABLE, E_NETLOC, E_NETLOC2, E_NETLOC3, E_NETRETRY,
-    E_ICON_OFFICE, E_ICON_GAMES,
+    E_ICON_OFFICE, E_ICON_GAMES, E_FS_FAT32, E_FS_EXFAT, E_FS_NTFS,
     E_ROW = EL_FIRST + 100, E_FEAT = EL_FIRST + 140, E_PIC = EL_FIRST + 160, E_THEME = EL_FIRST + 180,
     E_WALL = EL_FIRST + 240,                /* after E_THEME's SH_THEME_COUNT */
 };
@@ -120,6 +120,7 @@ typedef struct _DROW {
     BOOLEAN Formatted;                  /* has a file system ApexOS reads */
     ULONGLONG FreeBytes;
     BOOLEAN HasApex;
+    CHAR Fs[8];                         /* its file system: FAT32, exFAT, NTFS... */
 } DROW;
 #define MAX_ROWS 24
 static DROW Rows[MAX_ROWS];
@@ -142,14 +143,14 @@ typedef struct _FEATURE {
     PCWSTR Setup;                       /* ...and that Setup, under \APEX (and \SystemRoot once copied) */
 } FEATURE;
 static const FEATURE Features[] = {
-    { "Core", "ApexOS", "The system, fonts, icons, the desktop and the ApexOS Default sounds",
+    { "Core", "ApexOS", "The system, fonts, icons, the desktop and the themes' sounds",
       { L"SYSTEM32", L"FONTS", L"CURSORS" }, TRUE },
     { "Paint", "Apex Paint", "Draw pictures and save them as BMP files", { NULL }, FALSE },
     { "Browser", "Apex Thundershock", "Browse the web", { NULL }, FALSE },
     { "Media", "Photos and Media Player", "With the Sample Pictures, Music and Videos", { L"MEDIA\\PICTURES", L"MEDIA\\MUSIC", L"MEDIA\\VIDEOS" }, FALSE },
     { "Games", "Games", "Solitaire, Minesweeper and 3D Pinball", { L"PINBALL" }, FALSE },
     { "Backgrounds", "Desktop backgrounds", "All the pictures; without them, only the background you pick", { L"WEB" }, FALSE },
-    { "Sounds", "Sound schemes", "Calm and Retro, besides ApexOS Default", { L"MEDIA\\CALM", L"MEDIA\\RETRO" }, FALSE },
+    { "Sounds", "More sound schemes", "Space, Underwater and Field", { L"MEDIA\\SPACE", L"MEDIA\\SEA", L"MEDIA\\FIELD" }, FALSE },
     { "Speech", "Voices", "Rick, Sally and Alan, for Narrator and speaking programs (Kal is always there)", { L"SPEECH" }, FALSE },
     { "Office", "Apex Office", "Write, Sheets, Show, Mail and the rest of Apex Office Complete", { L"EXTRAS\\OFFICE" }, FALSE,
       TRUE, "Apex Office", L"EXTRAS\\OFFICE\\SETUP.EXE" },
@@ -197,6 +198,11 @@ static volatile BOOLEAN Busy, OpDone;
 static volatile NTSTATUS OpStatus;
 static int OpRow;
 static ULONGLONG OpSectors;
+/* the file system Setup formats with (Milestone 38): FAT32, exFAT or NTFS (IO_FS_*) */
+static ULONG FsChoice = IO_FS_FAT32;
+static PCSTR const FsNames[] = { "FAT32", "exFAT", "NTFS" };
+#define ESP_SECTORS (100 * 2048)        /* "System Reserved" in front of an exFAT or NTFS ApexOS: FAT32 for UEFI PCs */
+static BOOLEAN IsFatType(UCHAR t) { return t == 0x0B || t == 0x0C || t == 0x0E || t == 0x06 || t == 0xEF; }
 static volatile int Step;
 static volatile ULONG Permille;
 static CHAR Current[160];
@@ -313,6 +319,9 @@ static VOID FillVolumeInfo(DROW *r)
     FILE_FS_VOLUME_INFORMATION *vi = (PVOID)vb;
     if (NT_SUCCESS(ZwQueryVolumeInformationFile(h, vi, sizeof(vb), FileFsVolumeInformation)))
         ShUtf16ToUtf8(r->Label, sizeof(r->Label), vi->VolumeLabel, MIN(vi->VolumeLabelLength / 2, 15u));
+    FILE_FS_ATTRIBUTE_INFORMATION ai;
+    if (NT_SUCCESS(ZwQueryVolumeInformationFile(h, &ai, sizeof(ai), FileFsAttributeInformation)))
+        ShUtf16ToUtf8(r->Fs, sizeof(r->Fs), ai.FileSystemName, MIN(ai.FileSystemNameLength / 2, 7u));
     ZwClose(h);
     WCHAR k[48];
     LetterPath(k, r->Letter, L"ApexOS\\SYSTEM32\\APEXKRNL.EXE");
@@ -390,6 +399,20 @@ static ULONGLONG BootGap(VOID)
     return lowest;
 }
 
+/* the FAT volume on disk 0 that UEFI PCs start ApexOS from (\EFI\BOOT and \BOOT): ApexOS's own partition when
+   it's FAT32, else a System Reserved (EFI system) partition or another FAT one; 0 if there's none */
+static WCHAR EfiVolume(const DROW *Target)
+{
+    if (Target && !Target->Free && IsFatType(Target->Type) && Target->Letter) return Target->Letter;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < RowCount; i++) {
+            const DROW *r = &Rows[i];
+            if (r->Disk || r->Free || !r->Letter || !r->Formatted || (Target && r->Part == Target->Part)) continue;
+            if (pass == 0 ? r->Type == 0xEF : IsFatType(r->Type)) return r->Letter;
+        }
+    return 0;
+}
+
 static ULONGLONG NeededBytes(VOID)
 {
     ULONGLONG n = 4ull * 1024 * 1024;                       /* the user's folder, settings, room to breathe */
@@ -412,7 +435,7 @@ static BOOLEAN CheckTarget(VOID)
     if (DiskUtilityOnly) {
         DiskMsgBad = FALSE;
         if (r->Free) _snprintf(DiskMsg, sizeof(DiskMsg), "Unallocated space. Click New to make a partition here.");
-        else if (!r->Formatted) _snprintf(DiskMsg, sizeof(DiskMsg), "This partition isn't formatted. Click Format to put a FAT32 file system on it.");
+        else if (!r->Formatted) _snprintf(DiskMsg, sizeof(DiskMsg), "This partition isn't formatted. Click Format to put a %s file system on it.", FsNames[FsChoice]);
         else _snprintf(DiskMsg, sizeof(DiskMsg), "Partition %u on disk %u%s.", r->Part, r->Disk, r->HasApex ? ", with ApexOS installed" : "");
         return TRUE;
     }
@@ -423,19 +446,33 @@ static BOOLEAN CheckTarget(VOID)
     }
     if (r->Free) {
         if (r->Sectors < MIN_PART_SECTORS + NEW_FIRST_LBA) { strcpy(DiskMsg, "This space is too small. ApexOS needs a partition of at least 64 MB."); return FALSE; }
-        if (r->Sectors * 512 < NeededBytes()) { _snprintf(DiskMsg, sizeof(DiskMsg), "This space is too small. ApexOS with the features you picked needs %s.", need); return FALSE; }
+        if (r->Sectors * 512 < NeededBytes() + (FsChoice != IO_FS_FAT32 ? ESP_SECTORS * 512ull : 0)) { _snprintf(DiskMsg, sizeof(DiskMsg), "This space is too small. ApexOS with the features you picked needs %s.", need); return FALSE; }
         ULONGLONG gap = BootGap();
         if (gap != ~0ull && gap < 2048 && gap < r->Start) { strcpy(DiskMsg, "The first partition on this disk starts too close to the beginning of the disk to leave room for the ApexOS boot manager."); return FALSE; }
         DiskMsgBad = FALSE;
-        _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new partition in this space (%u MB), format it as FAT32 and install ApexOS there.", Mb(r->Sectors));
+        if (FsChoice == IO_FS_FAT32)
+            _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new partition in this space (%u MB), format it as FAT32 and install ApexOS there.", Mb(r->Sectors));
+        else
+            _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new %s partition in this space (%u MB) and install ApexOS there, with a 100 MB "
+                      "System Reserved partition (FAT32) after it that UEFI PCs start from.", FsNames[FsChoice], Mb(r->Sectors) - 100);
         return TRUE;
     }
-    if (r->Type != 0x0B && r->Type != 0x0C && r->Type != 0x0E && r->Type != 0x06) {
+    if (r->Type == 0xEF) { strcpy(DiskMsg, "This is the System Reserved partition UEFI PCs start from. Install ApexOS to another partition."); return FALSE; }
+    if (!IsFatType(r->Type) && r->Type != 0x07) {
         _snprintf(DiskMsg, sizeof(DiskMsg), "ApexOS can't be installed to this partition: it's a type %02X partition from another system. "
-                  "Delete it, or format it as FAT32.", r->Type);
+                  "Delete it, or format it as %s.", r->Type, FsNames[FsChoice]);
         return FALSE;
     }
-    if (!r->Formatted) { strcpy(DiskMsg, "This partition isn't formatted. Click Format to put a FAT32 file system on it first."); return FALSE; }
+    if (!r->Formatted) { _snprintf(DiskMsg, sizeof(DiskMsg), "This partition isn't formatted. Click Format to put a %s file system on it first.", FsNames[FsChoice]); return FALSE; }
+    if (r->Fs[0] && _stricmp(r->Fs, "FAT32") && _stricmp(r->Fs, "FAT") && _stricmp(r->Fs, "exFAT") && _stricmp(r->Fs, "NTFS")) {
+        _snprintf(DiskMsg, sizeof(DiskMsg), "ApexOS can't be installed on a %s partition. Format it as FAT32, exFAT or NTFS first.", r->Fs);
+        return FALSE;
+    }
+    if (r->Type == 0x07 && KeBootedFromUefi() && !EfiVolume(r)) {
+        strcpy(DiskMsg, "This PC starts with UEFI, which needs a FAT32 partition to start ApexOS from, and this disk has none besides. "
+               "Install ApexOS in unallocated space (Setup adds a System Reserved partition), or format this partition as FAT32.");
+        return FALSE;
+    }
     if (BootGap() < 1024) { strcpy(DiskMsg, "The first partition on this disk starts too close to the beginning of the disk to leave room for the ApexOS boot manager."); return FALSE; }
     if (r->FreeBytes < NeededBytes()) { _snprintf(DiskMsg, sizeof(DiskMsg), "There isn't enough free space on this partition. ApexOS with the features you picked needs %s.", need); return FALSE; }
     DiskMsgBad = FALSE;
@@ -539,7 +576,7 @@ static BOOLEAN SkipPath(PCWSTR Rel, BOOLEAN Dir)
 {
     if (!_wcsicmp(Rel, L"WEB\\EDITIONS")) return TRUE;   /* the Full disc's edition wallpapers: one is installed after the copy */
     if (!_wcsicmp(Rel, L"MEDIA\\PICTURES") || !_wcsicmp(Rel, L"MEDIA\\MUSIC") || !_wcsicmp(Rel, L"MEDIA\\VIDEOS")) return !FeatOn[FeatureIndex("Media")];
-    if (!_wcsicmp(Rel, L"MEDIA\\CALM") || !_wcsicmp(Rel, L"MEDIA\\RETRO")) return !FeatOn[FeatureIndex("Sounds")];
+    if (!_wcsicmp(Rel, L"MEDIA\\SPACE") || !_wcsicmp(Rel, L"MEDIA\\SEA") || !_wcsicmp(Rel, L"MEDIA\\FIELD")) return !FeatOn[FeatureIndex("Sounds")];
     if (!_wcsicmp(Rel, L"PINBALL")) return !FeatOn[FeatureIndex("Games")];
     if (!_wcsicmp(Rel, L"SPEECH")) return !FeatOn[FeatureIndex("Speech")];
     if (!_wcsicmp(Rel, L"EXTRAS\\OFFICE")) return !FeatWanted(FeatureIndex("Office"));          /* Ultimate's, if chosen */
@@ -680,6 +717,9 @@ static NTSTATUS WriteSectors(PDEVICE_OBJECT Dev, ULONG Lba, PVOID Data, ULONG Le
 
 /* UEFI PCs start from the partition's \EFI\BOOT (the removable-media path every firmware looks
    at, Milestone 31): the shim, the 32-bit loader, ApexOS's loader and the key enroller */
+static PVOID PatchedLdr;                /* APXLDR.BIN with the boot table InstallBootManager filled in */
+static ULONG PatchedLdrSize;
+
 static VOID InstallUefiBootFiles(PCWSTR Media, WCHAR Letter)
 {
     static const PCWSTR names[] = { L"BOOTX64.EFI", L"BOOTIA32.EFI", L"grubx64.efi", L"mmx64.efi" };
@@ -703,6 +743,14 @@ static VOID InstallUefiBootFiles(PCWSTR Media, WCHAR Letter)
         NTSTATUS st = IoWriteWholeFile(to, data, size);
         if (!NT_SUCCESS(st)) result = st;
         ExFreePool(data);
+    }
+    /* \BOOT\APXLDR.BIN with the boot table: the UEFI boot manager reads the boot files from the disk with it */
+    if (PatchedLdr) {
+        LetterPath(to, Letter, L"BOOT");
+        if (NT_SUCCESS(ZwCreateFile(&h, to, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, 0))) ZwClose(h);
+        LetterPath(to, Letter, L"BOOT\\APXLDR.BIN");
+        NTSTATUS st = IoWriteWholeFile(to, PatchedLdr, PatchedLdrSize);
+        if (!NT_SUCCESS(st)) result = st;
     }
     DbgPrint("Setup: UEFI boot manager in %c:\\EFI\\BOOT: %08x\n", (CHAR)Letter, result);
 }
@@ -801,6 +849,10 @@ static NTSTATUS InstallBootManager(PCWSTR Media, ULONG Partition, PCSTR Edition)
     }
     st = WriteSectors(dev, LDR_LBA, ldr, ldrSize);
     if (!NT_SUCCESS(st)) goto out;
+    if (PatchedLdr) ExFreePool(PatchedLdr);
+    PatchedLdr = ldr;                                     /* kept for the UEFI copy (InstallUefiBootFiles) */
+    PatchedLdrSize = ldrSize;
+    ldr = NULL;
 
     /* the MBR: our code in front of the partition table, the ApexOS partition active */
     UCHAR mbr[512];
@@ -997,15 +1049,29 @@ static VOID InstallWork(VOID)
 
     /* the partition */
     ULONG part = TargetRow.Part;
+    WCHAR efiLetter = 0;
     if (TargetRow.Free) {
+        /* exFAT and NTFS (Milestone 38): ApexOS's partition, then System Reserved (FAT32) after it for UEFI */
+        BOOLEAN esp = FsChoice != IO_FS_FAT32;
+        ULONGLONG main = esp ? ((TargetRow.Sectors - ESP_SECTORS) & ~2047ull) : TargetRow.Sectors;
         strcpy(Current, "Creating a partition");
-        st = IoCreatePartition(0, TargetRow.Start, TargetRow.Sectors, &part);
+        st = IoCreatePartition(0, TargetRow.Start, main, &part);
         if (!NT_SUCCESS(st)) { Fail("The new partition could not be created", st); return; }
-        strcpy(Current, "Formatting the partition (FAT32)");
+        _snprintf(Current, sizeof(Current), "Formatting the partition (%s)", FsNames[FsChoice]);
         Permille = 40;
-        st = IoFormatPartition(0, part, "APEXOS");
+        st = IoFormatPartitionEx(0, part, "APEXOS", FsChoice);
         if (!NT_SUCCESS(st)) { Fail("The new partition could not be formatted", st); return; }
-    }
+        if (esp) {
+            ULONG sys;
+            strcpy(Current, "Creating the System Reserved partition");
+            st = IoCreatePartition(0, TargetRow.Start + main, TargetRow.Sectors - main, &sys);
+            if (NT_SUCCESS(st)) st = IoFormatPartitionEx(0, sys, "SYSTEM", IO_FS_EFI);
+            if (!NT_SUCCESS(st)) { Fail("The System Reserved partition could not be made", st); return; }
+            DISK_LAYOUT sl;
+            if (NT_SUCCESS(IoQueryDiskLayout(0, &sl)))
+                for (ULONG i = 0; i < sl.Count; i++) if (sl.Partitions[i].Number == sys) efiLetter = sl.Partitions[i].Letter;
+        }
+    } else if (!IsFatType(TargetRow.Type)) efiLetter = EfiVolume(&TargetRow);
     DISK_LAYOUT lay;
     TargetLetter = 0;
     if (NT_SUCCESS(IoQueryDiskLayout(0, &lay)))
@@ -1066,7 +1132,7 @@ static VOID InstallWork(VOID)
     Permille = 860;
     strcpy(Current, "Writing the boot manager");
     st = InstallBootManager(media, part, KeyEdition != ED_NONE ? ShEditionNames[KeyEdition] : NULL);
-    InstallUefiBootFiles(media, TargetLetter);
+    InstallUefiBootFiles(media, efiLetter ? efiLetter : TargetLetter);
     if (st == STATUS_DISK_FULL) {
         Fail("There isn't room for the boot manager in front of the first partition. This disk was partitioned by "
              "another system; delete its partitions in Setup's disk page and try again", st);
@@ -1119,7 +1185,8 @@ static VOID RepairWork(VOID)
         }
     }
     NTSTATUS st = InstallBootManager(media, Rows[i].Part, edition);
-    InstallUefiBootFiles(media, Rows[i].Letter);
+    WCHAR efi = EfiVolume(&Rows[i]);
+    InstallUefiBootFiles(media, efi ? efi : Rows[i].Letter);
     if (NT_SUCCESS(st))
         _snprintf(RepairText, sizeof(RepairText), "Startup Repair rewrote the ApexOS boot manager on disk 0 and marked partition %u "
                   "(the one with ApexOS) as the one to start from. Restart to start ApexOS.", Rows[i].Part);
@@ -1137,11 +1204,11 @@ static VOID Worker(PVOID Ctx)
     case OP_INSTALL: InstallWork(); break;
     case OP_REPAIR: RepairWork(); break;
     case OP_DELETE: OpStatus = IoDeletePartition(r->Disk, r->Part); break;
-    case OP_FORMAT: OpStatus = IoFormatPartition(r->Disk, r->Part, r->Label[0] ? r->Label : NULL); break;
+    case OP_FORMAT: OpStatus = IoFormatPartitionEx(r->Disk, r->Part, r->Label[0] ? r->Label : NULL, r->Type == 0xEF ? IO_FS_EFI : FsChoice); break;
     case OP_CREATE: {
         ULONG num;
         OpStatus = IoCreatePartition(r->Disk, r->Start, OpSectors, &num);
-        if (NT_SUCCESS(OpStatus)) OpStatus = IoFormatPartition(r->Disk, num, NULL);
+        if (NT_SUCCESS(OpStatus)) OpStatus = IoFormatPartitionEx(r->Disk, num, NULL, FsChoice);
         break;
     }
     }
@@ -1207,15 +1274,16 @@ static RECT DiskBtnRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(
 static RECT SizeRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 4 * 104 + 44, t.bottom + 10, 80, 28); }
 static RECT ApplyRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 4 * 104 + 164, t.bottom + 10, 70, 28); }
 static RECT CancelNewRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 4 * 104 + 240, t.bottom + 10, 70, 28); }
+static RECT FsRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(t.left + 84 + i * 84, t.bottom + 10 + 28 + 12, 76, 20); }
 static RECT FeatRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 30 + i * 34, r.right - r.left, 32); }
 static RECT UserRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 52, 280, 28); }
 static RECT PwRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 120, 280, 28); }
 static RECT Pw2Rect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 180, 280, 28); }
 static RECT PcRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 248, 280, 28); }
 static RECT PicRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + 330 + (i % 5) * 58, r.top + 52 + (i / 5) * 58, 52, 52); }
-#define TH_W 92
-#define TH_H 58
-static RECT ThemeRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + (i % 5) * (TH_W + 8), r.top + 26 + (i / 5) * (TH_H + 26), TH_W, TH_H + 22); }
+#define TH_W 74                         /* six to a row: the 16 themes in three rows (Milestone 38) */
+#define TH_H 50
+static RECT ThemeRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + (i % 6) * (TH_W + 6), r.top + 26 + (i / 6) * (TH_H + 26), TH_W, TH_H + 22); }
 static RECT WallRect(RECT c, int i)  /* i: 0 = the theme's, 1..13 pictures, 14..17 colours */
 {
     RECT r = ContentRect(c);
@@ -1352,7 +1420,8 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
         else strcpy(fr, "");
         if (d->Free) type[0] = 0;
         else if (!d->Formatted) _snprintf(type, sizeof(type), d->Type == 0x0C || d->Type == 0x0B ? "Raw" : "Type %02X", d->Type);
-        else _snprintf(type, sizeof(type), "%s", d->Active ? "System" : "Primary");
+        else if (d->Type == 0xEF) strcpy(type, "Reserved");
+        else _snprintf(type, sizeof(type), "%s", d->Fs[0] ? d->Fs : d->Active ? "System" : "Primary");
         LONG base = rr.top + 20;
         FontDrawFit(s, Apxw.FontUi, cName, base, name, d->Free ? DIM : INK, cTotal - cName - 8);
         FontDraw(s, Apxw.FontUi, cTotal + 92 - FontMeasure(Apxw.FontUi, tot), base, tot, TEXT);
@@ -1386,7 +1455,21 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
         ShDrawButton(s, ApplyRect(c), "Apply", w->Hot == E_APPLY, w->Pressed == E_APPLY);
         ShDrawButton(s, CancelNewRect(c), "Cancel", w->Hot == E_CANCELNEW, w->Pressed == E_CANCELNEW);
     }
-    LONG y = DiskBtnRect(c, 0).bottom + 16;
+    /* the file system to format with (Milestone 38) */
+    LONG fy = DiskBtnRect(c, 0).bottom + 12;
+    FontDraw(s, Apxw.FontUi, r.left, fy + 14, "File system:", TEXT);
+    for (int i = 0; i < 3; i++) {
+        RECT o = FsRect(c, i);
+        BOOLEAN on = FsChoice == (ULONG)i, hot = w->Hot == E_FS_FAT32 + i && !Busy;
+        GdiRoundRect(s, MakeRect(o.left, o.top + 3, 14, 14), 7, hot ? RGB(229, 243, 251) : RGB(255, 255, 255), RGB(255, 255, 255));
+        GdiRoundFrame(s, MakeRect(o.left, o.top + 3, 14, 14), 7, hot ? RGB(60, 127, 177) : RGB(112, 112, 112));
+        if (on) GdiRoundRect(s, MakeRect(o.left + 4, o.top + 7, 6, 6), 3, RGB(30, 90, 170), RGB(30, 90, 170));
+        FontDraw(s, Apxw.FontUi, o.left + 20, o.top + 14, FsNames[i], Busy ? DIM : TEXT);
+    }
+    FontDrawFit(s, Apxw.FontSmall, FsRect(c, 2).right + 10, fy + 14, FsChoice == IO_FS_FAT32 ? "Works with every PC and most other systems"
+                : FsChoice == IO_FS_EXFAT ? "Large files; read by Windows, macOS and Linux" : "Windows' own: large files and big drives",
+                DIM, r.right - FsRect(c, 2).right - 10);
+    LONG y = fy + 34;
     if (Busy) {
         Spinner(s, r.left + 8, y + 8, RGB(30, 90, 170));
         FontDraw(s, Apxw.FontUi, r.left + 24, y + 13, Op == OP_FORMAT ? "Formatting..." : Op == OP_DELETE ? "Deleting the partition..."
@@ -1687,7 +1770,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         ShFormatProductKey(KeyRaw, key);
         _snprintf(v, sizeof(v), "XXXXX-XXXXX-XXXXX-XXXXX-%s", key + 24);
         SummaryLine(s, r.left, &y, mw, "Product key", v);
-        if (TargetRow.Free) _snprintf(v, sizeof(v), "A new %u MB partition in the unallocated space on disk 0 (formatted FAT32)", Mb(TargetRow.Sectors));
+        if (TargetRow.Free) _snprintf(v, sizeof(v), "A new %u MB partition in the unallocated space on disk 0 (formatted %s)",
+                                      Mb(TargetRow.Sectors) - (FsChoice != IO_FS_FAT32 ? 100 : 0), FsNames[FsChoice]);
         else _snprintf(v, sizeof(v), "Disk 0 partition %u%s%s (%c:)%s", TargetRow.Part, TargetRow.Label[0] ? ": " : "", TargetRow.Label,
                        TargetRow.Letter ? (CHAR)TargetRow.Letter : '?', Upgrade ? ", upgrading the ApexOS on it" : "");
         SummaryLine(s, r.left, &y, mw, Upgrade ? "Upgrade" : "Install to", v);
@@ -1974,6 +2058,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         HIT(TableRect(c), E_TABLE);
         for (int i = 0; i < 4; i++) if (!(NewOpen && i == 3)) HIT(DiskBtnRect(c, i), E_REFRESH + i);
         if (NewOpen) { HIT(SizeRect(c), E_SIZE); HIT(ApplyRect(c), E_APPLY); HIT(CancelNewRect(c), E_CANCELNEW); }
+        for (int i = 0; i < 3; i++) HIT(FsRect(c, i), E_FS_FAT32 + i);
         break;
     case PG_FEATURES: for (int i = 0; i < FEATURE_COUNT; i++) if (!Features[i].Ultimate || KeyEdition == ED_ULTIMATE) HIT(FeatRect(c, i), E_FEAT + i); break;
     case PG_ICONS: {
@@ -2170,7 +2255,7 @@ static VOID ApplyNew(VOID)
     for (PCSTR p = SizeEdit.Text; *p >= '0' && *p <= '9'; p++) mb = mb * 10 + (*p - '0');
     ULONGLONG sectors = (ULONGLONG)mb * 2048, max = Rows[RowSel].Sectors;
     if (sectors > max) sectors = max;
-    if (sectors < MIN_PART_SECTORS) { MsgBox("A partition needs to be at least 35 MB, the smallest size FAT32 allows.", MB_ICON_WARNING); return; }
+    if (sectors < MIN_PART_SECTORS) { MsgBox("A partition needs to be at least 35 MB, the smallest size Setup makes.", MB_ICON_WARNING); return; }
     OpSectors = sectors;
     NewOpen = FALSE;
     StartOp(OP_CREATE, RowSel);
@@ -2213,10 +2298,13 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         _snprintf(t, sizeof(t), "Delete disk %u partition %u?\n\nIf you delete this partition, all the data stored on it will be lost.%s",
                   Rows[RowSel].Disk, Rows[RowSel].Part, Rows[RowSel].HasApex ? " It has ApexOS installed on it." : "");
         ShMessageBox(w, "Install ApexOS", t, MB_ICON_WARNING, okCancel, 2, 1, 1, DeleteAnswer, (PVOID)(ULONG_PTR)RowSel);
+    } else if (id >= E_FS_FAT32 && id <= E_FS_NTFS) {
+        FsChoice = (ULONG)(id - E_FS_FAT32);
+        CheckTarget();
     } else if (id == E_FORMAT && RowSel >= 0 && !Rows[RowSel].Free) {
         CHAR t[300];
-        _snprintf(t, sizeof(t), "Format disk %u partition %u as FAT32?\n\nIf you format this partition, all the data stored on it will be lost.",
-                  Rows[RowSel].Disk, Rows[RowSel].Part);
+        _snprintf(t, sizeof(t), "Format disk %u partition %u as %s?\n\nIf you format this partition, all the data stored on it will be lost.",
+                  Rows[RowSel].Disk, Rows[RowSel].Part, Rows[RowSel].Type == 0xEF ? "FAT32 (System Reserved)" : FsNames[FsChoice]);
         ShMessageBox(w, "Install ApexOS", t, MB_ICON_WARNING, okCancel, 2, 1, 1, FormatAnswer, (PVOID)(ULONG_PTR)RowSel);
     } else if (id == E_NEW && RowSel >= 0 && Rows[RowSel].Free) {
         NewOpen = TRUE;

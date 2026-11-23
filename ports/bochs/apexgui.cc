@@ -28,6 +28,7 @@
 #include <apexpx.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/resource.h>
 
 #if BX_WITH_NOGUI
 
@@ -250,6 +251,10 @@ void bx_nogui_gui_c::specific_init(int argc, char **argv, unsigned headerbar_y)
   dimension_update(640, 480);
   setTitle();
   if (full) { fullscreen = true; ApexWinSetFullscreen(win, 1); }
+  // Milestone 38: a guest that never halts (MS-DOS, Windows 9x) keeps the virtual processor busy, so
+  // it runs a step below ordinary programs and the rest of ApexOS stays quick (it still gets the time
+  // they leave, and the balance set's boosts)
+  setpriority(PRIO_PROCESS, 0, 5);
   UNUSED(headerbar_y);
 }
 

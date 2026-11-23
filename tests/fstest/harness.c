@@ -1,5 +1,5 @@
 /* host harness: runs an ApexOS file system driver (compiled with the kernel's headers) against an image file */
-#include "../ApexOS/kernel/inc/apex.h"
+#include "../../kernel/inc/apex.h"
 int printf(const char *, ...); int vprintf(const char *, __builtin_va_list); int open(const char *, int, ...); long pread(int, void *, unsigned long, long);
 long pwrite(int, const void *, unsigned long, long); void *calloc(unsigned long, unsigned long); void free(void *); void exit(int);
 int fopen_read(const char *); long read(int, void *, unsigned long); long write(int, const void *, unsigned long); int close(int);
@@ -29,6 +29,12 @@ PWCHAR wcschr(PCWSTR s, WCHAR c) { for (; *s; s++) if (*s == c) return (PWCHAR)s
 SIZE_T wcslen(PCWSTR s) { SIZE_T n = 0; while (s[n]) n++; return n; }
 PWCHAR wcsstr(PCWSTR a, PCWSTR b) { for (; *a; a++) { SIZE_T i = 0; while (b[i] && a[i] == b[i]) i++; if (!b[i]) return (PWCHAR)a; } return NULL; }
 
+NTSTATUS IoReadWriteDevice(PDEVICE_OBJECT D, BOOLEAN W, ULONGLONG O, PVOID B, ULONG L) { return W ? CcWriteDevice(D, O, B, L) : CcReadDevice(D, O, B, L); }
+ULONGLONG KeQueryTickCount(VOID) { return 123456; }
+long lseek(int, long, int);
+#ifdef FORMATTER
+extern NTSTATUS FORMATTER(PDEVICE_OBJECT, ULONGLONG, ULONGLONG, PCSTR);
+#endif
 extern NTSTATUS DRIVER_ENTRY(PDRIVER_OBJECT, PUNICODE_STRING);
 static DRIVER_OBJECT Drv; static DEVICE_OBJECT Real; static VPB Vpb;
 static NTSTATUS Call(PDEVICE_OBJECT d, UCHAR Major, UCHAR Minor, PFILE_OBJECT fo, IRP *irp)
@@ -55,6 +61,14 @@ int main(int argc, char **argv)
     if (Img < 0) { printf("no image\n"); return 2; }
     DRIVER_ENTRY(&Drv, NULL);
     Real.SectorSize = 512; strcpy(Real.Description, "test disk");
+#ifdef FORMATTER
+    if (argc > 2 && !strcmp(argv[2], "format")) {      /* t_X IMAGE format [LABEL]: the formatter (Milestone 38) */
+        long size = lseek(Img, 0, 2);
+        NTSTATUS fs = FORMATTER(&Real, (ULONGLONG)size / 512, 2048, argc > 3 ? argv[3] : "APEXOS");
+        printf("format: %08x\n", fs);
+        return fs < 0;
+    }
+#endif
     IRP irp; memset(&irp, 0, sizeof(irp)); irp.Stack[0].Parameters.MountVolume.DeviceObject = &Real; irp.Stack[0].Parameters.MountVolume.Vpb = &Vpb;
     NTSTATUS st = Call(Ctl, IRP_MJ_FILE_SYSTEM_CONTROL, IRP_MN_MOUNT_VOLUME, NULL, &irp);
     printf("mount: %08x\n", st); if (st < 0) return 1;

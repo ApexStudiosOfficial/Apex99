@@ -1689,7 +1689,10 @@ static BOOLEAN CanWrite(PNT_VCB v, USHORT VolFlags, PCSTR *Why)
 {
     if (v->Real->Characteristics & FILE_READ_ONLY_DEVICE) { *Why = "the drive is write-protected"; return FALSE; }
     if (v->Major != 3) { *Why = "it isn't NTFS 3.x (Windows 2000 and later)"; return FALSE; }
-    if (VolFlags & 1) { *Why = "Windows didn't shut down cleanly (it needs to check the disk)"; return FALSE; }
+    /* dirty: Windows didn't shut down cleanly and needs to check the disk - unless the journal is still
+       the empty one ApexOS left (Milestone 38: ApexOS's own NTFS system drive after a crash or power cut;
+       Windows hasn't been there since) */
+    BOOLEAN dirty = (VolFlags & 1) != 0, reset = FALSE;
     /* hiberfil.sys in use: Windows (or Fast Startup) will resume over whatever changed */
     ULONGLONG ref;
     if (NT_SUCCESS(Lookup(v, MFT_ROOT, L"hiberfil.sys", 12, &ref, NULL))) {
@@ -1728,13 +1731,15 @@ static BOOLEAN CanWrite(PNT_VCB v, USHORT VolFlags, PCSTR *Why)
             } else {
                 ULONG k = 0;
                 while (k < 4096 && page[k] == 0xFF) k++;
-                if (k == 4096) ok = TRUE;                      /* already reset (ntfs-3g, or ApexOS) */
+                if (k == 4096) ok = reset = TRUE;              /* already reset (ntfs-3g, or ApexOS) */
             }
         }
         FreeData(&d);
     }
     if (rec) ExFreePool(rec);
     if (page) ExFreePool(page);
+    if (ok && dirty && !reset) { *Why = "Windows didn't shut down cleanly (it needs to check the disk)"; return FALSE; }
+    if (ok && dirty) DbgPrint("ntfs: %s wasn't closed cleanly by ApexOS last time; it stays writable\n", v->Real->Description);
     return ok;
 }
 

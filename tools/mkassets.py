@@ -1653,7 +1653,7 @@ def reverb(sig, rate):
 
 
 def make_chime(path, rate=44100):
-    """the Milestone 5-21 startup chime: now the ApexOS Default scheme's Logon sound"""
+    """the Milestone 5-21 startup chime: now the ApexOS Original scheme's Logon sound"""
     dur = 4.6
     n = int(rate * dur)
     t = np.arange(n) / rate
@@ -1934,12 +1934,16 @@ def main():
     make_theme_wallpapers(os.path.join(root, 'APEX', 'WEB'))
     make_logon(p('APEX', 'WEB', 'LOGON.JPG'))
     make_resize_cursors(os.path.join(root, 'APEX', 'CURSORS'))
-    make_startup(p('APEX', 'MEDIA', 'STARTUP.WAV'))
+    make_startup(p('APEX', 'MEDIA', 'STARTUP.WAV'))         # ApexOS Original's (the boot module's), stored at 22.05 kHz
+    import mkschemes
+    mkschemes.halve_rate(p('APEX', 'MEDIA', 'STARTUP.WAV'))
     make_click(p('APEX', 'MEDIA', 'CLICK.WAV'))
     import mksounds, tempfile
     chime = os.path.join(tempfile.mkdtemp(), 'CHIME.WAV')
     make_chime(chime)
     mksounds.make_all(os.path.join(root, 'APEX', 'MEDIA'), chime)
+    import mkschemes                                # Milestone 38's schemes, each with its startup sound
+    mkschemes.make(os.path.join(root, 'APEX', 'MEDIA'))
     import mkmusic
     make_sample_pictures(os.path.join(root, 'APEX', 'MEDIA', 'PICTURES'), os.path.join(root, 'APEX', 'WEB'))
     mkmusic.make_all(os.path.join(root, 'APEX', 'MEDIA', 'MUSIC'))

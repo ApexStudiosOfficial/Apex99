@@ -335,6 +335,12 @@ dots[:] = 0.67
 dots[(np.add.outer(np.arange(120), np.arange(160)) % 2) == 1] = 1.0
 thumb('EIGHTIES', dots, (0.0, 0.0, 0.67), frame=(1, 1, 1), rounded=False, outline=(0, 0, 0))
 
+# ---------------------------------------------------------------- the Metro 2015 sound scheme (Milestone 38)
+import mkschemes, shutil
+shutil.rmtree(os.path.join(out, 'SOUNDS'), ignore_errors=True)
+mkschemes.make(out, ['METRO15'])
+os.rename(os.path.join(out, 'METRO15'), os.path.join(out, 'SOUNDS'))
+
 # ---------------------------------------------------------------- README
 open(os.path.join(out, 'README.TXT'), 'w', newline='\r\n').write('''Apex Plus
 =========
@@ -346,6 +352,7 @@ double-click SETUP.EXE (you need to be an administrator).
                   Aero        Helvetica Aqua Aero, Liquid Glass
                   Classic     Classic Y2K, Classic 80s
                   Kid's Toy   Cow Plex, Cow Slate, Cow Jade
+                and the Metro 2015 sound scheme, for Metro 2015's look
 
   Games         Reversi, FreeCell, Hearts and War, in the Start menu's Games folder
 

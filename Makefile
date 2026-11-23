@@ -72,7 +72,7 @@ SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet
 SCP_HDR    := $(wildcard apexwin/spacecadet/*.h) $(wildcard apexwin/spacecadet/port/*.h)
 KERNEL_OBJ := $(patsubst %.c,$(B)/obj/%.o,$(KERNEL_C)) $(patsubst %.asm,$(B)/obj/%.o,$(KERNEL_ASM)) \
               $(patsubst %.cpp,$(B)/obj/%.o,$(SCP_CPP))
-KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h boot/inc/arc.h apexwin/apxwin.h drivers/input/inpclass.h drivers/usb/usb.h fs/fsrtl.h $(wildcard apexwin/*.h) apexwin/w32/w32.h
+KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h boot/inc/arc.h apexwin/apxwin.h drivers/input/inpclass.h drivers/usb/usb.h fs/fsrtl.h fs/upcase.h $(wildcard apexwin/*.h) apexwin/w32/w32.h
 
 BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/SYSTEM32/LOGO.AIM,APEX/SYSTEM32/LOGOBLK.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
 
@@ -90,8 +90,9 @@ $(B)/gen/bootfont.h: tools/mkbootfont.py
 	@mkdir -p $(dir $@)
 	$(PY) tools/mkbootfont.py $@
 
-$(B)/assets.stamp: tools/iconsets.py tools/mkassets.py tools/mklogo.py tools/mkedwall.py tools/mksounds.py tools/mkwalls.py tools/mkmusic.py tools/assets/PIXEL.MP3 $(wildcard assets/wallpapers/*.jpg) $(wildcard assets/userpics/*.jpg) $(wildcard assets/pinball/*) $(wildcard assets/videos/*)
+$(B)/assets.stamp: tools/iconsets.py tools/mkassets.py tools/mklogo.py tools/mkedwall.py tools/mksounds.py tools/mkschemes.py tools/mkwalls.py tools/mkmusic.py tools/assets/PIXEL.MP3 $(wildcard assets/wallpapers/*.jpg) $(wildcard assets/userpics/*.jpg) $(wildcard assets/pinball/*) $(wildcard assets/videos/*)
 	@mkdir -p $(B)/iso
+	rm -rf $(B)/iso/APEX/MEDIA/CALM $(B)/iso/APEX/MEDIA/RETRO
 	$(PY) tools/mkassets.py $(B)/iso
 	$(PY) tools/mkedwall.py Full $(B)/iso/APEX/WEB
 	@# every edition's wallpaper on the Full disc, for Setup to install the one the key is for
@@ -650,7 +651,7 @@ PLUS_GAMES  := WAR REVERSI FREECELL HEARTS
 $(eval $(call PLUSPROGRAM,SETUP.EXE,$(wildcard plus/setup/*.c)))
 $(foreach g,$(PLUS_GAMES),$(eval $(call PLUSPROGRAM,$(PLUSDIR)/$(g).EXE,plus/$(shell echo $(g) | tr A-Z a-z)/$(shell echo $(g) | tr A-Z a-z).c $(PLUS_COMMON))))
 PLUS_FILES  := $(B)/plus/disc/SETUP.EXE $(foreach g,$(PLUS_GAMES),$(B)/plus/disc/$(PLUSDIR)/$(g).EXE)
-$(B)/plus.stamp: tools/iconsets.py tools/mkplus.py tools/mkassets.py $(wildcard assets/plus/*)
+$(B)/plus.stamp: tools/iconsets.py tools/mkplus.py tools/mkassets.py tools/mkschemes.py $(wildcard assets/plus/*)
 	@mkdir -p $(B)/plus/disc
 	$(PY) tools/mkplus.py $(B)/plus/disc
 	@touch $@

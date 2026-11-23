@@ -830,7 +830,13 @@ LONG PxSystemCall(PX_FRAME *f)
     case 242: { if (f->Ecx >= 4) *(PULONG)f->Edx = 1; return 4; }      /* sched_getaffinity: one CPU */
     case 241: case 154: case 156: case 157: case 159: case 160: return 0;   /* sched_setaffinity, sched_setparam... */
     case 96: return 0;                                      /* getpriority */
-    case 97: return 0;                                      /* setpriority */
+    case 97: {                                              /* setpriority: the calling thread, by its nice value (Milestone 38) */
+        LONG nice = (LONG)f->Edx;
+        if (f->Ecx != 0) return 0;                          /* someone else: nothing to do */
+        LONG pri = nice > 0 ? MAX(4, 8 - (nice + 4) / 5) : MIN(12, 8 + (-nice) / 5);
+        KeSetPriorityThread(KeGetCurrentThread(), pri);
+        return 0;
+    }
     case 114: case 7: return -PX_ECHILD;                    /* wait4, waitpid */
     case 2: case 190: case 120: case 11: case 358: return -PX_ENOSYS;    /* fork, vfork, clone, execve: no new processes */
     case 172: return 0;                                     /* prctl */

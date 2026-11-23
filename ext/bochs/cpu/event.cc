@@ -35,6 +35,7 @@
 
 #include "iodev/iodev.h"
 #include "pc_system.h"
+#include "gui/gui.h"
 
 #include "bx_debug/debug.h"
 
@@ -128,6 +129,14 @@ bool BX_CPU_C::handleWaitForEvent(void)
     }
 
     BX_TICKN(10); // when in HLT run time faster for single CPU
+#if BX_USE_IDLE_HACK
+    // ApexOS (Milestone 38): while halted, give the host processor back about once per emulated
+    // millisecond instead of spinning through the time until the next real-time timer fires
+    {
+      static Bit32u idle_spins = 0;
+      if (++idle_spins >= 4000) { idle_spins = 0; bx_gui->sim_is_idle(); }
+    }
+#endif
   }
 
   // wakeup if were waiting for x87

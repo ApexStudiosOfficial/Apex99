@@ -14,7 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
-| `ApexOS-<Edition>-<arch>.iso` (M38) | **Milestone 38**: starting on UEFI PCs (64-bit and 32-bit firmware, Secure Boot through shim), Rufus ISO-mode USB drives under BIOS and UEFI, the speech engine as SPEECH.DLL with SAPI 4 and 5 for Windows programs, game controllers, printing, Apex Firewall, ext4 drives (read-only), and **Thundershock Options** (JavaScript, style sheets, pictures and modern web standards, all on by default) |
+| `ApexOS-<Edition>-<arch>.iso` (M38) | **Milestone 38**: starting on UEFI PCs (64-bit and 32-bit firmware, Secure Boot through shim), Rufus ISO-mode USB drives under BIOS and UEFI, the speech engine as SPEECH.DLL with SAPI 4 and 5 for Windows programs, game controllers, printing, Apex Firewall, ext4 drives (read-only), **Thundershock Options**, new sound schemes with their own startup sounds (Fluent is the default), FAT32, exFAT or NTFS in Setup, and a quicker Apex Internal PC |
 | `ApexOS-<Edition>-<arch>.iso` (M37) | **Milestone 37**: Ease of Access: Narrator (Flite voices), Magnifier, high contrast and colour filters, the On-Screen Keyboard, display scaling to 300% |
 | `ApexOS-<Edition>-<arch>.iso` (M36) | **Milestone 36**: time zones and internet time, virtual desktops with Task View (Win+Tab) and hot corners, Apex Search (Alt+Space, Win+S) and Quick Look, Command Prompt tabs, processor power management |
 | `ApexOS-<Edition>-<arch>.iso` (M35) | **Milestone 35**: ready for real PCs: ACPI (ACPICA) with batteries, lid and brightness, Intel and Realtek Ethernet, firmware display modes and EDID, smoother animations |
@@ -334,6 +334,28 @@ game controllers (USB HID); printing (Notepad's *Print...*, Ctrl+P); Apex Firewa
 (read-only); the Start menu's opening animation; Vista's overhanging orb on the thin Aero
 taskbar; Setup for Windows (`SETUP-WINDOWS.EXE`) and Linux (`Setup-Linux`) in the disc's root,
 to upgrade or prepare an install from another system.
+
+**Sound schemes, each with its own startup sound.** *Fluent (Default)* is the new default. The
+others: *Aero* (light and open: glassy bells, a stream, a bird far off), *Classic* (a 90s sound card:
+FM pianos and bells, a big synth-string swell), *Metro* (short, clean digital tones), *Metro 2015*
+(soft glassy marimba; it comes with Apex Plus's themes), *Kid's Toy*, *Space*, *Underwater*, *Field*
+and *ApexOS Original* (the sounds ApexOS had before). Picking a theme picks its family's scheme
+(Metro 2015's look gets Metro 2015 when Apex Plus is there), unless the sounds were chosen by hand
+or are one of the non-theme schemes. *Play ApexOS Startup sound* still turns the startup sound off.
+All of them are synthesized by `tools/mkschemes.py`; Space, Underwater and Field are Setup's
+optional *More sound schemes*.
+
+**Setup picks the file system**: FAT32, exFAT or NTFS (the disk page's *File system:*), for a new
+partition and for *Format*. With exFAT or NTFS in unallocated space, Setup adds a 100 MB *System
+Reserved* partition (FAT32, an EFI system partition without a drive letter) after ApexOS's, which
+UEFI PCs start from. ApexOS formats exFAT and NTFS itself (`fs/exfat/exfatfmt.c`,
+`fs/ntfs/ntfsfmt.c`); an NTFS system drive that ApexOS didn't close cleanly (a power cut) stays
+writable when Windows hasn't touched it since.
+
+**Apex Internal PC is quicker**: the virtual processor gives the real one back while the guest is
+idle (it used to spin, slowing everything else), runs a step below ordinary programs so the rest of
+ApexOS stays responsive with MS-DOS and Windows 9x guests (which never idle), and Bochs is built
+with -O3.
 
 ### Milestones 31 to 37
 

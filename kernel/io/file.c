@@ -531,7 +531,9 @@ ULONG IoReadPartitions(IO_READ_SECTORS Read, PVOID Ctx, ULONGLONG Total, IO_PART
         PUCHAR e = mbr + p * 16;
         ULONG st = *(PULONG)(e + 8), cnt = *(PULONG)(e + 12);
         if ((e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85) && cnt) { if (!ext) ext = st; continue; }
-        if (!IopMbrData(e[4]) || !cnt || st + (ULONGLONG)cnt > Total || n >= Max) continue;
+        /* an EFI system partition counts here (Milestone 38: Setup's System Reserved, which atapi.c keeps
+           without a letter); removable media skip it (IoFindVolumeOnMediaEx) */
+        if ((!IopMbrData(e[4]) && e[4] != 0xEF) || !cnt || st + (ULONGLONG)cnt > Total || n >= Max) continue;
         IO_PARTITION *o = &Out[n++];
         memset(o, 0, sizeof(*o));
         o->Start = st; o->Count = cnt; o->Slot = p + 1; o->Type = e[4]; o->Active = e[0] == 0x80;
@@ -561,7 +563,9 @@ VOID IoFindVolumeOnMediaEx(IO_READ_SECTORS Read, PVOID Ctx, ULONGLONG Total, PUL
     IO_PARTITION p[4];
     *Start = 0;
     *Count = Total;
-    if (IoReadPartitions(Read, Ctx, Total, p, 4, NULL)) { *Start = p[0].Start; *Count = p[0].Count; }
+    ULONG n = IoReadPartitions(Read, Ctx, Total, p, 4, NULL);
+    for (ULONG i = 0; i < n; i++)
+        if (p[i].Type != 0xEF || i + 1 == n) { *Start = p[i].Start; *Count = p[i].Count; break; }
 }
 
 VOID IoMediaChanged(PDEVICE_OBJECT Device)

@@ -11,8 +11,12 @@
 #include "shell.h"
 
 /* the schemes, by number (kept in settings.ini): 3 is "No Sounds" and stays 3, so the family schemes
-   of Milestone 27 come after it */
-#define SCHEME_COUNT    7
+   of Milestone 27 come after it. Milestone 38's schemes took the places of Calm (1) and Retro (2) and
+   follow Kid's Toy (6); each has its own startup sound */
+#define SCHEME_COUNT    11
+#define SCHEME_ORIGINAL 0
+#define SCHEME_FLUENT   4                   /* the default */
+#define SCHEME_METRO15  8                   /* Apex Plus's */
 #define SRC_NONE        3                   /* "(None)" */
 #define IsFileScheme(i) ((i) < SCHEME_COUNT && (i) != SRC_NONE)
 
@@ -51,10 +55,16 @@ static const UCHAR Order[] = {
 #define LISTED ARRAYSIZE(Order)
 static ULONG PosOf(ULONG Ev) { for (ULONG i = 0; i < LISTED; i++) if (Order[i] == Ev) return i; return 0; }
 
+#define MEDIA_DIR L"\\SystemRoot\\MEDIA\\"
 static const struct { PCSTR Name; PCWSTR Folder; } Schemes[SCHEME_COUNT] = {
-    { "ApexOS Default", L"APEX" }, { "Calm", L"CALM" }, { "Retro", L"RETRO" }, { "No Sounds", NULL },
-    { "Fluent", L"FLUENT" }, { "Metro", L"METRO" }, { "Kid's Toy", L"PLAY" },
+    { "ApexOS Original", MEDIA_DIR L"APEX" }, { "Space", MEDIA_DIR L"SPACE" }, { "Classic", MEDIA_DIR L"CLASSIC" },
+    { "No Sounds", NULL }, { "Fluent (Default)", MEDIA_DIR L"FLUENT" }, { "Metro", MEDIA_DIR L"METRO" },
+    { "Kid's Toy", MEDIA_DIR L"PLAY" }, { "Aero", MEDIA_DIR L"AERO" }, { "Metro 2015", SH_PLUS_FOLDER L"\\Sounds" },
+    { "Underwater", MEDIA_DIR L"SEA" }, { "Field", MEDIA_DIR L"FIELD" },
 };
+
+/* is the scheme there to pick? (Metro 2015 comes with Apex Plus's themes) */
+static BOOLEAN SchemeOffered(ULONG i) { return i != SCHEME_METRO15 || ShPlusHas(PLUS_THEMES); }
 
 /* which scheme's file each event plays (SRC_NONE = silent) */
 static UCHAR Map[SND_COUNT];
@@ -74,13 +84,14 @@ static VOID ApplySchemeToMap(ULONG Scheme, UCHAR *Out)
 static BOOLEAN LoadSound(ULONG Src, ULONG Ev, PVOID *Data, PULONG Size)
 {
     if (!IsFileScheme(Src) || Ev >= SND_COUNT) return FALSE;
+    if (!SchemeOffered(Src)) return FALSE;          /* not looked for (or remembered missing) until Apex Plus is there */
     if (!Cache[Src][Ev].Tried) {
         Cache[Src][Ev].Tried = TRUE;
-        WCHAR path[96];
-        _snwprintf(path, ARRAYSIZE(path), L"\\SystemRoot\\MEDIA\\%s\\%s.WAV", Schemes[Src].Folder, Events[Ev].File);
+        WCHAR path[128];
+        _snwprintf(path, ARRAYSIZE(path), L"%s\\%s.WAV", Schemes[Src].Folder, Events[Ev].File);
         PVOID d;
         ULONG n;
-        if (Ev == SND_STARTUP) {                    /* ApexOS's own, whatever the scheme (the boot module copy) */
+        if (Ev == SND_STARTUP && Src == SCHEME_ORIGINAL) {      /* ApexOS Original's: the boot module copy */
             Cache[Src][Ev].Data = Apxw.StartupWave;
             Cache[Src][Ev].Size = Apxw.StartupWaveSize;
         } else if (NT_SUCCESS(IoReadWholeFile(path, &d, &n))) { Cache[Src][Ev].Data = d; Cache[Src][Ev].Size = n; }
@@ -104,15 +115,24 @@ static VOID PlayFrom(ULONG Src, ULONG Ev)
     ULONG n;
     if (Muted || !Apxw.WaveDevice || !LoadSound(Src, Ev, &d, &n)) return;
     if (Ev == SND_STARTUP || Ev == SND_SHUTDOWN || Ev == SND_LOGON || Ev == SND_LOGOFF)
-        DbgPrint("Sound: %s (%s, %u KB)\n", Events[Ev].Name, Ev == SND_STARTUP ? "ApexOS" : Schemes[Src].Name, n / 1024);
+        DbgPrint("Sound: %s (%s, %u KB)\n", Events[Ev].Name, Schemes[Src].Name, n / 1024);
     ApxwPlaySound(d, n, 256);
+}
+
+/* where the startup sound comes from: the scheme picked last (as a whole), or ApexOS Original's if
+   that scheme has none here (Metro 2015 without Apex Plus) */
+static ULONG StartupSource(VOID)
+{
+    ULONG s = Map[SND_STARTUP];
+    if (s == SRC_NONE) return SRC_NONE;
+    return IsFileScheme(s) && HasSound(s, SND_STARTUP) ? s : SCHEME_ORIGINAL;
 }
 
 VOID ShPlaySound(SH_SOUND Event)
 {
     if ((ULONG)Event >= SND_COUNT) return;
-    if (Event == SND_STARTUP) {                     /* fixed, like Windows 7's: only "Play ApexOS Startup sound" turns it off */
-        if (StartupSound) PlayFrom(0, SND_STARTUP);
+    if (Event == SND_STARTUP) {                     /* the scheme's own (Milestone 38); "Play ApexOS Startup sound" turns it off */
+        if (StartupSound) PlayFrom(StartupSource(), SND_STARTUP);
         return;
     }
     PlayFrom(Map[Event], Event);
@@ -123,7 +143,7 @@ ULONG ShSoundLengthMs(SH_SOUND Event)
 {
     PVOID d;
     ULONG n;
-    if (Muted || !Apxw.WaveDevice || (ULONG)Event >= SND_COUNT || !LoadSound(Event == SND_STARTUP ? 0 : Map[Event], Event, &d, &n) || n < 44) return 0;
+    if (Muted || !Apxw.WaveDevice || (ULONG)Event >= SND_COUNT || !LoadSound(Event == SND_STARTUP ? StartupSource() : Map[Event], Event, &d, &n) || n < 44) return 0;
     PUCHAR w = d;
     ULONG byteRate = *(PULONG)(w + 28);
     return byteRate ? (ULONG)((ULONGLONG)(n - 44) * 1000 / byteRate) : 0;
@@ -189,15 +209,19 @@ ULONG ShSoundWriteSettings(PCHAR Out, ULONG Size)
 /* call after settings.ini was read and the wave device opened */
 VOID ShSoundsInitialize(VOID) { PushVolume(); }
 
-VOID ShSoundsDefaults(VOID) { SchemeBase = 0; ApplySchemeToMap(0, Map); }
+VOID ShSoundsDefaults(VOID) { SchemeBase = SCHEME_FLUENT; ApplySchemeToMap(SCHEME_FLUENT, Map); }
 
 /* Milestone 27: a theme family's own scheme, used when a theme is picked - unless the sounds were
    chosen by hand (not one scheme as it comes) or are off */
-VOID ShSoundsForFamily(ULONG Style)
+VOID ShSoundsForTheme(ULONG Theme)
 {
-    ULONG want = Style == STYLE_FLUENT ? 4 : Style == STYLE_METRO ? 5 : Style == STYLE_LUNA ? 6 : Style == STYLE_CLASSIC ? 2 : 0;
+    if (Theme >= SH_THEME_COUNT) return;
+    ULONG Style = ShThemes[Theme].Style;
+    ULONG want = Style == STYLE_FLUENT ? SCHEME_FLUENT : Style == STYLE_METRO ? 5 : Style == STYLE_LUNA ? 6 : Style == STYLE_CLASSIC ? 2 : 7;
+    if (Style == STYLE_METRO && ShThemes[Theme].Look == LOOK_METRO10 && SchemeOffered(SCHEME_METRO15)) want = SCHEME_METRO15;   /* Metro 2015's look */
     ULONG m = MatchingScheme(Map);
-    if (m >= SCHEME_COUNT || m == SRC_NONE || m == 1 || m == want) return;   /* hand-picked, No Sounds or Calm: left alone */
+    /* hand-picked, No Sounds, or a scheme that isn't a family's (Original, Space, Underwater, Field): left alone */
+    if (m >= SCHEME_COUNT || m == SRC_NONE || m == SCHEME_ORIGINAL || m == 1 || m == 9 || m == 10 || m == want) return;
     SchemeBase = want;
     ApplySchemeToMap(want, Map);
     DbgPrint("Sound: the %s scheme, with the theme\n", Schemes[want].Name);
@@ -412,16 +436,20 @@ static VOID ClickSounds(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     if (id == EL_SCHEME) {
         SH_MENU_ITEM m[SCHEME_COUNT];
         ULONG cur = MatchingScheme(Pending);
-        for (ULONG i = 0; i < SCHEME_COUNT; i++) m[i] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SCHEME + (int)i, FALSE, cur == i };
+        ULONG n = 0;
+        /* in the order people look for them: the default first, the themes' own, the rest, then none */
+        static const UCHAR List[] = { SCHEME_FLUENT, 7, 2, 5, SCHEME_METRO15, 6, SCHEME_ORIGINAL, 1, 9, 10, SRC_NONE };
+        for (ULONG k = 0; k < ARRAYSIZE(List); k++)
+            if (SchemeOffered(List[k])) m[n++] = (SH_MENU_ITEM){ Schemes[List[k]].Name, CMD_SCHEME + List[k], FALSE, cur == List[k] };
         RECT r = SchemeRect(c);
-        ShShowPopupMenu(w, m, ARRAYSIZE(m), r.left, r.bottom + 1);
+        ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
     } else if (id == EL_SOUNDCOMBO) {
         SH_MENU_ITEM m[SCHEME_COUNT];
         ULONG n = 0;
         BOOLEAN on = Pending[SelEvent] != SRC_NONE && HasSound(Pending[SelEvent], SelEvent);
         m[n++] = (SH_MENU_ITEM){ "(None)", CMD_SOURCE + SRC_NONE, FALSE, !on };
         for (ULONG i = 0; i < SCHEME_COUNT; i++)
-            if (IsFileScheme(i) && HasSound(i, SelEvent)) m[n++] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SOURCE + (int)i, FALSE, on && Pending[SelEvent] == i };
+            if (IsFileScheme(i) && SchemeOffered(i) && HasSound(i, SelEvent)) m[n++] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SOURCE + (int)i, FALSE, on && Pending[SelEvent] == i };
         RECT r = SoundComboRect(c);
         ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
     } else if (id == EL_TEST) {

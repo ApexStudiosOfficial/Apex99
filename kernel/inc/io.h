@@ -409,6 +409,10 @@ NTSTATUS IoQueryDiskLayout(ULONG DiskNumber, DISK_LAYOUT *Out);
 NTSTATUS IoCreatePartition(ULONG DiskNumber, ULONGLONG StartLba, ULONGLONG Sectors, PULONG Number);  /* gets a letter; not formatted */
 NTSTATUS IoDeletePartition(ULONG DiskNumber, ULONG Number);
 NTSTATUS IoFormatPartition(ULONG DiskNumber, ULONG Number, PCSTR Label);                            /* FAT32 */
+/* Milestone 38: the file system to format with; IO_FS_EFI is FAT32 in an EFI system partition (type EF),
+   which gets no drive letter when ApexOS starts from the hard disk (Setup's "System Reserved") */
+enum { IO_FS_FAT32, IO_FS_EXFAT, IO_FS_NTFS, IO_FS_EFI };
+NTSTATUS IoFormatPartitionEx(ULONG DiskNumber, ULONG Number, PCSTR Label, ULONG FileSystem);
 NTSTATUS IoSetActivePartition(ULONG DiskNumber, ULONG Number);
 VOID     IoAssignHardDiskLetters(PCWSTR SystemVolume);     /* the system's volume becomes C: */
 

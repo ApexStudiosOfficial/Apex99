@@ -856,7 +856,7 @@ VOID ShApplyTheme(ULONG Index, BOOLEAN Animate)
     ShAppearance.WallSource = WS_THEME;
     ShSettings.Theme = Index;
     InstallWallpaper(ShLoadWallpaper(Index), Animate);
-    if (Animate) ShSoundsForFamily(ShThemes[Index].Style);       /* picked now (not at start): its family's sounds */
+    if (Animate) ShSoundsForTheme(Index);       /* picked now (not at start): its family's sounds */
     DbgPrint("Shell: theme \"%s\"\n", ShThemes[Index].Name);
 }
 
