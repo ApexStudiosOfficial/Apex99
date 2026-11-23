@@ -7,18 +7,20 @@
 
 SHWINDOW TaskbarPropsWindow;
 
-enum { TB_AUTOHIDE = EL_FIRST, TB_SMALL, TB_LOCATION, TB_CLOCK, TB_SPEAKER, TB_PEEK, TB_MENU, TB_OK, TB_CANCEL, TB_APPLY, CMD_LOC = 100, CMD_MENU = 110 };
+enum { TB_AUTOHIDE = EL_FIRST, TB_SMALL, TB_LOCATION, TB_COMBINE, TB_CLOCK, TB_SPEAKER, TB_PEEK, TB_MENU, TB_OK, TB_CANCEL, TB_APPLY, CMD_LOC = 100, CMD_MENU = 110, CMD_COMBINE = 120 };
 
 static SH_TASKBAR_SETTINGS Pend;
 static BOOLEAN PendDirty;
 
 static RECT Check(RECT c, int Id)
 {
-    static const LONG ys[] = { 122, 148, 0, 252, 278, 304 };
+    static const LONG ys[] = { 122, 148, 0, 0, 286, 312, 338 };
     return MakeRect(c.left + 28, c.top + ys[Id - TB_AUTOHIDE], c.right - c.left - 56, 18);
 }
 static RECT LocRect(RECT c) { return MakeRect(c.left + 220, c.top + 178, 140, 26); }
-static RECT MenuStyleRect(RECT c) { return MakeRect(c.left + 200, c.top + 360, MIN(240, c.right - c.left - 214), 26); }
+static RECT CombineRect(RECT c) { return MakeRect(c.left + 200, c.top + 212, MIN(240, c.right - c.left - 214), 26); }
+static PCSTR const CombineNames[] = { "Always combine, hide labels", "Combine when taskbar is full", "Never combine" };
+static RECT MenuStyleRect(RECT c) { return MakeRect(c.left + 200, c.top + 394, MIN(240, c.right - c.left - 214), 26); }
 
 /* what the theme's own menu is, for "Theme default" */
 static PCSTR ThemeMenuName(VOID)
@@ -85,21 +87,27 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 30, "Taskbar appearance", ShColors.Heading);
     PaintPreview(s, MakeRect(c.left + 24, c.top + 42, c.right - c.left - 48, 64));
     GdiRoundFrame(s, MakeRect(c.left + 24, c.top + 42, c.right - c.left - 48, 64), 0, RGB(120, 128, 140));
-    static const PCSTR labels[] = { "Auto-hide the taskbar", "Use small taskbar buttons", NULL, "Show the clock",
+    static const PCSTR labels[] = { "Auto-hide the taskbar", "Use small taskbar buttons", NULL, NULL, "Show the clock",
                                     "Show the volume icon", "Show the \"Show desktop\" button at the end of the taskbar" };
     for (int id = TB_AUTOHIDE; id <= TB_PEEK; id++) {
-        if (id == TB_LOCATION) continue;
+        if (id == TB_LOCATION || id == TB_COMBINE) continue;
         RECT r = Check(c, id);
         ShDrawCheckbox(s, r.left, r.top + 1, *Flag(id), w->Hot == id);
         FontDrawFit(s, Apxw.FontUi, r.left + 22, r.top + 13, labels[id - TB_AUTOHIDE], RGB(20, 20, 20), r.right - r.left - 24);
     }
     FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 196, "Taskbar location on screen:", RGB(20, 20, 20));
     ShDrawCombo(s, LocRect(c), Pend.Top ? "Top" : "Bottom", w->Hot == TB_LOCATION, TRUE);
-    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 238, "Notification area", ShColors.Heading);
-    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 346, "Start menu", ShColors.Heading);
-    FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 378, "Start menu style:", RGB(20, 20, 20));
+    /* Milestone 25: like Windows 7's "Taskbar buttons" (Fluent always combines them, as Windows 11 does) */
+    FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 230, "Taskbar buttons:", RGB(20, 20, 20));
+    BOOLEAN fixed = StyIconButtons();
+    ShDrawCombo(s, CombineRect(c), CombineNames[fixed ? TBC_ALWAYS : MIN(Pend.Combine, (UCHAR)TBC_NEVER)], w->Hot == TB_COMBINE && !fixed, !fixed);
+    if (fixed) FontDrawFit(s, Apxw.FontSmall, c.left + 200, c.top + 252, "Fluent always combines them, like Windows 11; other themes can change it.",
+                           RGB(96, 104, 116), c.right - c.left - 214);
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 272, "Notification area", ShColors.Heading);
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 380, "Start menu", ShColors.Heading);
+    FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 412, "Start menu style:", RGB(20, 20, 20));
     ShDrawCombo(s, MenuStyleRect(c), MenuStyleText(Pend.MenuStyle), w->Hot == TB_MENU, TRUE);
-    FontDrawFit(s, Apxw.FontSmall, c.left + 28, c.top + 404, "Classic is Windows 95's menu, with cascading Programs.", RGB(96, 104, 116),
+    FontDrawFit(s, Apxw.FontSmall, c.left + 28, c.top + 438, "Classic is Windows 95's menu, with cascading Programs.", RGB(96, 104, 116),
                 c.right - c.left - 56);
 
     ShDrawButton(s, Button(c, TB_OK), "OK", w->Hot == TB_OK, w->Pressed == TB_OK);
@@ -113,12 +121,13 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     UNREFERENCED_PARAMETER(w);
     RECT r;
     for (int id = TB_AUTOHIDE; id <= TB_PEEK; id++) {
-        if (id == TB_LOCATION) continue;
+        if (id == TB_LOCATION || id == TB_COMBINE) continue;
         r = Check(c, id);
         r.right = r.left + 24 + FontMeasure(Apxw.FontUi, "Show the \"Show desktop\" button at the end of the taskbar");
         if (PtInRect(&r, x, y)) return id;
     }
     r = LocRect(c); if (PtInRect(&r, x, y)) return TB_LOCATION;
+    r = CombineRect(c); if (!StyIconButtons() && PtInRect(&r, x, y)) return TB_COMBINE;
     r = MenuStyleRect(c); if (PtInRect(&r, x, y)) return TB_MENU;
     for (int id = TB_OK; id <= TB_APPLY; id++) { r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
     return 0;
@@ -143,6 +152,11 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         m[1] = (SH_MENU_ITEM){ "Top", CMD_LOC + 1, FALSE, Pend.Top, .Radio = TRUE };
         RECT r = LocRect(c);
         ShShowPopupMenu(w, m, 2, r.left, r.bottom + 1);
+    } else if (id == TB_COMBINE) {
+        static SH_MENU_ITEM m[3];
+        for (int i = 0; i < 3; i++) m[i] = (SH_MENU_ITEM){ CombineNames[i], CMD_COMBINE + i, FALSE, Pend.Combine == i, .Radio = TRUE };
+        RECT r = CombineRect(c);
+        ShShowPopupMenu(w, m, 3, r.left, r.bottom + 1);
     } else if (id == TB_MENU) {
         static SH_MENU_ITEM m[3];
         static CHAR def[48], std[32];
@@ -162,6 +176,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 static VOID Menu(PSHWINDOW w, int Cmd)
 {
     if (Cmd == CMD_LOC || Cmd == CMD_LOC + 1) { Pend.Top = Cmd == CMD_LOC + 1; PendDirty = TRUE; }
+    if (Cmd >= CMD_COMBINE && Cmd <= CMD_COMBINE + TBC_NEVER) { Pend.Combine = (UCHAR)(Cmd - CMD_COMBINE); PendDirty = TRUE; }
     if (Cmd >= CMD_MENU && Cmd <= CMD_MENU + SMS_CLASSIC) { Pend.MenuStyle = (UCHAR)(Cmd - CMD_MENU); PendDirty = TRUE; }
     ShInvalidateWindow(w);
 }
@@ -184,7 +199,7 @@ VOID TaskbarPropsInitialize(VOID)
     SHWINDOW *w = &TaskbarPropsWindow;
     w->Title = "Taskbar and Start Menu Properties";
     w->Icon = ShIcons.Taskbar16;
-    w->Rect = MakeRect(320, 90, 440 + 2 * FRAME, 470 + TITLE_H + FRAME);
+    w->Rect = MakeRect(320, 70, 440 + 2 * FRAME, 504 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = Paint;
     w->HitTest = HitTest;

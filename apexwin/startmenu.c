@@ -544,12 +544,14 @@ VOID SmProgramMenu(int Program, LONG x, LONG y)
 {
     if (Program < 0 || (ULONG)Program >= ShProgramCount) return;
     MenuRow = Program;
-    static SH_MENU_ITEM items[4];
+    static SH_MENU_ITEM items[5];
     items[0] = (SH_MENU_ITEM){ "Open", SM_CMD_OPEN, .Bold = TRUE };
     items[1] = (SH_MENU_ITEM){ "Run as administrator", SM_CMD_RUNAS, !ShPrograms[MenuRow].Window || ShCurrentAccount < 0 };
-    items[2] = (SH_MENU_ITEM){ NULL, 0 };
-    items[3] = (SH_MENU_ITEM){ "Create shortcut on desktop", SM_CMD_SHORTCUT };
-    ShShowPopupMenu(NULL, items, 4, x, y);
+    items[2] = ShIsPinnedToTaskbar(ShPrograms[MenuRow].Exe) ? (SH_MENU_ITEM){ "Unpin from taskbar", SM_CMD_UNPIN }
+                                                           : (SH_MENU_ITEM){ "Pin to taskbar", SM_CMD_PIN };
+    items[3] = (SH_MENU_ITEM){ NULL, 0 };
+    items[4] = (SH_MENU_ITEM){ "Create shortcut on desktop", SM_CMD_SHORTCUT };
+    ShShowPopupMenu(NULL, items, 5, x, y);
 }
 
 static VOID StdContextMenu(RECT m, int Id, LONG x, LONG y)
@@ -572,6 +574,7 @@ VOID SmCommand(int Cmd)
         if (!NT_SUCCESS(st)) ShErrorBox(NULL, "Create Shortcut", "The shortcut couldn't be made: the desktop folder isn't available.");
         return;
     }
+    if (Cmd == SM_CMD_PIN || Cmd == SM_CMD_UNPIN) { ShPinToTaskbar(p->Exe, Cmd == SM_CMD_PIN); return; }
     if (Cmd == SM_CMD_RUNAS) ShLaunchProgramElevated(p);
     else ShLaunchProgram(p);
 }

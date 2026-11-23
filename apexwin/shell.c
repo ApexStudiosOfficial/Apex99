@@ -3357,7 +3357,7 @@ static VOID DesktopCommand(int Cmd)
     case DESK_RESOLUTION: ShOpenWindow(&DisplayWindow); break;
     case DESK_TASKMGR: ShOpenWindow(&TaskManagerWindow); break;
     case SM_CMD_SHUTDOWN: case SM_CMD_RESTART: case SM_CMD_LOGOFF: case SM_CMD_LOCK: case SM_CMD_SWITCH: ShPowerCommand(Cmd); break;
-    case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: case SM_CMD_ACCOUNT: SmCommand(Cmd); break;
+    case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: case SM_CMD_ACCOUNT: case SM_CMD_PIN: case SM_CMD_UNPIN: SmCommand(Cmd); break;
     case DESK_TBPROPS: ShOpenWindow(&TaskbarPropsWindow); break;
     case DESK_DATETIME: ShOpenWindow(&DateTimeWindow); break;
     case DESK_CLOSEWIN: if (TbMenuWin && TbMenuWin->Open) ShRequestClose(TbMenuWin); break;
@@ -3943,6 +3943,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     if (WinDown && CtrlDown && !ShSetupMode && ShVdKey(code, e0, ShiftDown)) { WinCombo = TRUE; return; }   /* virtual desktops (Milestone 36) */
     if (WinDown && CtrlDown && code == 0x1C) { WinCombo = TRUE; ShSetNarrator(!ShNarratorOn); return; }     /* Win+Ctrl+Enter: Narrator (Milestone 37) */
     if (WinDown && ShAccessKey(code, e0, CtrlDown, ShiftDown)) { WinCombo = TRUE; return; }                   /* Magnifier and the rest */
+    if (((code == 0x37 && e0) || code == 0x54) && AltDown && ShiftDown) { ShToggleHighContrast(); return; }  /* Left Alt+Left Shift+PrtScn: high contrast (Alt makes PrtScn SysRq, 0x54) */
     if (WinDown && code == 0x0F && !e0 && !ShSetupMode) { WinCombo = TRUE; ToggleMenu(FALSE); ShShowTaskView(); return; }   /* Win+Tab */
     if (WinDown && !e0) {                                /* Win+L lock, Win+D desktop, Win+E Computer, Win+R Run */
         WinCombo = TRUE;
@@ -5338,11 +5339,18 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&TaskbarPropsWindow);
     ShRegisterWindow(&DateTimeWindow);
     ShRegisterWindow(&ClipHistoryWindow);
+    ShRegisterWindow(&TaskViewWindow);       /* Milestones 36-38: these were missing from the rebuild, so */
+    ShRegisterWindow(&MultitaskWindow);      /* Task View, Multitasking, Apex Search, Quick Look, the */
+    ShRegisterWindow(&SearchWindow);         /* On-Screen Keyboard, the Ease of Access Center and Apex */
+    ShRegisterWindow(&QuickLookWindow);      /* Firewall never came up */
+    ShRegisterWindow(&OskWindow);
+    ShRegisterWindow(&EaseWindow);
     ShRegisterWindow(&MousePropsWindow);
     ShRegisterWindow(&SpeechWindow);
     ShRegisterWindow(&GameCtlWindow);
     ShRegisterWindow(&PrintersWindow);
     ShRegisterWindow(&PrintDlgWindow);
+    ShRegisterWindow(&FirewallWindow);
     ShRegisterWindow(&SystemRestoreWindow);
     ShRegisterWindow(&ThemeCreatorWindow);
     ShRegisterWindow(&ApxVerWindow);

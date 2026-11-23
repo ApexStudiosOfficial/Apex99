@@ -252,7 +252,7 @@ VOID    ShProgramsChanged(VOID);                  /* shell.c: the recent list ch
 /* the Start menu (startmenu.c); shell.c opens and closes it */
 enum { SM_ALLPROGS = 1, SM_SEARCH, SM_SHUTDOWN, SM_ARROW, SM_PICTURE, SM_SCROLLUP, SM_SCROLLDOWN, SM_PAGEUP, SM_PAGEDOWN, SM_THUMB,
        SM_LIST = 100, SM_LINK = 200 };
-enum { SM_CMD_SHUTDOWN = 900, SM_CMD_RESTART, SM_CMD_LOGOFF, SM_CMD_LOCK, SM_CMD_SWITCH, SM_CMD_OPEN, SM_CMD_RUNAS, SM_CMD_SHORTCUT, SM_CMD_ACCOUNT };
+enum { SM_CMD_SHUTDOWN = 900, SM_CMD_RESTART, SM_CMD_LOGOFF, SM_CMD_LOCK, SM_CMD_SWITCH, SM_CMD_OPEN, SM_CMD_RUNAS, SM_CMD_SHORTCUT, SM_CMD_ACCOUNT, SM_CMD_PIN, SM_CMD_UNPIN };
 LONG    SmWidth(VOID);
 LONG    SmHeight(VOID);
 VOID    SmOpened(VOID);
@@ -611,6 +611,7 @@ VOID MousePropsInitialize(VOID);
 extern SHWINDOW SpeechWindow;               /* speechcpl.c (Milestone 38) */
 extern SHWINDOW OskWindow, EaseWindow;       /* access.c (Milestone 37) */
 extern SHWINDOW FirewallWindow;              /* firewall.c (Milestone 26) */
+extern SHWINDOW SearchWindow, QuickLookWindow;   /* spotlight.c, quicklook.c (Milestone 36) */
 extern SHWINDOW TaskViewWindow, MultitaskWindow;   /* vdesk.c (Milestone 31) */
 VOID SpeechInitialize(VOID);
 extern SHWINDOW GameCtlWindow;              /* gamectl.c (Milestone 38) */
