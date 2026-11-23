@@ -361,6 +361,11 @@ static NTSTATUS RmTransfer(PATA_EXTENSION x, BOOLEAN Write, ULONG Lba, ULONG Cou
     return STATUS_SUCCESS;
 }
 
+static NTSTATUS RmReadSector(PVOID Context, ULONGLONG Lba, ULONG Count, PVOID Buffer)
+{
+    return RmTransfer(Context, FALSE, (ULONG)Lba, Count, Buffer);
+}
+
 /* is there a disk, and is it the one we know? (called with the channel lock held) */
 static NTSTATUS RmCheckMedia(PDEVICE_OBJECT Dev)
 {
@@ -395,7 +400,7 @@ static NTSTATUS RmCheckMedia(PDEVICE_OBJECT Dev)
     if (!s0) return STATUS_INSUFFICIENT_RESOURCES;
     st = RmTransfer(x, FALSE, 0, 1, s0);
     if (NT_SUCCESS(st)) {
-        IoFindVolumeOnMedia(s0, x->MediaSectors, &x->StartLba, &x->Sectors);
+        IoFindVolumeOnMediaEx(RmReadSector, x, x->MediaSectors, &x->StartLba, &x->Sectors);   /* GPT too (Milestone 38) */
         x->MediaKnown = TRUE;
         DbgPrint("atapi: Removable%u: %u MB disk%s, volume at sector %u\n", x->Number, (ULONG)(x->MediaSectors / 2048),
                  x->WriteProtected ? " (write-protected)" : "", (ULONG)x->StartLba);

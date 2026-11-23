@@ -998,6 +998,10 @@ static RECT OrbRect(VOID)
         LONG total = sw + n * 44;
         return MakeRect(W / 2 - total / 2, TbY(), sw, TbH());
     }
+    if (StyOrbOverhangs()) {                    /* centred on the thin bar, standing out over its inner edge */
+        LONG cy = ShTaskbar.Top ? TbY() + TbH() / 2 + 2 : TbY() + TbH() / 2 - 2;
+        return MakeRect(4, cy - sw / 2, sw, sw);
+    }
     return MakeRect(ShStyle == STYLE_LUNA || ShStyle == STYLE_CLASSIC ? 0 : 4, TbY(), sw, TbH());
 }
 static RECT ShowDeskRect(VOID) { return MakeRect(W - (ShTaskbar.ShowDesktop ? 14 : 0), TbY(), ShTaskbar.ShowDesktop ? 14 : 0, TbH()); }
@@ -1314,7 +1318,7 @@ static int BuildItems(BOOLEAN Combine)
 static LONG ItemW(VOID)
 {
     if (!TbLabels) return ShTaskbar.Small && ShStyle != STYLE_FLUENT ? 34 : 44;
-    LONG x0 = OrbRect().right + (ShStyle == STYLE_CLASSIC ? 4 : 8), avail = TrayLeft() - x0 - 8;
+    LONG x0 = OrbRect().right + (ShStyle == STYLE_CLASSIC || StyOrbOverhangs() ? 4 : 8), avail = TrayLeft() - x0 - 8;
     return MIN(176, TbItemCount ? avail / TbItemCount - 4 : 176);
 }
 
@@ -1330,7 +1334,7 @@ static VOID LayoutItems(VOID)
         LONG avail = TrayLeft() - orbRight - 16;
         if (TbItemCount && avail / TbItemCount < 120) BuildItems(TRUE);
     }
-    LONG x = orbRight + (ShStyle == STYLE_CLASSIC ? 4 : TbLabels ? 8 : 0), bw = ItemW();
+    LONG x = orbRight + (ShStyle == STYLE_CLASSIC || StyOrbOverhangs() ? 4 : TbLabels ? 8 : 0), bw = ItemW();
     for (int i = 0; i < TbItemCount; i++) {
         TbItems[i].Rect = TbLabels ? MakeRect(x, TbY() + 3, bw, TbH() - 6) : MakeRect(x, TbY() + 2, bw, TbH() - 4);
         x += bw + (TbLabels ? 4 : 0);
@@ -1369,7 +1373,7 @@ VOID ShSetFullScreen(PSHWINDOW w, BOOLEAN On)
 }
 VOID ShInvalidateWindow(PSHWINDOW w) { ShInvalidate(WinBounds(w)); }
 
-static VOID InvalidateTaskbar(VOID) { ShInvalidate(TaskbarRect()); }
+static VOID InvalidateTaskbar(VOID) { ShInvalidate(TaskbarRect()); if (StyOrbOverhangs()) ShInvalidate(OrbRect()); }
 VOID ShInvalidateTaskbar(VOID) { InvalidateTaskbar(); }
 
 static VOID BringToFront(PSHWINDOW w);
@@ -2017,8 +2021,11 @@ static VOID DrawDesktopIcons(PSURFACE s)
 
 static VOID DrawTaskbar(PSURFACE s)
 {
-    RECT tb = TaskbarRect(), c;
-    if (!IntersectRect(&c, &s->Clip, &tb)) return;
+    RECT tb = TaskbarRect(), c, orb = OrbRect();
+    if (!IntersectRect(&c, &s->Clip, &tb)) {
+        if (StyOrbOverhangs() && IntersectRect(&c, &s->Clip, &orb)) StyDrawStart(s, orb, Hot.Part == HP_ORB, MenuOpen);   /* only the orb's top */
+        return;
+    }
     StyDrawTaskbar(s, tb, ShTaskbar.Top);
     UpdateNetState();
     RECT tray = { TrayLeft() - 6, tb.top, ShowDeskRect().left, tb.bottom };
@@ -2107,11 +2114,67 @@ static VOID DrawTaskbar(PSURFACE s)
     StyDrawStart(s, OrbRect(), Hot.Part == HP_ORB, MenuOpen);
 }
 
+/* the Start menu opening (Milestone 28): Fluent and Metro slide it up out of the taskbar, the
+   others fade it in, growing a little from the corner it opens from. Classic menus just appear. */
+static VOID BlendScaled(PSURFACE s, RECT Dst, const ULONG *Img, LONG iw, LONG ih, ULONG Alpha, RECT Clip);
+static ULONGLONG MenuOpenedAt;
+static PSURFACE MenuSurf;
+static ULONG MenuAnimMs(VOID) { return ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO ? 220 : 160; }
+static BOOLEAN MenuAnimating(VOID)
+{
+    if (!MenuOpen || !ShAnimations || ShStyle == STYLE_CLASSIC) return FALSE;
+    return KeQueryTickCount() - MenuOpenedAt < MenuAnimMs();
+}
+static BOOLEAN MenuSlides(VOID) { return ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO; }
+/* what changes while it moves: the menu, and down to the taskbar when it slides */
+static RECT MenuAnimArea(VOID)
+{
+    RECT m = InflateRectR(MenuRect(), 12);
+    if (MenuSlides()) { if (ShTaskbar.Top) m.top = TbY() + TbH(); else m.bottom = TbY(); }
+    return m;
+}
+
 static VOID DrawStartMenu(PSURFACE s)
 {
     RECT m = MenuRect(), c, b = InflateRectR(m, 12);
-    if (!MenuOpen || !IntersectRect(&c, &s->Clip, &b)) return;
-    SmPaint(s, m, Hot.Part == HP_MENU_ITEM ? Hot.Element : 0, Pressed.Part == HP_MENU_ITEM ? Pressed.Element : 0);
+    int hot = Hot.Part == HP_MENU_ITEM ? Hot.Element : 0, pressed = Pressed.Part == HP_MENU_ITEM ? Pressed.Element : 0;
+    if (!MenuOpen) return;
+    if (!MenuAnimating()) {
+        if (IntersectRect(&c, &s->Clip, &b)) SmPaint(s, m, hot, pressed);
+        return;
+    }
+    RECT area = MenuAnimArea();
+    if (!IntersectRect(&c, &s->Clip, &area)) return;
+    if (MenuSurf && (MenuSurf->Width != W || MenuSurf->Height != H)) { GdiFreeSurface(MenuSurf); MenuSurf = NULL; }
+    if (!MenuSurf) MenuSurf = GdiCreateSurface(W, H);
+    if (!MenuSurf) { SmPaint(s, m, hot, pressed); return; }
+    /* the scene behind, then the finished menu over it */
+    GdiCopySurface(MenuSurf, s, b);
+    GdiSetClip(MenuSurf, &b);
+    SmPaint(MenuSurf, m, hot, pressed);
+    GdiSetClip(MenuSurf, NULL);
+    ULONG t = (ULONG)((KeQueryTickCount() - MenuOpenedAt) * 256 / MenuAnimMs());
+    if (t > 256) t = 256;
+    ULONG e = 256 - (256 - t) * (256 - t) / 256;               /* quick, then settling */
+    PULONG img = MenuSurf->Bits + b.top * MenuSurf->Stride + b.left;
+    LONG bw = b.right - b.left, bh = b.bottom - b.top;
+    /* BlendScaled wants the picture's rows packed */
+    static PULONG packed;
+    static ULONG packedSize;
+    if (packedSize < (ULONG)(bw * bh)) { if (packed) ExFreePool(packed); packed = ExAllocatePoolWithTag(NonPagedPool, bw * bh * 4, 'mnSA'); packedSize = packed ? bw * bh : 0; }
+    if (!packed) { SmPaint(s, m, hot, pressed); return; }
+    for (LONG y = 0; y < bh; y++) memcpy(packed + y * bw, img + y * MenuSurf->Stride, bw * 4);
+    RECT dst = b;
+    if (MenuSlides()) {
+        LONG off = (LONG)((256 - e) * 48 / 256);
+        if (ShTaskbar.Top) off = -off;
+        dst = MakeRect(b.left, b.top + off, bw, bh);
+    } else {
+        /* grows from the orb's corner: 94% to 100% */
+        LONG sw = bw * (240 + (LONG)e * 16 / 256) / 256, sh = bh * (240 + (LONG)e * 16 / 256) / 256;
+        dst = ShTaskbar.Top ? MakeRect(b.left, b.top, sw, sh) : MakeRect(b.left, b.bottom - sh, sw, sh);
+    }
+    BlendScaled(s, dst, packed, bw, bh, e, c);
 }
 
 static RECT MenuBounds(RECT R) { return (RECT){ R.left - 6, R.top - 6, R.right + 9, R.bottom + 9 }; }
@@ -2680,8 +2743,8 @@ static VOID ToggleMenu(BOOLEAN Open)
 {
     if (MenuOpen == Open) return;
     MenuOpen = Open;
-    if (Open) SmOpened();
-    ShInvalidate(InflateRectR(MenuRect(), 12));
+    if (Open) { SmOpened(); MenuOpenedAt = KeQueryTickCount(); }
+    ShInvalidate(Open ? MenuAnimArea() : InflateRectR(MenuRect(), 12));
     ShInvalidate(OrbRect());
 }
 
@@ -5452,6 +5515,12 @@ VOID DesktopThread(PVOID Context)
         }
         if (Asleep) continue;
         NarratorPoll();                                 /* what changed on the screen, read out (Milestone 37) */
+        {
+            static BOOLEAN wasAnimating;
+            BOOLEAN animating = MenuAnimating();
+            if (animating || wasAnimating) { ShInvalidate(MenuAnimArea()); if (animating) ShWantFrames(); }   /* once more at the end */
+            wasAnimating = animating;
+        }
         ShGameDesktopTick();
         ShVdTick(ShSetupMode || LogonActive || DragMode != DRAG_NONE || MenuOpen || PopupOpen || FullWin != NULL);
         if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); ShGadgetsTick(); }

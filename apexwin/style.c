@@ -451,10 +451,14 @@ VOID StyDrawClientBack(PSURFACE s, RECT cr)
 BOOLEAN StyCentered(VOID) { return ShStyle == STYLE_FLUENT; }
 BOOLEAN StyIconButtons(VOID) { return ShStyle == STYLE_FLUENT; }
 
+/* the thin Aero taskbar: Vista's orb, bigger than the bar and standing out over its top edge (Milestone 25) */
+BOOLEAN StyOrbOverhangs(VOID) { return ShStyle == STYLE_AERO && ShTaskbar.Small; }
+
 LONG StyStartWidth(LONG TbH)
 {
     if (ShStyle == STYLE_LUNA) return TbH < 36 ? 78 : 98;
     if (ShStyle == STYLE_CLASSIC) return 58;
+    if (ShStyle == STYLE_AERO && ShTaskbar.Small) return 40;
     return TbH;
 }
 

@@ -288,6 +288,7 @@ VOID    StyDrawClientBack(PSURFACE s, RECT cr);
 BOOLEAN StyCentered(VOID);
 BOOLEAN StyIconButtons(VOID);
 LONG    StyStartWidth(LONG TbH);
+BOOLEAN StyOrbOverhangs(VOID);
 VOID    StyDrawTaskbar(PSURFACE s, RECT tb, BOOLEAN Top);
 VOID    StyDrawTray(PSURFACE s, RECT r);
 ULONG   StyTrayText(VOID);

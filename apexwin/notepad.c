@@ -1,7 +1,7 @@
 /*
  * notepad.c - Notepad: a plain text editor, modelled on the Windows one.
  *
- *   File    New, Open, Save, Save As, Exit (asks to save unsaved changes)
+ *   File    New, Open, Save, Save As, Print, Exit (asks to save unsaved changes)
  *   Edit    Undo (one level, toggles like Notepad), Cut, Copy, Paste, Delete,
  *           Find, Find Next, Replace, Go To, Select All, Time/Date
  *   Format  Word Wrap
@@ -22,7 +22,7 @@
 
 enum { NP_EL_MENU = EL_FIRST, NP_EL_TEXT = EL_FIRST + 10, NP_EL_VSCROLL, NP_EL_HSCROLL };
 enum {
-    CMD_NEW = 1, CMD_OPEN, CMD_SAVE, CMD_SAVEAS, CMD_EXIT,
+    CMD_NEW = 1, CMD_OPEN, CMD_SAVE, CMD_SAVEAS, CMD_EXIT, CMD_PRINT,
     CMD_UNDO, CMD_CUT, CMD_COPY, CMD_PASTE, CMD_DELETE, CMD_FIND, CMD_FINDNEXT, CMD_REPLACE, CMD_GOTO,
     CMD_SELECTALL, CMD_TIMEDATE, CMD_WORDWRAP, CMD_STATUSBAR, CMD_ABOUT,
 };
@@ -828,6 +828,20 @@ static VOID InsertTimeDate(VOID)
 }
 
 /* ================================================================ commands and menus */
+/* the Print dialog's answer: the text goes to that printer, named after the file */
+static VOID PrintChosen(PVOID Context, LONG Printer)
+{
+    UNREFERENCED_PARAMETER(Context);
+    if (Printer < 0) return;
+    CHAR name[200];
+    strncpy(name, Title, sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    PCHAR at = strstr(name, " - Notepad");
+    if (at) *at = 0;
+    if (name[0] == '*') memmove(name, name + 1, strlen(name));     /* the unsaved-changes mark */
+    ShPrintText((ULONG)Printer, name, Buf ? Buf : "", Buf ? Len : 0);
+}
+
 static VOID Command(int Cmd)
 {
     switch (Cmd) {
@@ -835,6 +849,7 @@ static VOID Command(int Cmd)
     case CMD_OPEN: AskSaveThen(PA_OPEN_DIALOG); break;
     case CMD_SAVE: Pending = PA_NONE; Save(FALSE); break;
     case CMD_SAVEAS: Pending = PA_NONE; SaveAs(FALSE); break;
+    case CMD_PRINT: ShPrintDialog(&NotepadWindow, "Print", PrintChosen, NULL); break;
     case CMD_EXIT: ShRequestClose(&NotepadWindow); break;
     case CMD_UNDO: Undo(); break;
     case CMD_CUT: if (HasSel()) { CopySelection(); DeleteSelectionOr(FALSE); LastEdit = EDIT_NONE; } break;
@@ -870,7 +885,7 @@ static VOID ShowMenu(PSHWINDOW w, int i)
     case 0: {
         SH_MENU_ITEM m[] = {
             { "New\tCtrl+N", CMD_NEW }, { "Open...\tCtrl+O", CMD_OPEN }, { "Save\tCtrl+S", CMD_SAVE },
-            { "Save As...\tCtrl+Shift+S", CMD_SAVEAS }, { NULL }, { "Exit", CMD_EXIT } };
+            { "Save As...\tCtrl+Shift+S", CMD_SAVEAS }, { NULL }, { "Print...\tCtrl+P", CMD_PRINT }, { NULL }, { "Exit", CMD_EXIT } };
         ShShowPopupMenu(w, m, ARRAYSIZE(m), r.left, r.bottom);
         break;
     }
@@ -1131,6 +1146,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         case 0x31: Command(CMD_NEW); return;
         case 0x18: Command(CMD_OPEN); return;
         case 0x1F: Command(sh ? CMD_SAVEAS : CMD_SAVE); return;
+        case 0x19: Command(CMD_PRINT); return;
         case 0x1E: Command(CMD_SELECTALL); return;
         case 0x2E: Command(CMD_COPY); return;
         case 0x2D: Command(CMD_CUT); return;

@@ -640,6 +640,35 @@ static NTSTATUS WriteSectors(PDEVICE_OBJECT Dev, ULONG Lba, PVOID Data, ULONG Le
     return st;
 }
 
+/* UEFI PCs start from the partition's \EFI\BOOT (the removable-media path every firmware looks
+   at, Milestone 31): the shim, the 32-bit loader, ApexOS's loader and the key enroller */
+static VOID InstallUefiBootFiles(PCWSTR Media, WCHAR Letter)
+{
+    static const PCWSTR names[] = { L"BOOTX64.EFI", L"BOOTIA32.EFI", L"grubx64.efi", L"mmx64.efi" };
+    if (!Letter) return;
+    WCHAR path[260], to[64];
+    HANDLE h;
+    LetterPath(to, Letter, L"EFI");
+    if (NT_SUCCESS(ZwCreateFile(&h, to, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, 0))) ZwClose(h);
+    LetterPath(to, Letter, L"EFI\\BOOT");
+    if (NT_SUCCESS(ZwCreateFile(&h, to, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, 0))) ZwClose(h);
+    NTSTATUS result = STATUS_SUCCESS;
+    for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
+        Join(path, Media, L"EFI\\BOOT");
+        wcscat(path, L"\\");
+        wcscat(path, names[i]);
+        PVOID data;
+        ULONG size;
+        if (!NT_SUCCESS(IoReadWholeFile(path, &data, &size))) { result = STATUS_NOT_FOUND; continue; }
+        LetterPath(to, Letter, L"EFI\\BOOT\\");
+        wcscat(to, names[i]);
+        NTSTATUS st = IoWriteWholeFile(to, data, size);
+        if (!NT_SUCCESS(st)) result = st;
+        ExFreePool(data);
+    }
+    DbgPrint("Setup: UEFI boot manager in %c:\\EFI\\BOOT: %08x\n", (CHAR)Letter, result);
+}
+
 /* the boot manager on disk 0, in front of its first partition; Partition is made active. Edition
    ("Professional") goes in as \APEX\EDITION.INI, a boot module, for the boot screen's colours. */
 static NTSTATUS InstallBootManager(PCWSTR Media, ULONG Partition, PCSTR Edition)
@@ -991,6 +1020,7 @@ static VOID InstallWork(VOID)
     Permille = 860;
     strcpy(Current, "Writing the boot manager");
     st = InstallBootManager(media, part, KeyEdition != ED_NONE ? ShEditionNames[KeyEdition] : NULL);
+    InstallUefiBootFiles(media, TargetLetter);
     if (st == STATUS_DISK_FULL) {
         Fail("There isn't room for the boot manager in front of the first partition. This disk was partitioned by "
              "another system; delete its partitions in Setup's disk page and try again", st);
@@ -1043,6 +1073,7 @@ static VOID RepairWork(VOID)
         }
     }
     NTSTATUS st = InstallBootManager(media, Rows[i].Part, edition);
+    InstallUefiBootFiles(media, Rows[i].Letter);
     if (NT_SUCCESS(st))
         _snprintf(RepairText, sizeof(RepairText), "Startup Repair rewrote the ApexOS boot manager on disk 0 and marked partition %u "
                   "(the one with ApexOS) as the one to start from. Restart to start ApexOS.", Rows[i].Part);
