@@ -253,6 +253,26 @@ NTSTATUS LdrLoadProgram(PCWSTR Path, PVOID *Base, PAPEX_PROGRAM_ENTRY *Entry, BO
     ULONG size;
     NTSTATUS st = IoReadWholeFile(Path, (PVOID *)&file, &size);
     if (!NT_SUCCESS(st)) { _snprintf(Error, ErrorSize, "The program file can't be read."); return st; }
+#ifdef __x86_64__
+    if (size >= 20 && !memcmp(file, "\x7f" "ELF", 4) && file[4] == 2 && *(PUSHORT)(file + 18) == 62) {
+        /* a 64-bit Linux program (Milestone 39): kernel/px64 runs it in an address space of its own,
+           reading the file itself at each start */
+        extern NTSTATUS Px64ProgramEntry(PAPEX_PROGRAM_ARGS Args);
+        ExFreePool(file);
+        LOADED *l = ExAllocatePoolZero(NonPagedPool, sizeof(LOADED), 'grPL');
+        if (!l) return STATUS_INSUFFICIENT_RESOURCES;
+        wcsncpy(l->Path, Path, ARRAYSIZE(l->Path) - 1);
+        l->Base = (PUCHAR)l;                                /* a unique value: there's no image in the kernel's space */
+        l->Entry = Px64ProgramEntry;
+        Remember(l);
+        l->Next = Loaded;
+        Loaded = l;
+        *Base = l->Base;
+        *Entry = l->Entry;
+        *FirstRun = TRUE;
+        return STATUS_SUCCESS;
+    }
+#endif
     if (size >= 4 && !memcmp(file, "\x7f" "ELF", 4)) {
         LOADED *l = NULL;
         st = LdrLoadElf(Path, file, size, &l, Error, ErrorSize);

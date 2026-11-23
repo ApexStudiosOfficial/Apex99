@@ -67,7 +67,7 @@ FLITE_C    := $(filter-out %_raw.c %_huff_table.c %_num_bytes.c,$(wildcard ext/f
               apexwin/narrator/flitefile.c apexwin/narrator/nfsynth.c
 KERNEL_C   := $(ACPICA_C) apexwin/narrator/narrator.c $(wildcard kernel/*/*.c) $(wildcard drivers/*/*.c) $(wildcard fs/*/*.c) $(wildcard apexwin/*.c) $(wildcard apexwin/gl/*.c) $(wildcard apexwin/qjs/*.c) $(W32_C)
 W32_ASM    := $(if $(filter x86-64,$(ARCH)),$(wildcard apexwin/w32/amd64/*.asm),$(wildcard apexwin/w32/*.asm))
-KERNEL_ASM := kernel/ke/$(ASMDIR)/trap.asm $(if $(filter x86-64,$(ARCH)),kernel/px/amd64/pxentry.asm apexwin/amd64/wow64.asm,kernel/px/pxentry.asm) $(W32_ASM)
+KERNEL_ASM := kernel/ke/$(ASMDIR)/trap.asm $(if $(filter x86-64,$(ARCH)),kernel/px/amd64/pxentry.asm kernel/px64/amd64/px64entry.asm apexwin/amd64/wow64.asm,kernel/px/pxentry.asm) $(W32_ASM)
 SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet/port/*.cpp)
 SCP_HDR    := $(wildcard apexwin/spacecadet/*.h) $(wildcard apexwin/spacecadet/port/*.h)
 KERNEL_OBJ := $(patsubst %.c,$(B)/obj/%.o,$(KERNEL_C)) $(patsubst %.asm,$(B)/obj/%.o,$(KERNEL_ASM)) \

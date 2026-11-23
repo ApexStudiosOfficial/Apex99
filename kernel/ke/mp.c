@@ -181,6 +181,9 @@ VOID KiApMain(ULONG Index)
     __asm__ volatile("fninit");
     if (KeSseEnabled) { ULONG mx = 0x1F80; __asm__ volatile("ldmxcsr %0" :: "m"(mx)); }
     MiInitializePatOnThisProcessor();
+#ifdef __x86_64__
+    { extern VOID Px64InitializeProcessor(VOID); Px64InitializeProcessor(); }   /* syscall for 64-bit Linux programs */
+#endif
     ApicWrite(LAPIC_TPR, 0);
     ApicWrite(LAPIC_SVR, 0x100 | SPURIOUS_VECTOR);
     HelperTimer();

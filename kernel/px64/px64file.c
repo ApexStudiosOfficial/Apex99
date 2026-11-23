@@ -1,0 +1,919 @@
+/*
+ * px64file.c - a 64-bit Linux program's files (Milestone 39)
+ *
+ * Paths are POSIX ones over ApexOS's drives, as for 32-bit POSIX programs: /c/ApexOS/... is
+ * C:\ApexOS\..., the root lists the drives, /tmp is C:\ApexOS\Temp, and /dev/null, /dev/zero,
+ * /dev/urandom, /dev/tty and /proc/self/exe exist. Standard input reads nothing; standard output
+ * and error go to the debug log a line at a time. Pipes are kernel buffers.
+ */
+#include "px64.h"
+#ifdef __x86_64__
+
+#define O_ACCMODE   3
+#define O_CREAT     0100
+#define O_EXCL      0200
+#define O_TRUNC     01000
+#define O_APPEND    02000
+#define O_NONBLOCK  04000
+#define O_DIRECTORY 0200000
+#define O_CLOEXEC   02000000
+#define AT_FDCWD    (-100)
+#define PIPE_SIZE   65536
+
+/* ------------------------------------------------------------ text */
+static VOID Utf8ToWide(PCSTR In, PWCHAR Out, ULONG Chars)
+{
+    ULONG n = 0;
+    const UCHAR *s = (const UCHAR *)In;
+    while (*s && n + 1 < Chars) {
+        ULONG c = *s++;
+        if (c >= 0xC0 && c < 0xE0 && (*s & 0xC0) == 0x80) c = ((c & 0x1F) << 6) | (*s++ & 0x3F);
+        else if (c >= 0xE0 && c < 0xF0 && (s[0] & 0xC0) == 0x80 && (s[1] & 0xC0) == 0x80) { c = ((c & 0x0F) << 12) | ((s[0] & 0x3F) << 6) | (s[1] & 0x3F); s += 2; }
+        else if (c >= 0xF0) { while ((*s & 0xC0) == 0x80) s++; c = '?'; }
+        Out[n++] = (WCHAR)c;
+    }
+    Out[n] = 0;
+}
+
+static VOID WideToUtf8(PCWSTR In, PCHAR Out, ULONG Size)
+{
+    ULONG n = 0;
+    for (; *In && n + 4 < Size; In++) {
+        ULONG c = *In;
+        if (c < 0x80) Out[n++] = (CHAR)c;
+        else if (c < 0x800) { Out[n++] = (CHAR)(0xC0 | (c >> 6)); Out[n++] = (CHAR)(0x80 | (c & 0x3F)); }
+        else { Out[n++] = (CHAR)(0xE0 | (c >> 12)); Out[n++] = (CHAR)(0x80 | ((c >> 6) & 0x3F)); Out[n++] = (CHAR)(0x80 | (c & 0x3F)); }
+    }
+    Out[n] = 0;
+}
+
+/* ------------------------------------------------------------ paths */
+static PP64_FILE NewFile(UCHAR Type)
+{
+    PP64_FILE f = ExAllocatePoolZero(NonPagedPool, sizeof(P64_FILE), 'lF46');
+    if (f) { f->Type = Type; f->Refs = 1; }
+    return f;
+}
+
+/* the absolute, normalized POSIX path */
+static LONG Normalize(PP64_PROCESS P, LONG DirFd, PCSTR Path, PCHAR Out, ULONG Size)
+{
+    CHAR buf[700];
+    if (!Path || !*Path) return -L_ENOENT;
+    ULONG_PTR pa = (ULONG_PTR)Path;
+    BOOLEAN kernel = (pa >= 0x80000000ull && pa < 0x100000000ull) || pa >= 0xFFFF800000000000ull;   /* px64's own strings */
+    if (!kernel && !P64UserRange(pa, 1, FALSE)) return -L_EFAULT;
+    if (Path[0] == '/') _snprintf(buf, sizeof(buf), "%s", Path);
+    else {
+        CHAR base[300] = "";
+        if (DirFd == AT_FDCWD) strncpy(base, P->Cwd, sizeof(base) - 1);
+        else {
+            PP64_FILE f = P64FdGet(DirFd);
+            if (!f) return -L_EBADF;
+            strncpy(base, f->Unix, sizeof(base) - 1);
+            P64FileRelease(f);
+            if (!base[0]) return -L_ENOTDIR;
+        }
+        _snprintf(buf, sizeof(buf), "%s/%s", base, Path);
+    }
+    PCHAR comps[96];
+    ULONG n = 0;
+    for (PCHAR p = buf; *p;) {
+        while (*p == '/') *p++ = 0;
+        if (!*p) break;
+        PCHAR c = p;
+        while (*p && *p != '/') p++;
+        if (*p) *p++ = 0;
+        if (!strcmp(c, ".")) continue;
+        if (!strcmp(c, "..")) { if (n) n--; continue; }
+        if (n < ARRAYSIZE(comps)) comps[n++] = c;
+    }
+    ULONG o = 0;
+    for (ULONG i = 0; i < n; i++) {
+        ULONG l = (ULONG)strlen(comps[i]);
+        if (o + l + 2 >= Size) return -L_ENAMETOOLONG;
+        Out[o++] = '/';
+        memcpy(Out + o, comps[i], l);
+        o += l;
+    }
+    if (!o) Out[o++] = '/';
+    Out[o] = 0;
+    return 0;
+}
+
+/* Special: 0 a file, 'R' the root, 'n' /dev/null, 'z' /dev/zero, 'r' /dev/urandom, 'e'
+   /proc/self/exe, 'c' /dev/tty, 'p' /proc and /dev themselves */
+static LONG Translate(PP64_PROCESS P, LONG DirFd, PCSTR Path, PCHAR Norm, PWCHAR Dos, ULONG Chars, PCHAR Special)
+{
+    *Special = 0;
+    Dos[0] = 0;
+    LONG r = Normalize(P, DirFd, Path, Norm, 300);
+    if (r) return r;
+    PCSTR n = Norm;
+    if (!strcmp(n, "/")) { *Special = 'R'; return 0; }
+    if (!strcmp(n, "/dev/null")) { *Special = 'n'; return 0; }
+    if (!strcmp(n, "/dev/zero")) { *Special = 'z'; return 0; }
+    if (!strcmp(n, "/dev/urandom") || !strcmp(n, "/dev/random")) { *Special = 'r'; return 0; }
+    if (!strcmp(n, "/dev/tty") || !strcmp(n, "/dev/stdout") || !strcmp(n, "/dev/stderr")) { *Special = 'c'; return 0; }
+    if (!strcmp(n, "/proc/self/exe")) { *Special = 'e'; return 0; }
+    if (!strcmp(n, "/dev") || !strcmp(n, "/proc") || !strcmp(n, "/proc/self")) { *Special = 'p'; return 0; }
+    CHAR dos[320];
+    if (!strncmp(n, "/tmp", 4) && (n[4] == 0 || n[4] == '/')) _snprintf(dos, sizeof(dos), "C:\\ApexOS\\Temp%s", n + 4);
+    else if (n[1] && (n[2] == 0 || n[2] == '/') && ((n[1] >= 'a' && n[1] <= 'z') || (n[1] >= 'A' && n[1] <= 'Z')))
+        _snprintf(dos, sizeof(dos), "%c:%s", n[1] & ~0x20, n[2] ? n + 2 : "\\");
+    else return -L_ENOENT;
+    for (PCHAR p = dos; *p; p++) if (*p == '/') *p = '\\';
+    Utf8ToWide(dos, Dos, Chars);
+    return 0;
+}
+
+BOOLEAN P64UnixToDos(PCSTR Unix, PWCHAR Dos, ULONG Chars)
+{
+    CHAR norm[300], s;
+    return !Translate(P64CurrentProcess(), AT_FDCWD, Unix, norm, Dos, Chars, &s) && !s;
+}
+
+/* ------------------------------------------------------------ the table */
+VOID P64FileRelease(PP64_FILE F)
+{
+    if (!F || InterlockedDecrement(&F->Refs) > 0) return;
+    if (F->Handle) ZwClose(F->Handle);
+    if (F->Dir) ExFreePool(F->Dir);
+    if (F->Pipe) {
+        P64_PIPE *p = F->Pipe;
+        ExAcquireFastMutex(&p->Lock);
+        if (F->PipeWrite) p->Writers--; else p->Readers--;
+        ExReleaseFastMutex(&p->Lock);
+        KeSetEvent(&p->Changed, 0, FALSE);
+        if (InterlockedDecrement(&p->Refs) == 0) { ExFreePool(p->Buf); ExFreePool(p); }
+    }
+    ExFreePool(F);
+}
+
+LONG P64FdAlloc(PP64_FILE F, LONG Min, BOOLEAN Cloexec)
+{
+    PP64_PROCESS P = P64CurrentProcess();
+    ExAcquireFastMutex(&P->Lock);
+    for (LONG i = MAX(Min, 0); i < P64_MAX_FD; i++)
+        if (!P->Fd[i]) { P->Fd[i] = F; P->Cloexec[i] = Cloexec; ExReleaseFastMutex(&P->Lock); return i; }
+    ExReleaseFastMutex(&P->Lock);
+    return -L_EMFILE;
+}
+
+PP64_FILE P64FdGet(LONG Fd)
+{
+    PP64_PROCESS P = P64CurrentProcess();
+    if (Fd < 0 || Fd >= P64_MAX_FD) return NULL;
+    ExAcquireFastMutex(&P->Lock);
+    PP64_FILE f = P->Fd[Fd];
+    if (f) InterlockedIncrement(&f->Refs);
+    ExReleaseFastMutex(&P->Lock);
+    return f;
+}
+
+LONG P64Close(LONG Fd)
+{
+    PP64_PROCESS P = P64CurrentProcess();
+    if (Fd < 0 || Fd >= P64_MAX_FD) return -L_EBADF;
+    ExAcquireFastMutex(&P->Lock);
+    PP64_FILE f = P->Fd[Fd];
+    P->Fd[Fd] = NULL;
+    ExReleaseFastMutex(&P->Lock);
+    if (!f) return -L_EBADF;
+    P64FileRelease(f);
+    return 0;
+}
+
+VOID P64FileInit(PP64_PROCESS P)
+{
+    ExInitializeFastMutex(&P->Lock);
+    PP64_FILE in = NewFile(P64F_NULL), out = NewFile(P64F_CONSOLE);
+    if (!in || !out) return;
+    in->Flags = 0;
+    out->Flags = 1;
+    out->Refs = 2;
+    P->Fd[0] = in;
+    P->Fd[1] = out;
+    P->Fd[2] = out;
+}
+
+VOID P64FileFreeAll(PP64_PROCESS P)
+{
+    for (LONG i = 0; i < P64_MAX_FD; i++)
+        if (P->Fd[i]) { P64FileRelease(P->Fd[i]); P->Fd[i] = NULL; }
+}
+
+/* ------------------------------------------------------------ open */
+static LONG OpenPath(PP64_PROCESS P, LONG DirFd, PCSTR Path, ULONG Flags, PP64_FILE *Out)
+{
+    CHAR norm[300];
+    WCHAR dos[300];
+    CHAR special;
+    LONG r = Translate(P, DirFd, Path, norm, dos, ARRAYSIZE(dos), &special);
+    if (r) return r;
+    PP64_FILE f = NULL;
+    switch (special) {
+    case 'n': f = NewFile(P64F_NULL); break;
+    case 'z': f = NewFile(P64F_ZERO); break;
+    case 'r': f = NewFile(P64F_RANDOM); break;
+    case 'c': f = NewFile(P64F_CONSOLE); break;
+    case 'R': case 'p': f = NewFile(P64F_DIR); break;
+    case 'e': return -L_EACCES;
+    }
+    if (!special) {
+        ULONG acc = Flags & O_ACCMODE, disp = FILE_OPEN;
+        if ((Flags & O_CREAT) && (Flags & O_EXCL)) disp = FILE_CREATE;
+        else if ((Flags & O_CREAT) && (Flags & O_TRUNC)) disp = FILE_OVERWRITE_IF;
+        else if (Flags & O_CREAT) disp = FILE_OPEN_IF;
+        else if ((Flags & O_TRUNC) && acc) disp = FILE_OVERWRITE;
+        HANDLE h;
+        NTSTATUS st = ZwCreateFile(&h, dos, disp, (Flags & O_DIRECTORY) ? FILE_DIRECTORY_FILE : 0, FILE_ATTRIBUTE_ARCHIVE, NULL);
+        if (!NT_SUCCESS(st)) return P64Errno(st);
+        FILE_STANDARD_INFORMATION si;
+        BOOLEAN dir = NT_SUCCESS(ZwQueryInformationFile(h, &si, sizeof(si), FileStandardInformation)) && si.Directory;
+        if (dir && acc) { ZwClose(h); return -L_EISDIR; }
+        f = NewFile(dir ? P64F_DIR : P64F_FILE);
+        if (!f) { ZwClose(h); return -L_ENOMEM; }
+        f->Handle = h;
+        wcsncpy(f->Path, dos, ARRAYSIZE(f->Path) - 1);
+    }
+    if (!f) return -L_ENOMEM;
+    f->Flags = Flags;
+    strncpy(f->Unix, norm, sizeof(f->Unix) - 1);
+    *Out = f;
+    return 0;
+}
+
+static LONG Open(PP64_PROCESS P, LONG DirFd, PCSTR Path, ULONG Flags)
+{
+    PP64_FILE f;
+    LONG r = OpenPath(P, DirFd, Path, Flags, &f);
+    if (r) return r;
+    LONG fd = P64FdAlloc(f, 0, (Flags & O_CLOEXEC) != 0);
+    if (fd < 0) P64FileRelease(f);
+    return fd;
+}
+
+NTSTATUS P64OpenForExec(PCSTR Unix, PP64_FILE *Out)
+{
+    return OpenPath(P64CurrentProcess(), AT_FDCWD, Unix, 0, Out) ? STATUS_OBJECT_NAME_NOT_FOUND : STATUS_SUCCESS;
+}
+
+/* ------------------------------------------------------------ read and write */
+static VOID ConsoleWrite(PP64_PROCESS P, PP64_FILE F, PCSTR Data, ULONGLONG Len)
+{
+    for (ULONGLONG i = 0; i < Len; i++) {
+        CHAR c = Data[i];
+        if (c == '\n' || F->LineLen >= sizeof(F->Line) - 1) {
+            F->Line[F->LineLen] = 0;
+            DbgPrint("[%s] %s\n", P->Name, F->Line);
+            F->LineLen = 0;
+            if (c == '\n') continue;
+        }
+        if (c != '\r') F->Line[F->LineLen++] = c;
+    }
+}
+
+static LONG PipeRead(PP64_FILE F, PUCHAR Buf, ULONG Len)
+{
+    P64_PIPE *p = F->Pipe;
+    for (;;) {
+        ExAcquireFastMutex(&p->Lock);
+        if (p->Count) {
+            ULONG n = MIN(Len, p->Count);
+            for (ULONG i = 0; i < n; i++) Buf[i] = p->Buf[(p->Head + i) % p->Size];
+            p->Head = (p->Head + n) % p->Size;
+            p->Count -= n;
+            ExReleaseFastMutex(&p->Lock);
+            KeSetEvent(&p->Changed, 0, FALSE);
+            return (LONG)n;
+        }
+        BOOLEAN eof = p->Writers == 0;
+        KeClearEvent(&p->Changed);
+        ExReleaseFastMutex(&p->Lock);
+        if (eof) return 0;
+        if (F->Flags & O_NONBLOCK) return -L_EAGAIN;
+        KeWaitForSingleObject(&p->Changed, UserRequest, KernelMode, FALSE, NULL);
+    }
+}
+
+static LONG PipeWrite(PP64_FILE F, const UCHAR *Buf, ULONG Len)
+{
+    P64_PIPE *p = F->Pipe;
+    ULONG done = 0;
+    while (done < Len) {
+        ExAcquireFastMutex(&p->Lock);
+        if (!p->Readers) { ExReleaseFastMutex(&p->Lock); return done ? (LONG)done : -L_EPIPE; }
+        ULONG room = p->Size - p->Count;
+        if (room) {
+            ULONG n = MIN(room, Len - done);
+            for (ULONG i = 0; i < n; i++) p->Buf[(p->Head + p->Count + i) % p->Size] = Buf[done + i];
+            p->Count += n;
+            done += n;
+            ExReleaseFastMutex(&p->Lock);
+            KeSetEvent(&p->Changed, 0, FALSE);
+            continue;
+        }
+        KeClearEvent(&p->Changed);
+        ExReleaseFastMutex(&p->Lock);
+        if (F->Flags & O_NONBLOCK) return done ? (LONG)done : -L_EAGAIN;
+        KeWaitForSingleObject(&p->Changed, UserRequest, KernelMode, FALSE, NULL);
+    }
+    return (LONG)done;
+}
+
+LONG P64ReadFile(PP64_FILE F, PVOID Buf, ULONGLONG Len, LONGLONG Off, BOOLEAN UsePos)
+{
+    if (Len > 0x7FFFF000) Len = 0x7FFFF000;
+    switch (F->Type) {
+    case P64F_FILE: {
+        LARGE_INTEGER o;
+        o.QuadPart = UsePos ? F->Pos : Off;
+        ULONG got = 0;
+        NTSTATUS st = Len ? ZwReadFile(F->Handle, Buf, (ULONG)Len, &o, &got) : STATUS_SUCCESS;
+        if (st == STATUS_END_OF_FILE) { got = 0; st = STATUS_SUCCESS; }
+        if (!NT_SUCCESS(st)) return P64Errno(st);
+        if (UsePos) F->Pos += got;
+        return (LONG)got;
+    }
+    case P64F_NULL: case P64F_CONSOLE: return 0;
+    case P64F_ZERO: memset(Buf, 0, Len); return (LONG)Len;
+    case P64F_RANDOM:
+        for (ULONGLONG i = 0; i < Len; i++) ((PUCHAR)Buf)[i] = (UCHAR)((__rdtsc() * 2654435761u) >> 13) ^ (UCHAR)(i * 131);
+        return (LONG)Len;
+    case P64F_DIR: return -L_EISDIR;
+    case P64F_PIPE: return F->PipeWrite ? -L_EBADF : PipeRead(F, Buf, (ULONG)Len);
+    }
+    return -L_EINVAL;
+}
+
+static LONG WriteFile(PP64_PROCESS P, PP64_FILE F, const VOID *Buf, ULONGLONG Len, LONGLONG Off, BOOLEAN UsePos)
+{
+    if (Len > 0x7FFFF000) Len = 0x7FFFF000;
+    switch (F->Type) {
+    case P64F_FILE: {
+        if (!(F->Flags & O_ACCMODE)) return -L_EBADF;
+        LARGE_INTEGER o;
+        if (!UsePos) o.QuadPart = Off;
+        else if (F->Flags & O_APPEND) {
+            FILE_STANDARD_INFORMATION si;
+            o.QuadPart = NT_SUCCESS(ZwQueryInformationFile(F->Handle, &si, sizeof(si), FileStandardInformation)) ? si.EndOfFile.QuadPart : F->Pos;
+        } else o.QuadPart = F->Pos;
+        ULONG put = 0;
+        NTSTATUS st = Len ? ZwWriteFile(F->Handle, (PVOID)Buf, (ULONG)Len, &o, &put) : STATUS_SUCCESS;
+        if (!NT_SUCCESS(st)) return P64Errno(st);
+        if (UsePos) F->Pos = o.QuadPart + put;
+        return (LONG)put;
+    }
+    case P64F_CONSOLE: ConsoleWrite(P, F, Buf, Len); return (LONG)Len;
+    case P64F_NULL: case P64F_ZERO: case P64F_RANDOM: return (LONG)Len;
+    case P64F_PIPE: return F->PipeWrite ? PipeWrite(F, Buf, (ULONG)Len) : -L_EBADF;
+    }
+    return -L_EBADF;
+}
+
+static LONG Rw(LONG Fd, PVOID Buf, ULONGLONG Len, LONGLONG Off, BOOLEAN UsePos, BOOLEAN Write)
+{
+    if (!P64UserRange((ULONG_PTR)Buf, Len, !Write)) return -L_EFAULT;
+    PP64_FILE f = P64FdGet(Fd);
+    if (!f) return -L_EBADF;
+    LONG r = Write ? WriteFile(P64CurrentProcess(), f, Buf, Len, Off, UsePos) : P64ReadFile(f, Buf, Len, Off, UsePos);
+    P64FileRelease(f);
+    return r;
+}
+
+/* ------------------------------------------------------------ folders */
+static VOID DirAdd(PP64_FILE f, PULONG Cap, PCSTR Name, UCHAR Type, ULONGLONG Ino)
+{
+    ULONG nl = (ULONG)strlen(Name), rec = (19 + nl + 1 + 7) & ~7u;
+    if (f->DirSize + rec > *Cap) {
+        ULONG cap = MAX(*Cap * 2, f->DirSize + rec + 4096);
+        PUCHAR n = ExAllocatePoolWithTag(NonPagedPool, cap, 'rD46');
+        if (!n) return;
+        if (f->Dir) { memcpy(n, f->Dir, f->DirSize); ExFreePool(f->Dir); }
+        f->Dir = n;
+        *Cap = cap;
+    }
+    PUCHAR e = f->Dir + f->DirSize;
+    memset(e, 0, rec);
+    *(PULONGLONG)e = Ino;
+    *(PLONGLONG)(e + 8) = f->DirSize + rec;              /* d_off: where the next one starts */
+    *(PUSHORT)(e + 16) = (USHORT)rec;
+    e[18] = Type;
+    memcpy(e + 19, Name, nl);
+    f->DirSize += rec;
+}
+
+static BOOLEAN LoadDir(PP64_FILE f)
+{
+    if (f->DirLoaded) return TRUE;
+    ULONG cap = 0;
+    DirAdd(f, &cap, ".", 4, 1);
+    DirAdd(f, &cap, "..", 4, 2);
+    if (!f->Handle) {
+        if (!strcmp(f->Unix, "/")) {
+            for (WCHAR l = 'A'; l <= 'Z'; l++) {
+                if (IoQueryDriveKind(l) == DRIVE_KIND_NONE) continue;
+                CHAR n[2] = { (CHAR)(l | 0x20), 0 };
+                DirAdd(f, &cap, n, 4, 100 + l);
+            }
+            DirAdd(f, &cap, "tmp", 4, 3);
+            DirAdd(f, &cap, "dev", 4, 4);
+            DirAdd(f, &cap, "proc", 4, 5);
+        }
+    } else {
+        PUCHAR buf = ExAllocatePoolWithTag(NonPagedPool, 8192, 'rD46');
+        if (buf) {
+            ULONG got;
+            BOOLEAN restart = TRUE;
+            while (NT_SUCCESS(ZwQueryDirectoryFile(f->Handle, buf, 8192, FALSE, restart, &got))) {
+                restart = FALSE;
+                for (PFILE_DIRECTORY_INFORMATION d = (PVOID)buf;; d = (PVOID)((PUCHAR)d + d->NextEntryOffset)) {
+                    WCHAR w[260];
+                    ULONG wl = MIN(d->FileNameLength / 2, 259u);
+                    memcpy(w, d->FileName, wl * 2);
+                    w[wl] = 0;
+                    CHAR u[400];
+                    WideToUtf8(w, u, sizeof(u));
+                    ULONG h = 2166136261u;
+                    for (PCHAR c = u; *c; c++) h = (h ^ (UCHAR)(*c | 0x20)) * 16777619u;
+                    if (strcmp(u, ".") && strcmp(u, ".."))
+                        DirAdd(f, &cap, u, (d->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 4 : 8, h | 0x10000);
+                    if (!d->NextEntryOffset) break;
+                }
+            }
+            ExFreePool(buf);
+        }
+    }
+    f->DirLoaded = TRUE;
+    return TRUE;
+}
+
+static LONG Getdents64(LONG Fd, PUCHAR Buf, ULONG Len)
+{
+    if (!P64UserRange((ULONG_PTR)Buf, Len, TRUE)) return -L_EFAULT;
+    PP64_FILE f = P64FdGet(Fd);
+    if (!f) return -L_EBADF;
+    if (f->Type != P64F_DIR) { P64FileRelease(f); return -L_ENOTDIR; }
+    LoadDir(f);
+    ULONG o = 0;
+    while (f->DirPos < f->DirSize) {
+        USHORT rec = *(PUSHORT)(f->Dir + f->DirPos + 16);
+        if (o + rec > Len) break;
+        memcpy(Buf + o, f->Dir + f->DirPos, rec);
+        o += rec;
+        f->DirPos += rec;
+    }
+    LONG r = (!o && f->DirPos < f->DirSize) ? -L_EINVAL : (LONG)o;
+    P64FileRelease(f);
+    return r;
+}
+
+/* ------------------------------------------------------------ stat */
+typedef struct {                                    /* struct stat (x86-64) */
+    ULONGLONG st_dev, st_ino, st_nlink;
+    ULONG st_mode, st_uid, st_gid, pad0;
+    ULONGLONG st_rdev;
+    LONGLONG st_size, st_blksize, st_blocks;
+    LONGLONG st_atime, st_atime_ns, st_mtime, st_mtime_ns, st_ctime, st_ctime_ns;
+    LONGLONG unused[3];
+} L_STAT;
+
+static VOID FillTime(LONGLONG Nt, LONGLONG *Sec, LONGLONG *Nsec)
+{
+    if (Nt <= 116444736000000000LL) { *Sec = 0; *Nsec = 0; return; }
+    ULONGLONG u = (ULONGLONG)(Nt - 116444736000000000LL);
+    *Sec = (LONGLONG)(u / 10000000ULL);
+    *Nsec = (LONGLONG)(u % 10000000ULL) * 100;
+}
+
+static LONG StatHandle(HANDLE H, PCSTR Unix, CHAR Kind, L_STAT *s)
+{
+    memset(s, 0, sizeof(*s));
+    s->st_nlink = 1;
+    s->st_uid = s->st_gid = 1000;
+    s->st_blksize = 4096;
+    s->st_dev = 0x800 | (Unix[0] == '/' && Unix[1] ? (UCHAR)Unix[1] : 0);
+    ULONG h = 2166136261u;
+    for (PCSTR c = Unix; *c; c++) h = (h ^ (UCHAR)(*c >= 'A' && *c <= 'Z' ? *c | 0x20 : *c)) * 16777619u;
+    s->st_ino = h | 0x10000;
+    if (Kind == 'R' || Kind == 'p') { s->st_mode = 0040755; s->st_nlink = 2; return 0; }
+    if (Kind == 'n' || Kind == 'z' || Kind == 'r' || Kind == 'c') { s->st_mode = 0020666; s->st_rdev = 0x103; return 0; }
+    if (Kind == 'e') { s->st_mode = 0100755; s->st_size = 1; return 0; }
+    FILE_STANDARD_INFORMATION si;
+    NTSTATUS st = ZwQueryInformationFile(H, &si, sizeof(si), FileStandardInformation);
+    if (!NT_SUCCESS(st)) return P64Errno(st);
+    FILE_BASIC_INFORMATION bi;
+    ULONG mode = 0644;
+    if (NT_SUCCESS(ZwQueryInformationFile(H, &bi, sizeof(bi), FileBasicInformation))) {
+        FillTime(bi.LastWriteTime.QuadPart, &s->st_mtime, &s->st_mtime_ns);
+        FillTime(bi.LastAccessTime.QuadPart ? bi.LastAccessTime.QuadPart : bi.LastWriteTime.QuadPart, &s->st_atime, &s->st_atime_ns);
+        s->st_ctime = s->st_mtime;
+        s->st_ctime_ns = s->st_mtime_ns;
+        if (bi.FileAttributes & FILE_ATTRIBUTE_READONLY) mode = 0444;
+    }
+    s->st_mode = si.Directory ? 0040755 : (0100000 | mode | 0111);    /* everything may be run */
+    s->st_size = si.Directory ? 4096 : si.EndOfFile.QuadPart;
+    s->st_blocks = (s->st_size + 511) / 512;
+    return 0;
+}
+
+static LONG StatPath(PP64_PROCESS P, LONG DirFd, PCSTR Path, ULONG Flags, L_STAT *s)
+{
+    if ((Flags & 0x1000) && (!Path || !*Path)) {             /* AT_EMPTY_PATH: the fd itself */
+        PP64_FILE f = P64FdGet(DirFd);
+        if (!f) return -L_EBADF;
+        LONG r;
+        if (f->Handle) r = StatHandle(f->Handle, f->Unix, 0, s);
+        else if (f->Type == P64F_DIR) r = StatHandle(NULL, f->Unix, 'R', s);
+        else if (f->Type == P64F_PIPE) { r = StatHandle(NULL, "", 'n', s); s->st_mode = 0010600; }
+        else r = StatHandle(NULL, "", f->Type == P64F_CONSOLE ? 'c' : 'n', s);
+        P64FileRelease(f);
+        return r;
+    }
+    CHAR norm[300];
+    WCHAR dos[300];
+    CHAR special;
+    LONG r = Translate(P, DirFd, Path, norm, dos, ARRAYSIZE(dos), &special);
+    if (r) return r;
+    if (special) return StatHandle(NULL, norm, special, s);
+    HANDLE h;
+    NTSTATUS st = ZwOpenFile(&h, dos, 0);
+    if (!NT_SUCCESS(st)) return P64Errno(st);
+    r = StatHandle(h, norm, 0, s);
+    ZwClose(h);
+    return r;
+}
+
+static LONG Statx(PP64_PROCESS P, LONG DirFd, PCSTR Path, ULONG Flags, PUCHAR X)
+{
+    L_STAT s;
+    LONG r = StatPath(P, DirFd, Path, Flags, &s);
+    if (r) return r;
+    memset(X, 0, 256);
+    *(PULONG)(X + 0) = 0x7FF;                       /* stx_mask */
+    *(PULONG)(X + 4) = 4096;
+    *(PULONG)(X + 16) = (ULONG)s.st_nlink;
+    *(PULONG)(X + 20) = s.st_uid;
+    *(PULONG)(X + 24) = s.st_gid;
+    *(PUSHORT)(X + 28) = (USHORT)s.st_mode;
+    *(PULONGLONG)(X + 32) = s.st_ino;
+    *(PULONGLONG)(X + 40) = (ULONGLONG)s.st_size;
+    *(PULONGLONG)(X + 48) = (ULONGLONG)s.st_blocks;
+    *(PLONGLONG)(X + 64) = s.st_atime;  *(PULONG)(X + 72) = (ULONG)s.st_atime_ns;
+    *(PLONGLONG)(X + 80) = s.st_mtime;  *(PULONG)(X + 88) = (ULONG)s.st_mtime_ns;
+    *(PLONGLONG)(X + 96) = s.st_ctime;  *(PULONG)(X + 104) = (ULONG)s.st_ctime_ns;
+    *(PLONGLONG)(X + 112) = s.st_mtime; *(PULONG)(X + 120) = (ULONG)s.st_mtime_ns;
+    *(PULONG)(X + 136) = (ULONG)(s.st_dev >> 8); *(PULONG)(X + 140) = (ULONG)(s.st_dev & 0xFF);
+    return 0;
+}
+
+/* ------------------------------------------------------------ changing the file system */
+static LONG Unlink(PP64_PROCESS P, LONG DirFd, PCSTR Path, BOOLEAN Dir)
+{
+    CHAR norm[300];
+    WCHAR dos[300];
+    CHAR special;
+    LONG r = Translate(P, DirFd, Path, norm, dos, ARRAYSIZE(dos), &special);
+    if (r) return r;
+    if (special) return -L_EACCES;
+    HANDLE h;
+    NTSTATUS st = ZwOpenFile(&h, dos, Dir ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE);
+    if (!NT_SUCCESS(st)) return P64Errno(st);
+    FILE_DISPOSITION_INFORMATION d = { TRUE };
+    st = ZwSetInformationFile(h, &d, sizeof(d), FileDispositionInformation);
+    ZwClose(h);
+    return NT_SUCCESS(st) ? 0 : P64Errno(st);
+}
+
+static LONG Mkdir(PP64_PROCESS P, LONG DirFd, PCSTR Path)
+{
+    CHAR norm[300];
+    WCHAR dos[300];
+    CHAR special;
+    LONG r = Translate(P, DirFd, Path, norm, dos, ARRAYSIZE(dos), &special);
+    if (r) return r;
+    if (special) return -L_EEXIST;
+    HANDLE h;
+    NTSTATUS st = ZwCreateFile(&h, dos, FILE_CREATE, FILE_DIRECTORY_FILE, 0, NULL);
+    if (!NT_SUCCESS(st)) return P64Errno(st);
+    ZwClose(h);
+    return 0;
+}
+
+static LONG Rename(PP64_PROCESS P, LONG OldFd, PCSTR Old, LONG NewFd, PCSTR New)
+{
+    CHAR n1[300], n2[300];
+    WCHAR from[300], to[300];
+    CHAR s1, s2;
+    LONG r = Translate(P, OldFd, Old, n1, from, ARRAYSIZE(from), &s1);
+    if (!r) r = Translate(P, NewFd, New, n2, to, ARRAYSIZE(to), &s2);
+    if (r) return r;
+    if (s1 || s2) return -L_EACCES;
+    if (!_wcsicmp(from, to)) return 0;
+    if ((from[0] | 0x20) != (to[0] | 0x20)) return -L_EXDEV;
+    HANDLE h;
+    if (NT_SUCCESS(ZwOpenFile(&h, to, FILE_NON_DIRECTORY_FILE))) {   /* POSIX replaces what's there */
+        FILE_DISPOSITION_INFORMATION d = { TRUE };
+        ZwSetInformationFile(h, &d, sizeof(d), FileDispositionInformation);
+        ZwClose(h);
+    }
+    NTSTATUS st = ZwOpenFile(&h, from, 0);
+    if (!NT_SUCCESS(st)) return P64Errno(st);
+    ULONG nl = (ULONG)wcslen(to + 2), size = sizeof(FILE_RENAME_INFORMATION) + nl * 2;
+    FILE_RENAME_INFORMATION *ri = ExAllocatePoolZero(NonPagedPool, size, 'nR46');
+    if (!ri) { ZwClose(h); return -L_ENOMEM; }
+    ri->ReplaceIfExists = TRUE;
+    ri->FileNameLength = nl * 2;
+    memcpy(ri->FileName, to + 2, nl * 2);
+    st = ZwSetInformationFile(h, ri, size, FileRenameInformation);
+    ExFreePool(ri);
+    ZwClose(h);
+    return NT_SUCCESS(st) ? 0 : P64Errno(st);
+}
+
+static LONG Dup(LONG Old, LONG New, BOOLEAN Exact, BOOLEAN Cloexec)
+{
+    PP64_PROCESS P = P64CurrentProcess();
+    PP64_FILE f = P64FdGet(Old);
+    if (!f) return -L_EBADF;
+    if (!Exact) {
+        LONG fd = P64FdAlloc(f, New, Cloexec);
+        if (fd < 0) P64FileRelease(f);
+        return fd;
+    }
+    if (New < 0 || New >= P64_MAX_FD) { P64FileRelease(f); return -L_EBADF; }
+    if (New == Old) { P64FileRelease(f); return New; }
+    ExAcquireFastMutex(&P->Lock);
+    PP64_FILE old = P->Fd[New];
+    P->Fd[New] = f;
+    P->Cloexec[New] = Cloexec;
+    ExReleaseFastMutex(&P->Lock);
+    if (old) P64FileRelease(old);
+    return New;
+}
+
+static LONG Pipe(PLONG Fds, ULONG Flags)
+{
+    if (!P64UserRange((ULONG_PTR)Fds, 8, TRUE)) return -L_EFAULT;
+    P64_PIPE *p = ExAllocatePoolZero(NonPagedPool, sizeof(P64_PIPE), 'pP46');
+    PUCHAR buf = ExAllocatePoolWithTag(NonPagedPool, PIPE_SIZE, 'pP46');
+    PP64_FILE r = NewFile(P64F_PIPE), w = NewFile(P64F_PIPE);
+    if (!p || !buf || !r || !w) {
+        if (p) ExFreePool(p);
+        if (buf) ExFreePool(buf);
+        if (r) ExFreePool(r);
+        if (w) ExFreePool(w);
+        return -L_ENFILE;
+    }
+    KeInitializeEvent(&p->Changed, NotificationEvent, FALSE);
+    ExInitializeFastMutex(&p->Lock);
+    p->Buf = buf;
+    p->Size = PIPE_SIZE;
+    p->Refs = 2;
+    p->Readers = p->Writers = 1;
+    r->Pipe = w->Pipe = p;
+    w->PipeWrite = TRUE;
+    r->Flags = Flags & O_NONBLOCK;
+    w->Flags = (Flags & O_NONBLOCK) | 1;
+    LONG a = P64FdAlloc(r, 0, (Flags & O_CLOEXEC) != 0);
+    if (a < 0) { P64FileRelease(r); P64FileRelease(w); return a; }
+    LONG b = P64FdAlloc(w, 0, (Flags & O_CLOEXEC) != 0);
+    if (b < 0) { P64Close(a); P64FileRelease(w); return b; }
+    Fds[0] = a;
+    Fds[1] = b;
+    return 0;
+}
+
+/* ------------------------------------------------------------ poll */
+static ULONG PollOne(PP64_FILE f, ULONG Events)
+{
+    ULONG r = 0;
+    if (f->Type == P64F_PIPE) {
+        P64_PIPE *p = f->Pipe;
+        ExAcquireFastMutex(&p->Lock);
+        if (!f->PipeWrite) { if (p->Count) r |= 1; if (!p->Writers) r |= 0x10; }     /* POLLIN, POLLHUP */
+        else { if (p->Count < p->Size) r |= 4; if (!p->Readers) r |= 8; }            /* POLLOUT, POLLERR */
+        ExReleaseFastMutex(&p->Lock);
+    } else r = 1 | 4;
+    return r & (Events | 0x18);
+}
+
+static LONG Poll(PUCHAR Fds, ULONG N, LONGLONG TimeoutMs)
+{
+    if (!P64UserRange((ULONG_PTR)Fds, (ULONGLONG)N * 8, TRUE)) return -L_EFAULT;
+    ULONGLONG deadline = TimeoutMs < 0 ? ~0ull : KeQueryTickCount() + (ULONGLONG)TimeoutMs;
+    for (;;) {
+        LONG ready = 0;
+        PKEVENT waitOn = NULL;
+        for (ULONG i = 0; i < N; i++) {
+            LONG fd = *(PLONG)(Fds + i * 8);
+            USHORT ev = *(PUSHORT)(Fds + i * 8 + 4);
+            PUSHORT rev = (PUSHORT)(Fds + i * 8 + 6);
+            *rev = 0;
+            if (fd < 0) continue;
+            PP64_FILE f = P64FdGet(fd);
+            if (!f) { *rev = 0x20; ready++; continue; }        /* POLLNVAL */
+            *rev = (USHORT)PollOne(f, ev);
+            if (*rev) ready++;
+            else if (f->Type == P64F_PIPE && !waitOn) waitOn = &f->Pipe->Changed;
+            P64FileRelease(f);
+        }
+        if (ready || !TimeoutMs) return ready;
+        ULONGLONG now = KeQueryTickCount();
+        if (now >= deadline) return 0;
+        LARGE_INTEGER t = { .QuadPart = KE_MS_TO_RELATIVE(MIN(deadline - now, 50ull)) };
+        if (waitOn) KeWaitForSingleObject(waitOn, UserRequest, KernelMode, FALSE, &t);
+        else KeDelayExecutionThread(KernelMode, FALSE, &t);
+    }
+}
+
+/* ------------------------------------------------------------ the file system calls */
+LONGLONG P64FileSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled)
+{
+    PP64_PROCESS P = P64CurrentProcess();
+    *Handled = TRUE;
+    switch (Nr) {
+    case 0: return Rw((LONG)A[0], (PVOID)A[1], A[2], 0, TRUE, FALSE);
+    case 1: return Rw((LONG)A[0], (PVOID)A[1], A[2], 0, TRUE, TRUE);
+    case 17: return Rw((LONG)A[0], (PVOID)A[1], A[2], (LONGLONG)A[3], FALSE, FALSE);     /* pread64 */
+    case 18: return Rw((LONG)A[0], (PVOID)A[1], A[2], (LONGLONG)A[3], FALSE, TRUE);      /* pwrite64 */
+    case 19: case 20: case 295: case 296: {                 /* readv, writev, preadv, pwritev */
+        BOOLEAN w = Nr == 20 || Nr == 296, pos = Nr >= 295;
+        PULONGLONG iov = (PULONGLONG)A[1];
+        if (!P64UserRange((ULONG_PTR)iov, A[2] * 16, FALSE)) return -L_EFAULT;
+        LONGLONG total = 0, off = (LONGLONG)A[3];
+        for (ULONGLONG i = 0; i < A[2]; i++) {
+            if (!iov[i * 2 + 1]) continue;
+            LONG r = Rw((LONG)A[0], (PVOID)iov[i * 2], iov[i * 2 + 1], off, !pos, w);
+            if (r < 0) return total ? total : r;
+            total += r;
+            off += r;
+            if ((ULONGLONG)r < iov[i * 2 + 1]) break;
+        }
+        return total;
+    }
+    case 2: return Open(P, AT_FDCWD, (PCSTR)A[0], (ULONG)A[1]);
+    case 257: return Open(P, (LONG)A[0], (PCSTR)A[1], (ULONG)A[2]);                     /* openat */
+    case 85: return Open(P, AT_FDCWD, (PCSTR)A[0], O_CREAT | O_TRUNC | 1);              /* creat */
+    case 3: return P64Close((LONG)A[0]);
+    case 8: {                                               /* lseek */
+        PP64_FILE f = P64FdGet((LONG)A[0]);
+        if (!f) return -L_EBADF;
+        LONGLONG r;
+        if (f->Type == P64F_FILE) {
+            LONGLONG base = 0;
+            if (A[2] == 1) base = f->Pos;
+            else if (A[2] == 2) { FILE_STANDARD_INFORMATION si; base = NT_SUCCESS(ZwQueryInformationFile(f->Handle, &si, sizeof(si), FileStandardInformation)) ? si.EndOfFile.QuadPart : 0; }
+            r = (A[2] > 2 || base + (LONGLONG)A[1] < 0) ? -L_EINVAL : (f->Pos = base + (LONGLONG)A[1]);
+        } else if (f->Type == P64F_DIR) { if (A[2] == 0) f->DirPos = (ULONG)A[1]; r = f->DirPos; }
+        else if (f->Type == P64F_PIPE) r = -L_ESPIPE;
+        else r = 0;
+        P64FileRelease(f);
+        return r;
+    }
+    case 4: case 6: {                                       /* stat, lstat */
+        L_STAT s;
+        LONG r = StatPath(P, AT_FDCWD, (PCSTR)A[0], 0, &s);
+        if (!r) { if (!P64UserRange(A[1], sizeof(s), TRUE)) return -L_EFAULT; memcpy((PVOID)A[1], &s, sizeof(s)); }
+        return r;
+    }
+    case 5: {                                               /* fstat */
+        L_STAT s;
+        LONG r = StatPath(P, (LONG)A[0], "", 0x1000, &s);
+        if (!r) { if (!P64UserRange(A[1], sizeof(s), TRUE)) return -L_EFAULT; memcpy((PVOID)A[1], &s, sizeof(s)); }
+        return r;
+    }
+    case 262: {                                             /* newfstatat */
+        L_STAT s;
+        LONG r = StatPath(P, (LONG)A[0], (PCSTR)A[1], (ULONG)A[3], &s);
+        if (!r) { if (!P64UserRange(A[2], sizeof(s), TRUE)) return -L_EFAULT; memcpy((PVOID)A[2], &s, sizeof(s)); }
+        return r;
+    }
+    case 332: {                                             /* statx */
+        if (!P64UserRange(A[4], 256, TRUE)) return -L_EFAULT;
+        return Statx(P, (LONG)A[0], (PCSTR)A[1], (ULONG)A[2], (PUCHAR)A[4]);
+    }
+    case 21: case 269: case 439: {                          /* access, faccessat, faccessat2 */
+        L_STAT s;
+        return Nr == 21 ? StatPath(P, AT_FDCWD, (PCSTR)A[0], 0, &s) : StatPath(P, (LONG)A[0], (PCSTR)A[1], 0, &s);
+    }
+    case 217: return Getdents64((LONG)A[0], (PUCHAR)A[1], (ULONG)A[2]);
+    case 83: return Mkdir(P, AT_FDCWD, (PCSTR)A[0]);
+    case 258: return Mkdir(P, (LONG)A[0], (PCSTR)A[1]);
+    case 84: return Unlink(P, AT_FDCWD, (PCSTR)A[0], TRUE);
+    case 87: return Unlink(P, AT_FDCWD, (PCSTR)A[0], FALSE);
+    case 263: return Unlink(P, (LONG)A[0], (PCSTR)A[1], (A[2] & 0x200) != 0);          /* unlinkat */
+    case 82: return Rename(P, AT_FDCWD, (PCSTR)A[0], AT_FDCWD, (PCSTR)A[1]);
+    case 264: case 316: return Rename(P, (LONG)A[0], (PCSTR)A[1], (LONG)A[2], (PCSTR)A[3]);
+    case 80: case 81: {                                     /* chdir, fchdir */
+        CHAR n[300];
+        LONG r = Nr == 80 ? Normalize(P, AT_FDCWD, (PCSTR)A[0], n, sizeof(n)) : Normalize(P, (LONG)A[0], ".", n, sizeof(n));
+        if (r) return r;
+        L_STAT s;
+        r = StatPath(P, AT_FDCWD, n, 0, &s);
+        if (r) return r;
+        if ((s.st_mode & 0170000) != 0040000) return -L_ENOTDIR;
+        strncpy(P->Cwd, n, sizeof(P->Cwd) - 1);
+        return 0;
+    }
+    case 79: {                                              /* getcwd */
+        ULONG l = (ULONG)strlen(P->Cwd) + 1;
+        if (l > A[1]) return -L_ERANGE;
+        if (!P64UserRange(A[0], l, TRUE)) return -L_EFAULT;
+        memcpy((PVOID)A[0], P->Cwd, l);
+        return l;
+    }
+    case 32: return Dup((LONG)A[0], 0, FALSE, FALSE);
+    case 33: return Dup((LONG)A[0], (LONG)A[1], TRUE, FALSE);
+    case 292: return Dup((LONG)A[0], (LONG)A[1], TRUE, (A[2] & O_CLOEXEC) != 0);       /* dup3 */
+    case 72: {                                              /* fcntl */
+        LONG fd = (LONG)A[0], cmd = (LONG)A[1];
+        if (cmd == 0 || cmd == 1030) return Dup(fd, (LONG)A[2], FALSE, cmd == 1030);
+        PP64_FILE f = P64FdGet(fd);
+        if (!f) return -L_EBADF;
+        LONGLONG r = 0;
+        if (cmd == 1) r = P->Cloexec[fd];                   /* F_GETFD */
+        else if (cmd == 2) P->Cloexec[fd] = (UCHAR)(A[2] & 1);
+        else if (cmd == 3) r = f->Flags;                    /* F_GETFL */
+        else if (cmd == 4) f->Flags = (f->Flags & ~(O_APPEND | O_NONBLOCK)) | ((ULONG)A[2] & (O_APPEND | O_NONBLOCK));
+        else if (cmd == 5 || cmd == 36) {                   /* F_GETLK: no locks held */
+            if (P64UserRange(A[2], 2, TRUE)) *(PSHORT)A[2] = 2;   /* F_UNLCK */
+        }
+        P64FileRelease(f);
+        return r;                                           /* F_SETLK and friends: always granted */
+    }
+    case 73: return 0;                                      /* flock */
+    case 16: {                                              /* ioctl */
+        PP64_FILE f = P64FdGet((LONG)A[0]);
+        if (!f) return -L_EBADF;
+        LONG r = -L_ENOTTY;
+        if (A[1] == 0x5421 && P64UserRange(A[2], 4, FALSE)) {                 /* FIONBIO */
+            if (*(PLONG)A[2]) f->Flags |= O_NONBLOCK; else f->Flags &= ~O_NONBLOCK;
+            r = 0;
+        } else if (A[1] == 0x541B && f->Type == P64F_PIPE && P64UserRange(A[2], 4, TRUE)) {   /* FIONREAD */
+            *(PLONG)A[2] = (LONG)f->Pipe->Count;
+            r = 0;
+        }
+        P64FileRelease(f);
+        return r;
+    }
+    case 89: case 267: {                                    /* readlink, readlinkat */
+        PCSTR path = (PCSTR)(Nr == 89 ? A[0] : A[1]);
+        PCHAR buf = (PCHAR)(Nr == 89 ? A[1] : A[2]);
+        ULONGLONG size = Nr == 89 ? A[2] : A[3];
+        CHAR norm[300];
+        WCHAR dos[300];
+        CHAR special;
+        LONG r = Translate(P, Nr == 89 ? AT_FDCWD : (LONG)A[0], path, norm, dos, ARRAYSIZE(dos), &special);
+        if (r) return r;
+        if (special != 'e') return -L_EINVAL;               /* no symbolic links */
+        ULONG l = (ULONG)MIN(strlen(P->Exe), size);
+        if (!P64UserRange((ULONG_PTR)buf, l, TRUE)) return -L_EFAULT;
+        memcpy(buf, P->Exe, l);
+        return l;
+    }
+    case 74: case 75: case 162: return 0;                   /* fsync, fdatasync, sync */
+    case 77: case 76: {                                     /* ftruncate, truncate */
+        LONG fd = Nr == 77 ? (LONG)A[0] : Open(P, AT_FDCWD, (PCSTR)A[0], 1);
+        if (fd < 0) return fd;
+        PP64_FILE f = P64FdGet(fd);
+        LONG r = -L_EINVAL;
+        if (f && f->Type == P64F_FILE) {
+            FILE_END_OF_FILE_INFORMATION e;
+            e.EndOfFile.QuadPart = (LONGLONG)A[1];
+            NTSTATUS st = ZwSetInformationFile(f->Handle, &e, sizeof(e), FileEndOfFileInformation);
+            r = NT_SUCCESS(st) ? 0 : P64Errno(st);
+        }
+        if (f) P64FileRelease(f);
+        if (Nr == 76) P64Close(fd);
+        return r;
+    }
+    case 90: case 91: case 92: case 93: case 94: case 268: case 260: return 0;   /* chmod, chown... */
+    case 95: { ULONG old = P->Umask; P->Umask = (ULONG)A[0] & 0777; return old; }
+    case 132: case 235: case 280: return 0;                 /* utime, utimes, utimensat */
+    case 137: case 138: {                                   /* statfs, fstatfs */
+        ULONGLONG s = A[1];
+        if (!P64UserRange(s, 120, TRUE)) return -L_EFAULT;
+        memset((PVOID)s, 0, 120);
+        ((PULONGLONG)s)[0] = 0x4d44;
+        ((PULONGLONG)s)[1] = 4096;
+        ((PULONGLONG)s)[2] = 262144; ((PULONGLONG)s)[3] = 131072; ((PULONGLONG)s)[4] = 131072;
+        ((PULONGLONG)s)[8] = 255;
+        return 0;
+    }
+    case 22: return Pipe((PLONG)A[0], 0);
+    case 293: return Pipe((PLONG)A[0], (ULONG)A[1]);
+    case 7: return Poll((PUCHAR)A[0], (ULONG)A[1], (LONG)A[2]);
+    case 271: {                                             /* ppoll */
+        LONGLONG ms = -1;
+        if (A[2] && P64UserRange(A[2], 16, FALSE)) ms = ((PLONGLONG)A[2])[0] * 1000 + ((PLONGLONG)A[2])[1] / 1000000;
+        return Poll((PUCHAR)A[0], (ULONG)A[1], ms);
+    }
+    case 86: case 88: case 265: case 266: return -L_EPERM;  /* link, symlink */
+    case 133: case 259: return -L_EPERM;                    /* mknod */
+    }
+    *Handled = FALSE;
+    return 0;
+}
+#endif

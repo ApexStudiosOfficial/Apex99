@@ -174,6 +174,7 @@ typedef struct _KTHREAD {
     PVOID W32Thread;                        /* Windows programs: apexwin/w32's data */
     PVOID AddressSpace;                     /* Windows programs: their low 2 GB (MM_SPACE), or NULL */
     PVOID PxThread;                         /* POSIX threads: kernel/px's data */
+    PVOID Px64Thread;                       /* 64-bit Linux programs: kernel/px64's data (Milestone 39) */
     PVOID GlContext;                        /* Apex GL: the thread's current context */
     PVOID WowThread;                        /* WoW64: what 32-bit code sees of this thread (WOW_KTHREAD) */
     ULONGLONG ReadySince;                   /* KeTickCount when it last became ready (starvation boosts) */

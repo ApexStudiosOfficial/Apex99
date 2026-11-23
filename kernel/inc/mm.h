@@ -50,6 +50,24 @@ PMM_SPACE MmAttachSpace(PMM_SPACE Space);           /* the current thread's spac
 PMM_SPACE MmCurrentSpace(VOID);                     /* the one loaded now */
 VOID     MiSwitchSpace(PVOID Space);
 
+#ifdef __x86_64__
+/* Milestone 39: 64-bit spaces also have 4 GB - 128 TB (kernel/nt's programs); these take any user
+   address of the loaded space: the low 2 GB or that high part */
+#define MM_HIGH_BASE        0x100000000ull
+#define MM_HIGH_LIMIT       0x800000000000ull
+#define MM_PAGE_WRITE       1
+#define MM_PAGE_NOCACHE     2
+#define MM_PAGE_USER        4           /* ring 3 may reach it (px64's programs) */
+BOOLEAN  MmMapPage64(ULONGLONG Va, PVOID Page, ULONG Flags);
+PVOID    MmUnmapPage64(ULONGLONG Va);
+PVOID    MmQueryPage64(ULONGLONG Va, PBOOLEAN Writable);
+BOOLEAN  MmProtectPage64(ULONGLONG Va, ULONG Flags);
+VOID     MmEnableWriteProtect(VOID);
+#define MM_RANGE_FREE       0
+#define MM_RANGE_PROTECT    1
+ULONG    MmRangeOp64(ULONGLONG Start, ULONGLONG End, ULONG Op, ULONG Flags);   /* skips missing tables */
+#endif
+
 /* raw page allocator used by the pool */
 PVOID    MiAllocatePages(ULONG Count);
 VOID     MiFreePages(PVOID Va, ULONG Count);

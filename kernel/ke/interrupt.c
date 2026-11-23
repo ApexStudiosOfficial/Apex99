@@ -6,7 +6,7 @@
 KPCR KiPcr;
 static KTSS KiTss;
 #ifdef __x86_64__
-static ULONGLONG KiGdt[11];
+static ULONGLONG KiGdt[12];          /* 0x58: 64-bit programs in ring 3 (kernel/px64, Milestone 39) */
 static ULONGLONG KiIdt[512];            /* 16-byte gates */
 #else
 static ULONGLONG KiGdt[9];
@@ -42,6 +42,7 @@ VOID KiInitializeGdt(PVOID BootStackTop)
     KiGdt[KGDT_R0_PCR >> 3]    = KiMakeDescriptor((ULONG)(ULONG_PTR)&KiPcr, sizeof(KiPcr) - 1, 0x92, 0x4);
     KiGdt[KGDT_TLS >> 3]       = KiMakeDescriptor(0, 0xFFFFF, 0xF2, 0xC);
     KiGdt[KGDT_TEB >> 3]       = KiMakeDescriptor(0, 0xFFF, 0x92, 0x4);
+    KiGdt[11]                  = KiMakeDescriptor(0, 0xFFFFF, 0xFA, 0xA);     /* 64-bit code, DPL 3 */
     ULONG_PTR tss = (ULONG_PTR)&KiTss;
     KiGdt[KGDT_TSS64 >> 3]     = KiMakeDescriptor((ULONG)tss, sizeof(KiTss) - 1, 0x89, 0x0);
     KiGdt[(KGDT_TSS64 >> 3) + 1] = tss >> 32;
@@ -76,7 +77,8 @@ VOID KiInitializeGdt(PVOID BootStackTop)
     InitializeListHead(&KiPcr.DpcListHead);
 }
 
-VOID KiSetKernelStack(ULONG_PTR Esp0) { KiTss.Rsp0 = Esp0; }
+ULONG_PTR KiPx64KernelRsp;               /* the running thread's kernel stack (px64's syscall entry switches to it) */
+VOID KiSetKernelStack(ULONG_PTR Esp0) { KiTss.Rsp0 = Esp0; KiPx64KernelRsp = Esp0; }
 #else
 VOID KiInitializeGdt(PVOID BootStackTop)
 {
@@ -346,6 +348,9 @@ BOOLEAN (*KiShellFaultHandler)(PKTRAP_FRAME Tf, ULONG Code, ULONG_PTR Address);
 BOOLEAN (*KiW32FaultHandler)(PKTRAP_FRAME Frame, ULONG Code, ULONG Address, BOOLEAN KernelCode);
 VOID (*KiW32ClockHook)(PKTRAP_FRAME Frame);
 #ifdef __x86_64__
+/* 64-bit Linux programs (kernel/px64, Milestone 39): their memory comes in a page at a time */
+BOOLEAN (*KiPx64FaultHandler)(PKTRAP_FRAME Frame, ULONG Code, ULONGLONG Address);
+VOID (*KiPx64ClockHook)(PKTRAP_FRAME Frame);
 /* 32-bit Windows programs on 64-bit ApexOS (apexwin/wow64.c): code segment 18h */
 BOOLEAN (*KiWowFaultHandler)(PKTRAP_FRAME Frame, ULONG Code, ULONG Address);
 VOID (*KiWowClockHook)(PKTRAP_FRAME Frame);
@@ -371,6 +376,10 @@ static VOID KiDispatchException(PKTRAP_FRAME Tf)
         0xC0000090, 0x80000002, 0, 0xC00002B5,
     };
 #ifdef __x86_64__
+    if (Tf->Vector < 20 && codes[Tf->Vector] >= 0xC0000000 && Tf->Vector != 8 && KiPx64FaultHandler &&
+        KeGetCurrentThread()->Px64Thread && (Tf->Vector == 14 || !KiIsKernelCode(Tf->Rip)) &&
+        KiPx64FaultHandler(Tf, codes[Tf->Vector], Tf->Vector == 14 ? __readcr2() : Tf->Rip))
+        return;
     if (Tf->Vector < 20 && codes[Tf->Vector] >= 0xC0000000 && Tf->Vector != 8 && Tf->SegCs == 0x18 && KiWowFaultHandler &&
         KiWowFaultHandler(Tf, codes[Tf->Vector], Tf->Vector == 14 ? (ULONG)__readcr2() : (ULONG)Tf->Eip))
         return;
@@ -414,7 +423,9 @@ VOID KiInterruptDispatch(PKTRAP_FRAME Tf)
     else if (v >= PRIMARY_VECTOR_BASE && v < PRIMARY_VECTOR_BASE + 16) {
         KiDispatchIrq(v - PRIMARY_VECTOR_BASE);
 #ifdef __x86_64__
-        if (v == PRIMARY_VECTOR_BASE && Tf->SegCs == 0x18 && KiWowClockHook && Tf->Eip < 0x80000000u && KiPcr.Irql == PASSIVE_LEVEL)
+        if (v == PRIMARY_VECTOR_BASE && KiPx64ClockHook && KiPcr.Irql == PASSIVE_LEVEL && KeGetCurrentThread()->Px64Thread)
+            KiPx64ClockHook(Tf);
+        else if (v == PRIMARY_VECTOR_BASE && Tf->SegCs == 0x18 && KiWowClockHook && Tf->Eip < 0x80000000u && KiPcr.Irql == PASSIVE_LEVEL)
             KiWowClockHook(Tf);
         else
 #endif
