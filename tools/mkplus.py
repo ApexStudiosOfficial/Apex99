@@ -9,7 +9,7 @@ the seven themes' pictures and Personalize thumbnails, and the README.
               theme (.AIM, 160x120), the two Classic ones included (they have no picture)
 
 The programs (SETUP.EXE, PLUS\\*.EXE, PLUS64\\*.EXE) are put there by make. Everything here is
-drawn by this script: no outside pictures.
+drawn by this script, except the Cows' backgrounds, which come from assets/plus when there.
 """
 import sys, os
 import numpy as np
@@ -286,7 +286,20 @@ def jade():
     return img + shine[..., None]
 
 
-pictures = {'AQUA': aqua(), 'LIQUID': liquid(), 'PLEX': plex(), 'SLATE': slate(), 'JADE': jade()}
+def supplied(name, fallback):
+    """a background supplied for the theme (assets/plus/NAME.JPG, Milestone 38: the Cows'), cropped
+    to fill 1920x1080; without one, the drawn picture"""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'plus', name + '.JPG')
+    if not os.path.exists(p):
+        return fallback()
+    im = Image.open(p).convert('RGB')
+    k = max(W / im.width, H / im.height)
+    im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    l, t = (im.width - W) // 2, (im.height - H) // 2
+    return np.asarray(im.crop((l, t, l + W, t + H))).astype(np.float32) / 255
+
+
+pictures = {'AQUA': aqua(), 'LIQUID': liquid(), 'PLEX': supplied('PLEX', plex), 'SLATE': supplied('SLATE', slate), 'JADE': supplied('JADE', jade)}
 for name, img in pictures.items():
     save_jpg(img, name)
 
@@ -313,9 +326,9 @@ def thumb(name, desk, title, body=(1, 1, 1), frame=None, rounded=True, outline=(
 
 thumb('AQUA', pictures['AQUA'], (0.55, 0.85, 1.0), frame=(0.40, 0.75, 0.95))
 thumb('LIQUID', pictures['LIQUID'], (0.94, 0.95, 0.98), frame=(0.90, 0.92, 0.96), outline=(1, 1, 1))
-thumb('PLEX', pictures['PLEX'], (0.10, 0.11, 0.14), frame=(0.18, 0.19, 0.23), outline=(0.0, 0.66, 0.86))
-thumb('SLATE', pictures['SLATE'], (0.42, 0.47, 0.54), frame=(0.30, 0.34, 0.40))
-thumb('JADE', pictures['JADE'], (0.18, 0.58, 0.44), frame=(0.10, 0.36, 0.28))
+thumb('PLEX', pictures['PLEX'], (0.15, 0.36, 0.77), frame=(0.20, 0.43, 0.83), outline=(0.08, 0.20, 0.50))
+thumb('SLATE', pictures['SLATE'], (0.87, 0.89, 0.91), frame=(0.17, 0.29, 0.61), outline=(0.21, 0.25, 0.24))
+thumb('JADE', pictures['JADE'], (0.82, 0.84, 0.85), frame=(0.10, 0.11, 0.12), outline=(0.16, 0.63, 0.43))
 thumb('Y2K', (0.227, 0.431, 0.647), (0.04, 0.14, 0.42), frame=(0.83, 0.82, 0.78), rounded=False, outline=(0.25, 0.25, 0.25))
 dots = np.zeros((120, 160, 3), np.float32)
 dots[:] = 0.67

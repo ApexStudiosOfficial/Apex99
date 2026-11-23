@@ -423,7 +423,9 @@ static VOID StdPaint(PSURFACE s, RECT m, int Hot, int Pressed)
     /* XP's blue header: picture and name */
     if (ShStyle == STYLE_LUNA) {
         PaintPicture(s, m, 0);
-        FontDraw(s, Apxw.FontUiBold, m.left + 66, m.top + 34, UserName(), RGB(255, 255, 255));
+        ULONG ink = StyMenuHeading();
+        if (ink == RGB(255, 255, 255)) FontDraw(s, Apxw.FontUiBold, m.left + 67, m.top + 35, UserName(), ARGB(130, 0, 0, 30));   /* XP's shadow */
+        FontDraw(s, Apxw.FontUiBold, m.left + 66, m.top + 34, UserName(), ink);
     }
 
     for (int i = 0; i < RowCount; i++) PaintRow(s, i, Hot == SM_LIST + i);
