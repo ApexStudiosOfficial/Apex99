@@ -947,7 +947,7 @@ VOID ApxwSplashStatus(PCSTR Text)
 
 VOID ApxwStartDesktop(VOID)
 {
-    ApxwSplashStatus("Preparing your desktop...");
+    ApxwSplashStatus(KeHasBootOption("/BOOTMEDIA=CD") ? "Starting Setup..." : "Preparing your desktop...");
 
     PDEVICE_OBJECT dev;
     if (NT_SUCCESS(IoGetDeviceObjectPointer(L"\\Device\\Video0", &dev))) {

@@ -92,7 +92,8 @@ static COPY_JOB Jobs[MAX_JOBS];
 static ULONG JobCount, JobDone, TotalKB;
 static CHAR Current[160], FailText[300];
 static BOOLEAN OpenWhenDone = TRUE;
-static BOOLEAN Auto;                   /* "/auto": ApexOS Ultimate installing it at First Boot, no questions */
+static BOOLEAN Auto;                   /* "/auto": ApexOS Ultimate's Setup installing it at First Boot, no questions */
+static BOOLEAN AutoDesktop;            /* "/auto-desktop": and icons on the desktop (Setup asked) */
 static ULONG Frame;
 
 enum { EL_NEXT = 1, EL_BACK, EL_CANCEL, EL_CUSTOM, EL_CHECK = 10, EL_OPEN = 40, EL_REPAIR, EL_REMOVE };
@@ -513,7 +514,7 @@ static VOID Register(VOID)
     SH_INSTALL_PROGRAM list[PROGRAMS];
     ULONG n = 0;
     for (int i = 0; i < PROGRAMS; i++) if (Want[i] && Has(i)) list[n++] = Programs[i];
-    if (!Auto) ShInstallOptions(SH_INSTALL_NO_DESKTOP);       /* asked at the end (Milestone 38) */
+    ShInstallOptions(SH_INSTALL_NO_DESKTOP);                  /* asked at the end, or by ApexOS Setup (Milestone 38) */
     NTSTATUS st = ShInstallProduct(PRODUCT, PUBLISHER, VERSION, Target, MAX(TotalKB, 1u), list, n);
     if (!NT_SUCCESS(st)) { Fail("Apex Office couldn't be added to the Start menu.", st); return; }
     /* which edition this is (Setup's maintenance page and Help > About read it) */
@@ -530,7 +531,7 @@ static VOID Register(VOID)
     DbgPrint("Office Setup: installed %u programs, %u KB\n", n, TotalKB);
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
-    if (Auto) { Auto = FALSE; ShCloseWindow(&Win); }
+    if (Auto) { if (AutoDesktop) ShProductDesktopShortcuts(PRODUCT); Auto = AutoDesktop = FALSE; ShCloseWindow(&Win); }
     else { static PCSTR const p[] = { PRODUCT }; ShAskDesktopIcons(&Win, "Apex Office", p, 1); }
 }
 
@@ -737,8 +738,9 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
     }
     ShOpenWindow(&Win);
     ShBringToFront(&Win);
-    if (Args->Document && !_wcsicmp(Args->Document, L"/auto") && (Page == PG_WELCOME || (Page == PG_KEY && Bundled))) {
+    if (Args->Document && !_wcsnicmp(Args->Document, L"/auto", 5) && (Page == PG_WELCOME || (Page == PG_KEY && Bundled))) {
         Auto = TRUE;
+        AutoDesktop = !_wcsicmp(Args->Document, L"/auto-desktop");
         OpenWhenDone = FALSE;
         StartCopy();
     }

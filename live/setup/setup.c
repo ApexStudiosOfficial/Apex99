@@ -208,8 +208,9 @@ static VOID StartCopy(VOID)
     WCHAR icons[260];
     ShJoinPath(icons, ARRAYSIZE(icons), DiscRoot, L"ICONS");
     AddJob(icons, "PRODUCT.AIM", TARGET, "PRODUCT.AIM");
-    AddJob(DiscRoot, "SETUP.EXE", TARGET, "SETUP.EXE");               /* to add and remove programs later */
-    AddJob(icons, "SETUP.AIM", TARGET, "SETUP.AIM");
+    /* Setup itself isn't copied (Milestone 38): it's run from the disc (or Ultimate's Start menu)
+       to add or remove programs, as the other discs' Setups are. On the release's two-architecture
+       disc it isn't even called SETUP.EXE (Setup-x86.exe, Setup-x86-64.exe), so copying it failed. */
     static const PCWSTR sets[] = { L"CLASSIC", L"LUNA", L"AERO", L"M8", L"M10" };
     for (int i = 0; i < IT_COUNT; i++) {
         ITEM *it = &Items[i];
@@ -258,12 +259,14 @@ static VOID Register(VOID)
         }
     NTSTATUS st = WriteLiveIni();
     if (!NT_SUCCESS(st)) { Fail("Setup couldn't write LIVE.INI.", st); return; }
-    SH_INSTALL_PROGRAM_EX progs[IT_COUNT + 1];
+    SH_INSTALL_PROGRAM_EX progs[IT_COUNT];
     ULONG n = 0;
     for (int i = 0; i < IT_COUNT; i++)
         if (Items[i].Want && Items[i].File)
             progs[n++] = (SH_INSTALL_PROGRAM_EX){ Items[i].Name, Items[i].Exe, Items[i].File, Items[i].Icon, Items[i].Text, Items[i].Ext, NULL };
-    progs[n++] = (SH_INSTALL_PROGRAM_EX){ "Apex Live Setup", "livesetup.exe", "SETUP.EXE", "SETUP.AIM", "Add or remove Apex Live programs", NULL, "setup" };
+    /* an older Apex Live put a copy of Setup in its folder: it goes */
+    ZwDeleteFile(TARGET L"\\SETUP.EXE");
+    ZwDeleteFile(TARGET L"\\SETUP.AIM");
     ULONG kb = TotalKB;
     for (ULONG k = 0; k < ShProductCount; k++) if (!_stricmp(ShProducts[k].Name, "Apex Live")) kb += ShProducts[k].SizeKB;
     if (!AnyWanted()) {
@@ -276,7 +279,7 @@ static VOID Register(VOID)
     }
     ShInstalledChanged();
     ShFilesChanged();
-    DbgPrint("Live Setup: done (%u programs, %u KB copied)\n", n - 1, TotalKB);
+    DbgPrint("Live Setup: done (%u programs, %u KB copied)\n", n, TotalKB);
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
     if (AnyWanted()) { static PCSTR const p[] = { "Apex Live" }; ShAskDesktopIcons(&Win, "Apex Live", p, 1); }

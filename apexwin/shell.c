@@ -3952,6 +3952,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     if (WinDown && CtrlDown && code == 0x1C) { WinCombo = TRUE; ShSetNarrator(!ShNarratorOn); return; }     /* Win+Ctrl+Enter: Narrator (Milestone 37) */
     if (WinDown && ShAccessKey(code, e0, CtrlDown, ShiftDown)) { WinCombo = TRUE; return; }                   /* Magnifier and the rest */
     if (((code == 0x37 && e0) || code == 0x54) && AltDown && ShiftDown) { ShToggleHighContrast(); return; }  /* Left Alt+Left Shift+PrtScn: high contrast (Alt makes PrtScn SysRq, 0x54) */
+    if (WinDown && ShSetupMode) { WinCombo = TRUE; return; }   /* the Setup environment isn't the desktop: no Win+E, Win+R, Win+D, Win+L... (Milestone 38) */
     if (WinDown && code == 0x0F && !e0 && !ShSetupMode) { WinCombo = TRUE; ToggleMenu(FALSE); ShShowTaskView(); return; }   /* Win+Tab */
     if (WinDown && !e0) {                                /* Win+L lock, Win+D desktop, Win+E Computer, Win+R Run */
         WinCombo = TRUE;
@@ -4941,6 +4942,15 @@ VOID ShLogonFinished(int Account)
     ShRestoreWeeklyPoint();
 }
 
+/* First Boot, before Ultimate's extras are set up: the new account's folders, so their Start menu
+   entries and any desktop icons land in its profile (Milestone 38) */
+VOID ShFirstBootSelectUser(PCSTR Name)
+{
+    ShLoadIdentity();
+    ShLoadAccounts();
+    for (ULONG i = 0; i < ShAccountCount; i++) if (!_stricmp(ShAccounts[i].Name, Name)) { ShSelectAccount((int)i); return; }
+}
+
 /* First Boot saved the account, theme and network: sign the new account in, like Windows after OOBE */
 VOID ShFirstBootDone(BOOLEAN HasPassword)
 {
@@ -4956,20 +4966,7 @@ VOID ShFirstBootDone(BOOLEAN HasPassword)
     LogonSpin(1200);
     ShLogonFinished(0);
     ShRunStartupPrograms();
-    /* ApexOS Ultimate: Apex Office and Apex Games come with it, installed from \SystemRoot\EXTRAS */
-    if (ShEditionHas(FEAT_ULTIMATE)) {
-        static const struct { PCWSTR Setup; PCSTR Product; } extras[] = {
-            { L"\\SystemRoot\\EXTRAS\\OFFICE\\SETUP.EXE", "Apex Office" }, { L"\\SystemRoot\\EXTRAS\\GAMES\\SETUP.EXE", "ClassiCube" },
-        };
-        for (ULONG i = 0; i < ARRAYSIZE(extras); i++) {
-            HANDLE h;
-            if (!NT_SUCCESS(ZwOpenFile(&h, extras[i].Setup, 0))) continue;
-            ZwClose(h);
-            if (ShProductInstalled(extras[i].Product)) continue;
-            DbgPrint("Shell: ApexOS Ultimate: installing from %S\n", extras[i].Setup);
-            ShRunProgramFile(extras[i].Setup, L"/auto", FALSE);
-        }
-    }
+    /* ApexOS Ultimate's Apex Office and Apex Games: Setup set them up in First Boot (setup.c, Milestone 38) */
 }
 
 /* the First Boot screen: the Setup background with the orb, while ApexOS gets ready for first use */
@@ -5424,7 +5421,7 @@ VOID DesktopThread(PVOID Context)
     RenderRegion(MakeRect(0, 0, W, H));
     Dirty = (RECT){ 0, 0, 0, 0 };
     PSURFACE fade = GdiCreateSurface(W, H);
-    ShPlaySound(SND_STARTUP);
+    if (!ShSetupMode) ShPlaySound(SND_STARTUP);           /* not in Setup or First Boot: like Windows, the sound is for the desktop */
     if (fade) {
         for (ULONG t = 16; t <= 256; t += 24) {
             GdiCrossfade(fade, Apxw.Scratch, Apxw.Back, t);

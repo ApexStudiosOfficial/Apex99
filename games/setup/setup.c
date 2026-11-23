@@ -278,7 +278,8 @@ static VOID TargetOf(int g, PWCHAR Out, ULONG Chars)
     _snwprintf(Out, Chars, L"C:\\Program Files\\%s", Games[g].Target);
 }
 
-static BOOLEAN Auto;                   /* "/auto": ApexOS Ultimate installing them at First Boot */
+static BOOLEAN Auto;                   /* "/auto": ApexOS Ultimate's Setup installing them at First Boot */
+static BOOLEAN AutoDesktop;            /* "/auto-desktop": and icons on the desktop (Setup asked) */
 static VOID StartCopy(VOID)
 {
     if (IoQueryDriveKind('C') != DRIVE_KIND_FIXED) {
@@ -313,7 +314,7 @@ static VOID Register(VOID)
         if (!Games[g].Want) continue;
         WCHAR dst[260];
         TargetOf(g, dst, ARRAYSIZE(dst));
-        if (!Auto) ShInstallOptions(SH_INSTALL_NO_DESKTOP);   /* asked at the end (Milestone 38) */
+        ShInstallOptions(SH_INSTALL_NO_DESKTOP);              /* asked at the end, or by ApexOS Setup (Milestone 38) */
         NTSTATUS st = ShInstallProduct(Games[g].Name, Games[g].Publisher, Games[g].Version, dst, MAX(GameKB[g], 1u), &Games[g].Program, 1);
         if (!NT_SUCCESS(st)) {
             CHAR m[160];
@@ -321,13 +322,14 @@ static VOID Register(VOID)
             Fail(m, st);
             return;
         }
+        if (Auto && AutoDesktop) ShProductDesktopShortcuts(Games[g].Name);
         if (FirstInstalled < 0) FirstInstalled = g;
         DbgPrint("Games Setup: installed %s (%u KB)\n", Games[g].Name, GameKB[g]);
     }
     ShFilesChanged();
     Page = PG_DONE;
     ShInvalidateWindow(&Win);
-    if (Auto) { Auto = FALSE; ShCloseWindow(&Win); }
+    if (Auto) { Auto = AutoDesktop = FALSE; ShCloseWindow(&Win); }
     else {
         PCSTR names[GAME_COUNT];
         ULONG n = 0;
@@ -469,8 +471,9 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
     }
     ShOpenWindow(&Win);
     ShBringToFront(&Win);
-    if (Args->Document && !_wcsicmp(Args->Document, L"/auto") && Page == PG_WELCOME) {
+    if (Args->Document && !_wcsnicmp(Args->Document, L"/auto", 5) && Page == PG_WELCOME) {
         Auto = TRUE;
+        AutoDesktop = !_wcsicmp(Args->Document, L"/auto-desktop");
         PlayWhenDone = FALSE;
         StartCopy();
     }

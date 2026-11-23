@@ -42,14 +42,16 @@
 #include "../boot/inc/apxlz.h"
 
 enum {
-    PG_WELCOME, PG_KEY, PG_LICENSE, PG_TYPE, PG_DISK, PG_FEATURES, PG_ACCOUNT, PG_PERSONALIZE, PG_SUMMARY,
+    PG_WELCOME, PG_KEY, PG_LICENSE, PG_TYPE, PG_DISK, PG_FEATURES, PG_ICONS, PG_ACCOUNT, PG_PERSONALIZE, PG_SUMMARY,
     PG_INSTALL, PG_DONE, PG_FAILED, PG_REPAIR, PG_REPAIRING,
-    PG_FB_WELCOME, PG_FB_NETWORK, PG_FB_THANKS          /* First Boot (with PG_ACCOUNT and PG_PERSONALIZE) */
+    PG_FB_WELCOME, PG_FB_NETWORK, PG_FB_THANKS,         /* First Boot (with PG_ACCOUNT and PG_PERSONALIZE) */
+    PG_FB_EXTRAS                                        /* Ultimate: Apex Office and Apex Games going in (Milestone 38) */
 };
 enum {
     E_NEXT = EL_FIRST, E_BACK, E_INSTALLNOW, E_REPAIR, E_TRY, E_KEY, E_ACCEPT, E_LICTEXT, E_UPGRADE, E_CUSTOM,
     E_REFRESH, E_DELETE, E_FORMAT, E_NEW, E_SIZE, E_APPLY, E_CANCELNEW, E_USER, E_PW, E_PW2, E_PC,
     E_REP_STARTUP, E_REP_CMD, E_REP_DISK, E_REP_RESTART, E_TABLE, E_NETLOC, E_NETLOC2, E_NETLOC3, E_NETRETRY,
+    E_ICON_OFFICE, E_ICON_GAMES,
     E_ROW = EL_FIRST + 100, E_FEAT = EL_FIRST + 140, E_PIC = EL_FIRST + 160, E_THEME = EL_FIRST + 180,
     E_WALL = EL_FIRST + 240,                /* after E_THEME's SH_THEME_COUNT */
 };
@@ -76,7 +78,11 @@ static BOOLEAN KeyWrongDisc;            /* a good key, for another edition's dis
 static int KeyFoundEdition = ED_NONE, KeyFoundArch;   /* what a key that doesn't fit this disc is for */
 
 /* the features ApexOS Server doesn't have (Paint, Browser, Media, Games) */
-static BOOLEAN NotInEdition(int i) { return KeyEdition == ED_SERVER && i >= 1 && i <= 4; }
+static int SetupEdition(VOID);
+static BOOLEAN NotInEdition(int i);
+/* Apex Office and Apex Games: only ApexOS Ultimate's disc has them */
+static BOOLEAN UltimateMissing(int i);
+static BOOLEAN NotInEdition(int i) { return (KeyEdition == ED_SERVER && i >= 1 && i <= 4) || UltimateMissing(i); }
 
 /* why a good key doesn't fit this disc */
 static VOID KeyWrongText(PCHAR b, ULONG Size)
@@ -131,6 +137,9 @@ typedef struct _FEATURE {
     PCSTR Key, Name, Description;
     PCWSTR Paths[3];                    /* under \APEX, for the size */
     BOOLEAN Required;
+    BOOLEAN Ultimate;                   /* ApexOS Ultimate's (Milestone 38): from \APEX\EXTRAS, set up at First Boot */
+    PCSTR Product;                      /* ...and the product its Setup installs */
+    PCWSTR Setup;                       /* ...and that Setup, under \APEX (and \SystemRoot once copied) */
 } FEATURE;
 static const FEATURE Features[] = {
     { "Core", "ApexOS", "The system, fonts, icons, the desktop and the ApexOS Default sounds",
@@ -142,11 +151,22 @@ static const FEATURE Features[] = {
     { "Backgrounds", "Desktop backgrounds", "All the pictures; without them, only the background you pick", { L"WEB" }, FALSE },
     { "Sounds", "Sound schemes", "Calm and Retro, besides ApexOS Default", { L"MEDIA\\CALM", L"MEDIA\\RETRO" }, FALSE },
     { "Speech", "Voices", "Rick, Sally and Alan, for Narrator and speaking programs (Kal is always there)", { L"SPEECH" }, FALSE },
+    { "Office", "Apex Office", "Write, Sheets, Show, Mail and the rest of Apex Office Complete", { L"EXTRAS\\OFFICE" }, FALSE,
+      TRUE, "Apex Office", L"EXTRAS\\OFFICE\\SETUP.EXE" },
+    { "ApexGames", "Apex Games", "ClassiCube, RetroArch and UZDoom", { L"EXTRAS\\GAMES" }, FALSE,
+      TRUE, "ClassiCube", L"EXTRAS\\GAMES\\SETUP.EXE" },
 };
 #define FEATURE_COUNT ((int)ARRAYSIZE(Features))
 static BOOLEAN FeatOn[FEATURE_COUNT];
 static ULONGLONG FeatBytes[FEATURE_COUNT];
 static BOOLEAN FeatMeasured;
+static BOOLEAN FeatOnDisc[16];          /* an Ultimate feature: is its Setup on this disc? */
+static BOOLEAN DeskIcon[16];            /* an Ultimate feature: its icons on the desktop when Setup is done? */
+static int ExtraNow = -1;               /* First Boot: the Ultimate feature being set up */
+static ULONGLONG ExtraSince;
+static BOOLEAN ExtraPending[16], ExtraDesk[16];
+static BOOLEAN FeatWanted(int i);
+static VOID NextExtra(VOID);
 
 /* account */
 static SH_EDIT UserEdit, PwEdit, Pw2Edit, PcEdit;
@@ -373,7 +393,7 @@ static ULONGLONG BootGap(VOID)
 static ULONGLONG NeededBytes(VOID)
 {
     ULONGLONG n = 4ull * 1024 * 1024;                       /* the user's folder, settings, room to breathe */
-    for (int i = 0; i < FEATURE_COUNT; i++) if (FeatOn[i] || Features[i].Required) n += FeatBytes[i];
+    for (int i = 0; i < FEATURE_COUNT; i++) if (FeatWanted(i)) n += FeatBytes[i];
     if (!FeatOn[5]) n += 4ull * 1024 * 1024;                 /* one background picture */
     return n;
 }
@@ -466,6 +486,15 @@ static ULONGLONG MeasureTree(PCWSTR Dir, ULONG Depth)
     return total;
 }
 
+static BOOLEAN UltimateMissing(int i) { return Features[i].Ultimate && (KeyEdition != ED_ULTIMATE || !FeatOnDisc[i]); }
+static BOOLEAN FeatWanted(int i) { return (FeatOn[i] || Features[i].Required) && !NotInEdition(i); }
+/* the page after Features: icons for Apex Office and Apex Games on the desktop? */
+static BOOLEAN IconsPage(VOID)
+{
+    for (int i = 0; i < FEATURE_COUNT; i++) if (Features[i].Ultimate && FeatWanted(i)) return TRUE;
+    return FALSE;
+}
+
 static VOID MeasureFeatures(VOID)
 {
     if (FeatMeasured) return;
@@ -473,6 +502,13 @@ static VOID MeasureFeatures(VOID)
     if (!FindMedia(media)) return;
     wcscpy(base, media);
     wcscat(base, L"APEX");
+    for (int i = 0; i < FEATURE_COUNT; i++)
+        if (Features[i].Ultimate) {
+            HANDLE h;
+            Join(p, base, Features[i].Setup);
+            FeatOnDisc[i] = NT_SUCCESS(ZwOpenFile(&h, p, 0));
+            if (FeatOnDisc[i]) ZwClose(h);
+        }
     for (int i = 0; i < FEATURE_COUNT; i++)
         for (int k = 0; k < 3 && Features[i].Paths[k]; k++) {
             Join(p, base, Features[i].Paths[k]);
@@ -506,6 +542,8 @@ static BOOLEAN SkipPath(PCWSTR Rel, BOOLEAN Dir)
     if (!_wcsicmp(Rel, L"MEDIA\\CALM") || !_wcsicmp(Rel, L"MEDIA\\RETRO")) return !FeatOn[FeatureIndex("Sounds")];
     if (!_wcsicmp(Rel, L"PINBALL")) return !FeatOn[FeatureIndex("Games")];
     if (!_wcsicmp(Rel, L"SPEECH")) return !FeatOn[FeatureIndex("Speech")];
+    if (!_wcsicmp(Rel, L"EXTRAS\\OFFICE")) return !FeatWanted(FeatureIndex("Office"));          /* Ultimate's, if chosen */
+    if (!_wcsicmp(Rel, L"EXTRAS\\GAMES")) return !FeatWanted(FeatureIndex("ApexGames"));
     if (!Dir && !_wcsnicmp(Rel, L"WEB\\", 4) && !FeatOn[FeatureIndex("Backgrounds")]) {
         PCWSTR name = Rel + 4;
         SIZE_T n = wcslen(name);
@@ -825,7 +863,7 @@ static VOID ComponentsText(PCHAR Out, ULONG Size)
     ULONG n = 0;
     Out[0] = 0;
     for (int i = 1; i < FEATURE_COUNT; i++)
-        if (FeatOn[i]) n += _snprintf(Out + n, Size - n, "%s%s", n ? "," : "", Features[i].Key);
+        if (FeatWanted(i)) n += _snprintf(Out + n, Size - n, "%s%s", n ? "," : "", Features[i].Key);
     if (!n) _snprintf(Out, Size, "None");
 }
 
@@ -873,6 +911,14 @@ static NTSTATUS SaveSettingsFiles(WCHAR L)
                       "; ApexOS Setup\r\n[Setup]\r\nComputerName=%s\r\nInstalledOn=%u/%u/%u\r\nBuild=%u\r\n"
                       "ProductKey=%s\r\nEdition=%s\r\nComponents=%s\r\nFirstBoot=1\r\n",
                       PcEdit.Text, tf.Month, tf.Day, tf.Year, NtBuildNumber, key, ShEditionNames[KeyEdition], comps);
+    /* Ultimate: the extras First Boot sets up, and whether they go on the desktop (Milestone 38) */
+    if (IconsPage()) {
+        n += _snprintf(text + n, sizeof(text) - n, "ExtrasDesktop=");
+        BOOLEAN any = FALSE;
+        for (int i = 0; i < FEATURE_COUNT; i++)
+            if (Features[i].Ultimate && FeatWanted(i) && DeskIcon[i]) { n += _snprintf(text + n, sizeof(text) - n, "%s%s", any ? "," : "", Features[i].Key); any = TRUE; }
+        n += _snprintf(text + n, sizeof(text) - n, "%s\r\n", any ? "" : "None");
+    }
     LetterPath(path, L, L"ApexOS\\setup.ini");
     st = IoWriteWholeFile(path, text, (ULONG)n);
     if (!NT_SUCCESS(st)) return st;
@@ -1534,11 +1580,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         Title(s, r, "Choose what to install");
         for (int i = 0; i < FEATURE_COUNT; i++) {
             RECT f = FeatRect(c, i);
-            BOOLEAN on = (FeatOn[i] || Features[i].Required) && !NotInEdition(i), fixed = Features[i].Required || NotInEdition(i);
+            if (Features[i].Ultimate && KeyEdition != ED_ULTIMATE) continue;     /* only Ultimate shows them */
+            BOOLEAN on = FeatWanted(i), fixed = Features[i].Required || NotInEdition(i);
             Select(s, f, FALSE, w->Hot == E_FEAT + i && !fixed);
             Check(s, f.left + 8, f.top + 9, on, w->Hot == E_FEAT + i, !fixed);
             FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 21, Features[i].Name, fixed ? DIM : INK);
-            FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, NotInEdition(i) ? "Not in ApexOS Server" : Features[i].Description,
+            FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, !NotInEdition(i) ? Features[i].Description : Features[i].Ultimate ? "Not on this disc" : "Not in ApexOS Server",
                         NotInEdition(i) ? DIM : TEXT, f.right - f.left - 330);
             if (FeatBytes[i]) SizeText(b, sizeof(b), FeatBytes[i]);
             else strcpy(b, "built in");
@@ -1547,7 +1594,23 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         CHAR sz[24];
         SizeText(sz, sizeof(sz), NeededBytes());
         _snprintf(b, sizeof(b), "Space needed: %s. The programs you leave out don't show up on the Start menu.", sz);
-        FontDraw(s, Apxw.FontSmall, r.left, FeatRect(c, FEATURE_COUNT - 1).bottom + 20, b, DIM);
+        FontDraw(s, Apxw.FontSmall, r.left, FeatRect(c, KeyEdition == ED_ULTIMATE ? FEATURE_COUNT - 1 : FEATURE_COUNT - 3).bottom + 20, b, DIM);
+        break;
+    }
+    case PG_ICONS: {
+        Title(s, r, "Desktop icons");
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, "ApexOS Ultimate sets up the extras you picked while it finishes installing, so "
+                "they're ready the first time you sign in. Should their icons be on the desktop too? They're always on the Start menu.", TEXT);
+        for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
+            if (!Features[i].Ultimate || !FeatWanted(i)) continue;
+            RECT f = MakeRect(r.left, r.top + 110 + row++ * 40, r.right - r.left, 34);
+            int id = Features[i].Product[0] == 'A' ? E_ICON_OFFICE : E_ICON_GAMES;
+            Select(s, f, FALSE, w->Hot == id);
+            Check(s, f.left + 8, f.top + 10, DeskIcon[i], w->Hot == id, TRUE);
+            SIZE_T nl = strlen(Features[i].Name);
+            _snprintf(b, sizeof(b), "Put %s%s icons on the desktop", Features[i].Name, nl && Features[i].Name[nl - 1] == 's' ? "'" : "'s");
+            FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 22, b, INK);
+        }
         break;
     }
     case PG_ACCOUNT: {
@@ -1632,14 +1695,16 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             ULONG n = 0;
             v[0] = 0;
             for (int i = 1; i < FEATURE_COUNT; i++)
-                if (FeatOn[i]) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
+                if (FeatWanted(i)) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
             SummaryLine(s, r.left, &y, mw, "Features", n ? v : "Only ApexOS itself");
-            _snprintf(v, sizeof(v), "%s (administrator%s)", UserEdit.Text, PwEdit.Len ? ", with a password" : ", no password");
-            SummaryLine(s, r.left, &y, mw, "Account", v);
-            SummaryLine(s, r.left, &y, mw, "Computer name", PcEdit.Text);
-            _snprintf(v, sizeof(v), "%s, %s", ShThemes[ThemeSel].Name, WallSel < 0 ? "with its own background" :
-                      WallSel < 100 ? "with another theme's picture" : "with a solid colour");
-            SummaryLine(s, r.left, &y, mw, "Theme", v);
+            if (IconsPage()) {
+                n = 0;
+                v[0] = 0;
+                for (int i = 0; i < FEATURE_COUNT; i++)
+                    if (Features[i].Ultimate && FeatWanted(i) && DeskIcon[i]) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
+                SummaryLine(s, r.left, &y, mw, "Desktop icons", n ? v : "None (they're on the Start menu)");
+            }
+            SummaryLine(s, r.left, &y, mw, "Then", "Your account, theme and network are chosen when ApexOS first starts");
         } else {
             SummaryLine(s, r.left, &y, mw, "Kept", "Your accounts, files, settings, installed programs and features");
         }
@@ -1783,6 +1848,21 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         }
         break;
     }
+    case PG_FB_EXTRAS: {
+        Title(s, r, "Finishing installation");
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, "Setup is installing the extras that come with ApexOS Ultimate. "
+                "This takes a few minutes; your computer may seem to pause.", TEXT);
+        for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
+            if (!ExtraPending[i]) continue;
+            LONG y = r.top + 120 + row++ * 34;
+            BOOLEAN done = ShProductInstalled(Features[i].Product) || (ExtraNow >= 0 && i < ExtraNow), now = i == ExtraNow && !done;
+            if (now) Spinner(s, r.left + 4, y - 5, RGB(30, 90, 170));
+            else if (done) FontDraw(s, Apxw.FontUiBold, r.left, y, "\xE2\x9C\x93", RGB(30, 140, 60));
+            _snprintf(b, sizeof(b), now ? "Installing %s..." : "%s", Features[i].Name);
+            FontDraw(s, now ? Apxw.FontUiBold : Apxw.FontUi, r.left + 28, y, b, done ? DIM : INK);
+        }
+        break;
+    }
     case PG_FB_THANKS: {
         LONG cx = (c.left + c.right) / 2;
         PCSTR t1 = "Thank you";
@@ -1812,6 +1892,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         static const int pages[] = { PG_FB_WELCOME, PG_ACCOUNT, PG_PERSONALIZE, PG_FB_NETWORK, PG_FB_THANKS };
         int cur = 0;
         for (int i = 0; i < 5; i++) if (pages[i] == Page) cur = i;
+        if (Page == PG_FB_EXTRAS) cur = 4;
         LONG x = c.left + 20, y = c.bottom - 24;
         for (int i = 0; i < 5; i++) {
             ULONG color = i == cur ? RGB(20, 60, 120) : i < cur ? RGB(90, 110, 130) : RGB(170, 178, 188);
@@ -1819,20 +1900,21 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             if (i < 4) { FontDraw(s, Apxw.FontSmall, x, y, "\xE2\x80\xBA", RGB(170, 178, 188)); x += 12; }
         }
     } else if (Page >= PG_KEY && Page <= PG_SUMMARY) {
-        static PCSTR const names[] = { "Key", "License", "Type", "Where", "Features", "Account", "Theme", "Summary" };
+        static PCSTR const names[] = { "Key", "License", "Type", "Where", "Features", "Icons", "Account", "Theme", "Summary" };
         LONG x = c.left + 20, y = c.bottom - 24;
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 9; i++) {
             int pg = PG_KEY + i;
             if (Upgrade && pg >= PG_DISK && pg <= PG_PERSONALIZE) continue;
+            if (pg == PG_ICONS && !IconsPage()) continue;
             if (pg == PG_ACCOUNT || pg == PG_PERSONALIZE) continue;          /* First Boot asks those */
             BOOLEAN cur = Page == pg, past = pg < Page;
             ULONG color = cur ? RGB(20, 60, 120) : past ? RGB(90, 110, 130) : RGB(170, 178, 188);
             LONG tw = FontDraw(s, cur ? Apxw.FontUiBold : Apxw.FontSmall, x, y, names[i], color);
             x += tw + 6;
-            if (i < 7) { FontDraw(s, Apxw.FontSmall, x, y, "\xE2\x80\xBA", RGB(170, 178, 188)); x += 12; }
+            if (i < 8) { FontDraw(s, Apxw.FontSmall, x, y, "\xE2\x80\xBA", RGB(170, 178, 188)); x += 12; }
         }
     }
-    BOOLEAN backOk = FirstBoot ? Page != PG_FB_WELCOME && !FinishAt
+    BOOLEAN backOk = FirstBoot ? Page != PG_FB_WELCOME && Page != PG_FB_EXTRAS && !FinishAt
                    : (Page >= PG_KEY && Page <= PG_SUMMARY) || (Page == PG_DISK && DiskUtilityOnly) || Page == PG_REPAIR;
     if (backOk && !Busy) ShDrawButton(s, BackRect(c), "Back", w->Hot == E_BACK, w->Pressed == E_BACK);
     PCSTR next = NULL;
@@ -1841,7 +1923,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_KEY: next = "Next"; ok = KeyEdition != ED_NONE || KeyWrongDisc; break;
     case PG_LICENSE: next = "Next"; ok = Accepted; break;
     case PG_DISK: if (!DiskUtilityOnly) { next = "Next"; ok = !Busy && !NewOpen && !DiskMsgBad && RowSel >= 0; } break;
-    case PG_FEATURES: case PG_ACCOUNT: case PG_PERSONALIZE: case PG_FB_NETWORK: next = "Next"; break;
+    case PG_FEATURES: case PG_ICONS: case PG_ACCOUNT: case PG_PERSONALIZE: case PG_FB_NETWORK: next = "Next"; break;
     case PG_FB_WELCOME: next = "Next"; break;
     case PG_FB_THANKS: next = "Start"; ok = !FinishAt; break;
     case PG_SUMMARY: next = Upgrade ? "Upgrade" : "Install"; break;
@@ -1862,6 +1944,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     RECT r;
 #define HIT(rect, id) do { r = (rect); if (PtInRect(&r, x, y)) return (id); } while (0)
     if (FirstBoot) {
+        if (Page == PG_FB_EXTRAS) return 0;                   /* nothing to press while the extras go in */
         if (Page != PG_FB_WELCOME && !FinishAt) HIT(BackRect(c), E_BACK);
         if (!FinishAt) HIT(NextRect(c), E_NEXT);
         if (Page == PG_FB_NETWORK) {
@@ -1892,7 +1975,15 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         for (int i = 0; i < 4; i++) if (!(NewOpen && i == 3)) HIT(DiskBtnRect(c, i), E_REFRESH + i);
         if (NewOpen) { HIT(SizeRect(c), E_SIZE); HIT(ApplyRect(c), E_APPLY); HIT(CancelNewRect(c), E_CANCELNEW); }
         break;
-    case PG_FEATURES: for (int i = 0; i < FEATURE_COUNT; i++) HIT(FeatRect(c, i), E_FEAT + i); break;
+    case PG_FEATURES: for (int i = 0; i < FEATURE_COUNT; i++) if (!Features[i].Ultimate || KeyEdition == ED_ULTIMATE) HIT(FeatRect(c, i), E_FEAT + i); break;
+    case PG_ICONS: {
+        RECT r = ContentRect(c);
+        for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
+            if (!Features[i].Ultimate || !FeatWanted(i)) continue;
+            HIT(MakeRect(r.left, r.top + 110 + row++ * 40, r.right - r.left, 34), Features[i].Product[0] == 'A' ? E_ICON_OFFICE : E_ICON_GAMES);
+        }
+        break;
+    }
     case PG_ACCOUNT:
         HIT(UserRect(c), E_USER); HIT(PwRect(c), E_PW); HIT(Pw2Rect(c), E_PW2); HIT(PcRect(c), E_PC);
         for (int i = 0; i < SH_USER_PICTURES; i++) HIT(PicRect(c, i), E_PIC + i);
@@ -2020,7 +2111,8 @@ static VOID Next(VOID)
         TargetRow = Rows[RowSel];
         GoTo(PG_FEATURES);
         break;
-    case PG_FEATURES: GoTo(PG_SUMMARY); break;                  /* the account and theme: at First Boot */
+    case PG_FEATURES: GoTo(IconsPage() ? PG_ICONS : PG_SUMMARY); break;   /* the account and theme: at First Boot */
+    case PG_ICONS: GoTo(PG_SUMMARY); break;
     case PG_PERSONALIZE: GoTo(PG_SUMMARY); break;
     case PG_SUMMARY:
         if (!Upgrade && !TargetRow.Free) {
@@ -2050,7 +2142,7 @@ static VOID Back(VOID)
     case PG_KEY: GoTo(PG_WELCOME); break;
     case PG_REPAIR: RepairText[0] = 0; GoTo(PG_WELCOME); break;
     case PG_DISK: if (DiskUtilityOnly) { DiskUtilityOnly = FALSE; GoTo(PG_REPAIR); } else GoTo(PG_TYPE); break;
-    case PG_SUMMARY: GoTo(Upgrade ? PG_TYPE : PG_FEATURES); break;
+    case PG_SUMMARY: GoTo(Upgrade ? PG_TYPE : IconsPage() ? PG_ICONS : PG_FEATURES); break;
     default: if (Page > PG_KEY && Page <= PG_SUMMARY) GoTo(Page - 1); break;
     }
 }
@@ -2138,6 +2230,9 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     else if (id >= E_FEAT && id < E_FEAT + FEATURE_COUNT) {
         int i = id - E_FEAT;
         if (!Features[i].Required && !NotInEdition(i)) FeatOn[i] = !FeatOn[i];
+    } else if (id == E_ICON_OFFICE || id == E_ICON_GAMES) {
+        int i = FeatureIndex(id == E_ICON_OFFICE ? "Office" : "ApexGames");
+        if (i >= 0) DeskIcon[i] = !DeskIcon[i];
     } else if (id == E_USER) { Focus = id; ShEditClick(&UserEdit, UserRect(c), x); }
     else if (id == E_PW) { Focus = id; ShEditClick(&PwEdit, PwRect(c), x); }
     else if (id == E_PW2) { Focus = id; ShEditClick(&Pw2Edit, Pw2Rect(c), x); }
@@ -2188,7 +2283,7 @@ static VOID SuggestPcName(VOID)
 
 static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
-    if (Page == PG_INSTALL || Page == PG_REPAIRING || Busy) return;
+    if (Page == PG_INSTALL || Page == PG_REPAIRING || Page == PG_FB_EXTRAS || Busy) return;
     if (k->Code == 0x1C && !(Page == PG_DISK && NewOpen)) {
         if (Page == PG_WELCOME && !FirstBoot) { Upgrade = FALSE; GoTo(PG_KEY); }
         else if (Page == PG_TYPE) Click(w, FindInstalled() >= 0 ? E_UPGRADE : E_CUSTOM, 0, 0, FALSE);
@@ -2286,6 +2381,15 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 static VOID Tick(PSHWINDOW w)
 {
     ULONGLONG now = ShTicks();
+    if (FirstBoot && Page == PG_FB_EXTRAS) {
+        if (now - LastPoll >= 60) { LastPoll = now; Frame++; ShInvalidate(ShClientRect(w)); }
+        /* the extra's Setup has put it in Programs and Features (or given up after 10 minutes) */
+        if (ExtraNow >= 0 && now - ExtraSince > 1500 && (ShProductInstalled(Features[ExtraNow].Product) || now - ExtraSince > 600000)) {
+            ShBringToFront(&SetupWindow);
+            NextExtra();
+        }
+        return;
+    }
     if (FirstBoot && (Page == PG_FB_THANKS || (Page == PG_FB_NETWORK && (NetChecking || now - LastPoll > 1000)))) {
         if (now - LastPoll >= 60) { LastPoll = now; Frame++; ShInvalidate(ShClientRect(w)); }
         if (FinishAt && now >= FinishAt + 1500) { FinishAt = 0; FinishFirstBoot(); }
@@ -2402,6 +2506,74 @@ static NTSTATUS RewriteSetupIni(VOID)
     return IoWriteWholeFile(L"C:\\ApexOS\\setup.ini", text, n);
 }
 
+/* ---------------------------------------------------------------- Ultimate's extras at First Boot (Milestone 38)
+ * ApexOS Ultimate's Apex Office and Apex Games are set up by Setup itself, as the last part of
+ * First Boot, before the desktop: each one's Setup runs by itself ("/auto", or "/auto-desktop"
+ * when the icons were wanted), and First Boot waits for it. Setup wrote which ones were picked
+ * (Components=) and which get desktop icons (ExtrasDesktop=) in setup.ini. */
+
+static BOOLEAN IniHas(PCSTR Text, PCSTR Key, PCSTR Item)
+{
+    PCSTR l = strstr(Text, Key);
+    if (!l) return FALSE;
+    l += strlen(Key);
+    SIZE_T n = strlen(Item);
+    while (*l && *l != '\r' && *l != '\n') {
+        PCSTR e = l;
+        while (*e && *e != ',' && *e != '\r' && *e != '\n') e++;
+        if ((SIZE_T)(e - l) == n && !_strnicmp(l, Item, n)) return TRUE;
+        l = *e == ',' ? e + 1 : e;
+    }
+    return FALSE;
+}
+
+static BOOLEAN FindExtras(VOID)
+{
+    BOOLEAN any = FALSE;
+    if (!ShEditionHas(FEAT_ULTIMATE)) return FALSE;
+    PCHAR d = NULL;
+    ULONG n = 0;
+    if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\setup.ini", (PVOID *)&d, &n))) return FALSE;
+    CHAR t[1400];
+    n = MIN(n, (ULONG)sizeof(t) - 1);
+    memcpy(t, d, n);
+    t[n] = 0;
+    ExFreePool(d);
+    BOOLEAN listed = strstr(t, "ExtrasDesktop=") != NULL;     /* an older Setup: both, no icons */
+    for (int i = 0; i < FEATURE_COUNT; i++) {
+        ExtraPending[i] = ExtraDesk[i] = FALSE;
+        if (!Features[i].Ultimate || ShProductInstalled(Features[i].Product)) continue;
+        WCHAR p[260];
+        HANDLE h;
+        Join(p, L"\\SystemRoot", Features[i].Setup);
+        if (!NT_SUCCESS(ZwOpenFile(&h, p, 0))) continue;
+        ZwClose(h);
+        if (listed && !IniHas(t, "Components=", Features[i].Key)) continue;
+        ExtraPending[i] = TRUE;
+        ExtraDesk[i] = listed && IniHas(t, "ExtrasDesktop=", Features[i].Key);
+        any = TRUE;
+    }
+    return any;
+}
+
+static VOID CompleteFirstBoot(VOID);
+static VOID NextExtra(VOID)
+{
+    for (int i = ExtraNow + 1; i < FEATURE_COUNT; i++) {
+        if (!ExtraPending[i]) continue;
+        WCHAR p[260];
+        Join(p, L"\\SystemRoot", Features[i].Setup);
+        ExtraNow = i;
+        ExtraSince = ShTicks();
+        DbgPrint("Setup: First Boot: setting up %s%s\n", Features[i].Name, ExtraDesk[i] ? " (desktop icons)" : "");
+        ShRunProgramFile(p, ExtraDesk[i] ? L"/auto-desktop" : L"/auto", FALSE);
+        ShInvalidateWindow(&SetupWindow);
+        return;
+    }
+    ExtraNow = -1;
+    CompleteFirstBoot();
+}
+
 static VOID FinishFirstBoot(VOID)
 {
     NTSTATUS st = SaveAccountFiles(L'C');
@@ -2414,6 +2586,18 @@ static VOID FinishFirstBoot(VOID)
         return;
     }
     DbgPrint("Setup: First Boot finished for \"%s\" (%s network)\n", UserEdit.Text, NetLocation == 0 ? "home" : NetLocation == 1 ? "work" : "public");
+    if (FindExtras()) {                        /* Ultimate: the extras, as the new account, before the desktop */
+        ShFirstBootSelectUser(UserEdit.Text);
+        Page = PG_FB_EXTRAS;
+        ExtraNow = -1;
+        NextExtra();
+        return;
+    }
+    CompleteFirstBoot();
+}
+
+static VOID CompleteFirstBoot(VOID)
+{
     FirstBoot = FALSE;
     Restarting = TRUE;                          /* let the window close */
     ShCloseWindow(&SetupWindow);
