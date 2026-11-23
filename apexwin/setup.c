@@ -996,7 +996,7 @@ static VOID InstallWork(VOID)
     /* installed from the Full disc with an edition's key: that edition's own wallpaper (the Full disc
        carries all of them in \APEX\WEB\EDITIONS; an edition disc has only its own, already copied) */
     if (KeyEdition >= 0 && KeyEdition < ED_COUNT) {
-        static const PCWSTR files[ED_COUNT] = { L"HOME", L"PRO", L"WORKSTN", L"SERVER", L"MEDIACTR", L"ULTIMATE" };
+        static const PCWSTR files[ED_COUNT] = { L"HOME", L"PRO", L"WORKSTN", L"SERVER", L"MEDIACTR", L"ULTIMATE", L"STARTER" };
         static const PCWSTR ext[2] = { L".JPG", L".AIM" }, dst[2] = { L"\\WEB\\EDITION.JPG", L"\\WEB\\EDTHUMB.AIM" };
         for (int i = 0; i < 2; i++) {
             WCHAR from[96], to[300];
@@ -1446,6 +1446,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     KeyEdition == ED_WORKSTATION ? "Workstation: everything in Professional, plus the SysAdmin Console and Apex Server Connect, to work with Apex Servers." :
                     KeyEdition == ED_MEDIACENTER ? "Media Center: everything in Professional, plus Apex Media Center for your pictures, music and videos on the big screen." :
                     KeyEdition == ED_ULTIMATE ? "Ultimate: everything in Home and Professional, plus Apex Media Center, and Apex Office and Apex Games built in." :
+                    KeyEdition == ED_STARTER ? "Starter: the essentials - Apex Thundershock, Paint, Media Player, Solitaire and Minesweeper, Notepad and Apex Security - in Fluent Light or Dark." :
                     "Server: Server Manager (file sharing, a web server and remote administration), Administrative Tools and the SysAdmin tools. "
                     "No games, Paint, Photos, Media Player or browser.", TEXT);
         } else if (n == 25 && KeyWrongDisc) {

@@ -13,8 +13,8 @@ cd $B/px/musl
 if [ ! -f $SYSROOT/lib/libc.a ]; then
     CC="$CC" AR=llvm-ar RANLIB=llvm-ranlib $TOP/ext/musl/configure --target=i386 --prefix=$SYSROOT \
         --disable-shared CFLAGS="-O2 -fno-pic -fno-stack-protector" > configure.log
-    make -j8 > make.log 2>&1
-    make install > install.log 2>&1
+    env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u ARCH make -j8 > make.log 2>&1
+    env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u ARCH make install > install.log 2>&1
 fi
 mkdir -p $B/px/crt
 cd $TOP/ext/compiler-rt/builtins

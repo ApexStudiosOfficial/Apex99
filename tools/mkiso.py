@@ -20,6 +20,8 @@ memory, where the kernel finds it as the CD.
 usage: mkiso.py <staging-dir> <boot-image path inside staging, or - for a data disc> <out.iso>
        [--bootfiles file1,file2,...]   (paths inside staging, kernel first)
        [--mbr APXHYB.BIN]              (the hybrid MBR for USB drives)
+       [--efi BOOT/EFIBOOT.IMG]        (a FAT image with /EFI/BOOT: a UEFI El Torito entry, and an
+                                        EFI System Partition on a USB drive - Milestone 28)
 """
 import os, sys, struct, time
 
@@ -120,7 +122,7 @@ def dir_record(lba, size, flags, ident_bytes, t):
     return bytes(rec)
 
 
-def build(staging, boot_rel, out_path, bootfiles, mbr_path=None):
+def build(staging, boot_rel, out_path, bootfiles, mbr_path=None, efi_rel=None):
     now = time.time()
     root = scan(staging)
 
@@ -305,6 +307,18 @@ def build(staging, boot_rel, out_path, bootfiles, mbr_path=None):
     struct.pack_into('<H', ent, 6, boot_sectors_512)
     struct.pack_into('<I', ent, 8, bf.lba)
     cat[32:64] = ent
+    efi = by_rel[efi_rel.upper()] if efi_rel else None
+    if efi:
+        sec = bytearray(32)
+        sec[0] = 0x91                   # the last section header
+        sec[1] = 0xEF                   # UEFI
+        struct.pack_into('<H', sec, 2, 1)
+        cat[64:96] = sec
+        ent = bytearray(32)
+        ent[0] = 0x88
+        struct.pack_into('<H', ent, 6, min((efi.size + 511) // 512, 0xFFFF))
+        struct.pack_into('<I', ent, 8, efi.lba)
+        cat[96:128] = ent
     put(catalog_lba, cat)
 
     if mbr_path:
@@ -324,7 +338,11 @@ def build(staging, boot_rel, out_path, bootfiles, mbr_path=None):
             if c > 1023: return bytes([0xFE, 0xFF, 0xFF])
             return bytes([h, ((c >> 2) & 0xC0) | s_, c & 0xFF])
         part = bytes([0x80]) + chs(0) + bytes([0x17]) + chs(sectors - 1) + struct.pack('<II', 0, sectors)
-        sector0 = mbr + struct.pack('<I', (int(now) & 0xFFFFFFFF) ^ 0x41505853) + b'\x00\x00' + part + b'\x00' * 48 + b'\x55\xAA'
+        part2 = b'\x00' * 16
+        if efi:                         # UEFI firmware starts a USB drive from its EFI System Partition
+            n = (efi.size + 511) // 512
+            part2 = bytes([0]) + chs(efi.lba * 4) + bytes([0xEF]) + chs(efi.lba * 4 + n - 1) + struct.pack('<II', efi.lba * 4, n)
+        sector0 = mbr + struct.pack('<I', (int(now) & 0xFFFFFFFF) ^ 0x41505853) + b'\x00\x00' + part + part2 + b'\x00' * 32 + b'\x55\xAA'
         assert len(sector0) == 512
         img[0:512] = sector0
 
@@ -465,7 +483,12 @@ if __name__ == '__main__':
         i = args.index('--mbr')
         mbr = args[i + 1]
         del args[i:i + 2]
+    efi = None
+    if '--efi' in args:
+        i = args.index('--efi')
+        efi = args[i + 1]
+        del args[i:i + 2]
     if len(args) != 3:
         print(__doc__)
         sys.exit(1)
-    build(args[0], args[1], args[2], bootfiles, mbr)
+    build(args[0], args[1], args[2], bootfiles, mbr, efi)

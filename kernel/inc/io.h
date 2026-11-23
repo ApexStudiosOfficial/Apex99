@@ -96,6 +96,7 @@ typedef struct _VPB {
 #define FILE_FLOPPY_DISKETTE    0x00000004
 #define FILE_REMOTE_DEVICE      0x00000010
 #define FILE_READ_ONLY_DEVICE   0x00000002
+#define FILE_DISK_FS_MEDIA      0x00010000      /* a CD drive whose medium holds a disk file system (the USB drive's FAT32 files, Milestone 24) */
 
 typedef struct _DEVICE_OBJECT {
     CSHORT Type;

@@ -48,7 +48,7 @@ VOLARCH := X86
 endif
 
 BUILD_NUMBER := $(shell cat buildnum 2>/dev/null || echo 1)
-MILESTONE := 37
+MILESTONE := 38
 
 COMMON_CFLAGS := $(ARCHC) -std=gnu11 -ffreestanding -fno-builtin -nostdlib \
     -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -77,7 +77,7 @@ KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h boot/inc/arc.h apexwin/a
 BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/SYSTEM32/LOGO.AIM,APEX/SYSTEM32/LOGOBLK.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
 
 .PHONY: all clean office games ga testiso bochs
-EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate
+EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate Starter
 X86_ISOS  := $(foreach e,$(EDITIONS),$(B)/ApexOS-$(e)-$(ARCH).iso)
 all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso $(B)/ApexPlus.iso $(B)/ApexLive.iso
 editions: $(X86_ISOS)
@@ -96,7 +96,7 @@ $(B)/assets.stamp: tools/iconsets.py tools/mkassets.py tools/mklogo.py tools/mke
 	$(PY) tools/mkedwall.py Full $(B)/iso/APEX/WEB
 	@# every edition's wallpaper on the Full disc, for Setup to install the one the key is for
 	@mkdir -p $(B)/iso/APEX/WEB/EDITIONS $(B)/edwall
-	for e in Home:HOME Professional:PRO Workstation:WORKSTN Server:SERVER "Media Center:MEDIACTR" Ultimate:ULTIMATE; do \
+	for e in Home:HOME Professional:PRO Workstation:WORKSTN Server:SERVER "Media Center:MEDIACTR" Ultimate:ULTIMATE Starter:STARTER; do \
 	  $(PY) tools/mkedwall.py "$${e%%:*}" $(B)/edwall && cp $(B)/edwall/EDITION.JPG "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.JPG" && \
 	  cp $(B)/edwall/EDTHUMB.AIM "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.AIM" || exit 1; done
 	@mkdir -p $(B)/iso/APEX/PINBALL && cp assets/pinball/* $(B)/iso/APEX/PINBALL/
@@ -317,8 +317,72 @@ $(B)/APEXKRNL.EXE: $(KERNEL_LINK) tools/kmerge.ld
 	nm -n $(B)/apexkrnl.dbg > $(B)/apexkrnl.sym
 	$(OBJCOPY) --strip-all $(B)/apexkrnl.dbg $@
 	@echo "APEXKRNL.EXE: $$(stat -c %s $@) bytes"
-	@# the loaded image (with its zeroed data) must end below the boot files at 8 MB (boot/inc/arc.h)
-	@$(PY) -c "import struct,sys; d=open('$@','rb').read(); pe=struct.unpack_from('<I',d,0x3c)[0]; n=struct.unpack_from('<I',d,pe+80)[0]; room=0x700000-n; print('APEXKRNL.EXE: %u KB loaded, %d KB to spare below the boot files' % (n//1024, room//1024)); sys.exit(0 if room > 0 else 'APEXKRNL.EXE is too big to load: it would reach the boot files at 8 MB')"
+	@# the loaded image (with its zeroed data) must end below the boot files at 16 MB (boot/inc/arc.h)
+	@$(PY) -c "import struct,sys; d=open('$@','rb').read(); pe=struct.unpack_from('<I',d,0x3c)[0]; n=struct.unpack_from('<I',d,pe+80)[0]; room=0xF00000-n; print('APEXKRNL.EXE: %u KB loaded, %d KB to spare below the boot files' % (n//1024, room//1024)); sys.exit(0 if room > 0 else 'APEXKRNL.EXE is too big to load: it would reach the boot files at 16 MB')"
+
+# ------------------------------------------------------------------ the UEFI boot manager (Milestone 28)
+# boot/efi/efildr.c twice: GRUBX64.EFI (x86-64 firmware, started by shim and signed with ApexOS's key
+# for Secure Boot, Milestone 32) and BOOTIA32.EFI (32-bit firmware); the same pair on both discs.
+EFI_CFLAGS := -ffreestanding -fno-builtin -fno-stack-protector -fshort-wchar -mno-red-zone -mgeneral-regs-only \
+    -O2 -Wall -Wno-unused-function -I$(B)/efi -Iboot/inc
+$(B)/efi/tramp.h: boot/efi/tramp.asm
+	@mkdir -p $(dir $@)
+	nasm -f bin -o $(B)/efi/tramp.bin $<
+	$(PY) -c "import sys; d=open('$(B)/efi/tramp.bin','rb').read(); open('$@','w').write('/* boot/efi/tramp.asm, assembled */\nstatic const unsigned char TrampBin[] = {' + ','.join(str(b) for b in d) + '};\n')"
+EFI_SRC := boot/efi/efildr.c boot/efi/efi.h boot/inc/arc.h boot/inc/apxlz.h boot/efi/efi.ld $(B)/efi/tramp.h
+$(B)/efi/grubx64.unsigned: $(EFI_SRC)
+	gcc -m64 -fpie $(EFI_CFLAGS) -c boot/efi/efildr.c -o $(B)/efi/efildr64.o
+	ld -m i386pep --subsystem 10 -e efi_main --image-base 0x10000000 --dynamicbase --nxcompat \
+	    --file-alignment 0x200 --section-alignment 0x1000 -nostdlib -T boot/efi/efi.ld -o $@ $(B)/efi/efildr64.o
+$(B)/efi/grubx64.efi: $(B)/efi/grubx64.unsigned tools/pesign.py secureboot/apexos-sb.key secureboot/APEXOS_SECUREBOOT.cer
+	$(PY) tools/pesign.py secureboot/apexos-sb.key secureboot/APEXOS_SECUREBOOT.cer $< $@
+	@echo "grubx64.efi: $$(stat -c %s $@) bytes, signed"
+$(B)/efi/BOOTIA32.EFI: $(EFI_SRC)
+	gcc -m32 -fno-pic $(EFI_CFLAGS) -c boot/efi/efildr.c -o $(B)/efi/efildr32.o
+	ld -m i386pe --subsystem 10 -e efi_main --image-base 0x400000 --dynamicbase --nxcompat \
+	    --file-alignment 0x200 --section-alignment 0x1000 -nostdlib -T boot/efi/efi.ld -o $@ $(B)/efi/efildr32.o
+	@echo "BOOTIA32.EFI: $$(stat -c %s $@) bytes"
+# the disc's UEFI El Torito image, which is also a USB drive's EFI System Partition
+EFI_FILES := EFI/BOOT/BOOTX64.EFI=ext/shim/shimx64.efi EFI/BOOT/grubx64.efi=$(B)/efi/grubx64.efi \
+    EFI/BOOT/mmx64.efi=ext/shim/mmx64.efi EFI/BOOT/BOOTIA32.EFI=$(B)/efi/BOOTIA32.EFI \
+    ENROLL_APEXOS_KEY.cer=secureboot/APEXOS_SECUREBOOT.cer
+$(B)/efi/EFIBOOT.IMG: $(B)/efi/grubx64.efi $(B)/efi/BOOTIA32.EFI tools/mkefiimg.py
+	$(PY) tools/mkefiimg.py $@ 4 $(EFI_FILES)
+# the USB loader for Rufus's ISO Image mode (Milestone 23)
+$(B)/MTLD_F32: boot/usbfat/mtldf32.asm
+	nasm -f bin -o $@ $<
+# what a disc carries for UEFI and Rufus, next to the BIOS boot (in $(1), the staging folder)
+define DISC_BOOT_EXTRAS
+	mkdir -p $(1)/EFI/BOOT $(1)/HD_Load/USB_Boot
+	cp ext/shim/shimx64.efi $(1)/EFI/BOOT/BOOTX64.EFI
+	cp $(B)/efi/grubx64.efi $(1)/EFI/BOOT/grubx64.efi
+	cp ext/shim/mmx64.efi $(1)/EFI/BOOT/mmx64.efi
+	cp $(B)/efi/BOOTIA32.EFI $(1)/EFI/BOOT/BOOTIA32.EFI
+	cp secureboot/APEXOS_SECUREBOOT.cer $(1)/ENROLL_APEXOS_KEY.cer
+	cp $(B)/efi/EFIBOOT.IMG $(1)/BOOT/EFIBOOT.IMG
+	cp $(B)/MTLD_F32 $(1)/HD_Load/USB_Boot/MTLD_F32
+	printf 'This file tells Rufus that the ApexOS disc can be written in "ISO Image mode": Rufus then\r\ninstalls the boot record that starts MTLD_F32 (the ApexOS USB loader, from HD_Load\\USB_Boot) from the drive.\r\n' > $(1)/kolibri.img
+endef
+
+# ------------------------------------------------------------------ Setup from Windows and Linux (Milestone 32)
+# SETUP-WINDOWS.EXE (x64, built with clang for Windows and lld, against import libraries made from
+# hostsetup/win/*.def) and Setup-Linux (static); both draw with the disc's fonts and logo.
+$(B)/hostsetup/assets.h: $(B)/assets.stamp tools/mkhostassets.py
+	@mkdir -p $(dir $@)
+	$(PY) tools/mkhostassets.py $(B)/iso $@
+HOSTWIN_DLLS := kernel32 user32 gdi32 comdlg32
+$(B)/hostsetup/SETUP-WINDOWS.EXE: hostsetup/win/setupwin.c hostsetup/win/win.h hostsetup/core.h boot/inc/apxlz.h $(B)/hostsetup/assets.h $(patsubst %,hostsetup/win/%.def,$(HOSTWIN_DLLS))
+	for d in $(HOSTWIN_DLLS); do llvm-dlltool -m i386:x86-64 -d hostsetup/win/$$d.def -l $(B)/hostsetup/$$d.lib || exit 1; done
+	clang --target=x86_64-pc-windows-msvc -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -O2 -w \
+	    -I$(B)/hostsetup -c hostsetup/win/setupwin.c -o $(B)/hostsetup/setupwin.obj
+	lld-link /nologo /subsystem:windows /entry:Start /nodefaultlib /dynamicbase /nxcompat /out:$@ $(B)/hostsetup/setupwin.obj \
+	    $(patsubst %,$(B)/hostsetup/%.lib,$(HOSTWIN_DLLS))
+	@echo "SETUP-WINDOWS.EXE: $$(stat -c %s $@) bytes"
+$(B)/hostsetup/Setup-Linux: hostsetup/linux/setuplinux.c hostsetup/core.h boot/inc/apxlz.h $(B)/hostsetup/assets.h
+	gcc -O2 -static -w -I$(B)/hostsetup -o $@ hostsetup/linux/setuplinux.c
+	strip $@
+	@echo "Setup-Linux: $$(stat -c %s $@) bytes"
+HOSTSETUP := $(B)/hostsetup/SETUP-WINDOWS.EXE $(B)/hostsetup/Setup-Linux
 
 # ------------------------------------------------------------------ CD image
 WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
@@ -326,7 +390,7 @@ WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
 $(B)/APEXKRNL.SYM: $(B)/APEXKRNL.EXE tools/mksym.py
 	$(PY) tools/mksym.py $(B)/apexkrnl.sym $(B)/APEXKRNL.EXE $@
 
-$(B)/ApexOS-Full-$(ARCH).iso: $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/grubx64.efi $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
@@ -335,9 +399,12 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $
 	$(if $(WOW_DLL),cp $(WOW_DLL) $(B)/iso/APEX/SYSTEM32/W32WOW.DLL)
 	cp $(B)/SPEECH.DLL $(B)/iso/APEX/SYSTEM32/SPEECH.DLL
 	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
-	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\n' > $(B)/iso/README.TXT
+	cp $(B)/hostsetup/SETUP-WINDOWS.EXE $(B)/iso/SETUP-WINDOWS.EXE
+	cp $(B)/hostsetup/Setup-Linux $(B)/iso/Setup-Linux
+	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' > $(B)/iso/README.TXT
+	$(call DISC_BOOT_EXTRAS,$(B)/iso)
 	$(PY) tools/chkbootarea.py $(B)/iso
-	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
+	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN --efi BOOT/EFIBOOT.IMG
 
 # The edition discs (Milestone 20): the same system, marked by \APEX\EDITION.INI, so Setup takes
 # only that edition's keys and the installed system is that edition. Ultimate also carries the
@@ -348,9 +415,9 @@ $(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)
 	printf '[Edition]\r\nEdition=%s\r\nArch=$(ARCH)\r\nMilestone=$(MILESTONE)\r\n' "$(call edname,$*)" > $(B)/iso-$*/APEX/EDITION.INI
 	rm -rf $(B)/iso-$*/APEX/WEB/EDITIONS
 	$(PY) tools/mkedwall.py "$(call edname,$*)" $(B)/iso-$*/APEX/WEB
-	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
+	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
 	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES && cp -r $(B)/live/disc $(B)/iso-$*/APEX/EXTRAS/LIVE; fi
-	APEX_VOLID=$$(echo "APEX_$*_$(VOLARCH)" | tr a-z A-Z | cut -c1-32) $(PY) tools/mkiso.py $(B)/iso-$* BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN
+	APEX_VOLID=$$(echo "APEX_$*_$(VOLARCH)" | tr a-z A-Z | cut -c1-32) $(PY) tools/mkiso.py $(B)/iso-$* BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN --efi BOOT/EFIBOOT.IMG
 	rm -rf $(B)/iso-$*
 
 # ------------------------------------------------------------------ Apex programs (the SDK)
@@ -494,7 +561,7 @@ $(eval $(call PXPROGRAM,$(B)/games/THRTEST.EXE,$(B)/pxobj/tests/px/thrtest.o,))
 
 # Apex Internal PC's engine (Milestone 34): Bochs (ext/bochs, LGPL) with the ApexOS display
 # (ports/bochs), configured with tools/pxexe.sh; on the disc in \APEX\IPC (C:\ApexOS\IPC installed)
-$(B)/ipc.stamp: tools/mkbochs.sh tools/pxexe.sh ports/bochs/apexgui.cc $(B)/pxobj/sdk/px/crt0.o $(PX_LIBC) $(PX_RT) $(B)/sdk/px/libapexos.so $(B)/assets.stamp
+$(B)/ipc.stamp: tools/mkbochs.sh tools/pxexe.sh ports/bochs/apexgui.cc $(B)/pxobj/sdk/px/crt0.o $(B)/pxobj/sdk/px/cxa_thread.o $(PX_LIBC) $(PX_RT) $(PX_SYSROOT)/lib/libc++.a $(B)/sdk/px/libapexos.so $(B)/assets.stamp
 	tools/mkbochs.sh $(B) $(B)/iso/APEX/IPC
 	@touch $@
 bochs: $(B)/ipc.stamp

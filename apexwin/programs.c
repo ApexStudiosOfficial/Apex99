@@ -35,7 +35,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Administrative Tools", "admintools", "Disk Management, Event Viewer, network tests and maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, PC_SYSTEM, FALSE },
     { "Disk Management", "diskmgmt.msc", "Disks, partitions and volumes", &ShIcons.Hdd, NULL, OpenDiskMgmt, PC_CONTROL, FALSE },
     { "Event Viewer", "eventvwr.exe", "The system's event log: errors, warnings and information", &ShIcons.Events, NULL, OpenEventViewer, PC_CONTROL, FALSE },
-    { "Theme Creator", "themecreator", "Make your own theme and share it as a .apxtheme file", &ShIcons.Palette, &ThemeCreatorWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Theme Creator", "themecreator.exe", "Make your own theme and share it as a .apxtheme file", &ShIcons.Palette, &ThemeCreatorWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Connect to a Network", "netconnect", "Wired and wireless networks in range: connect or disconnect", &ShIcons.Network, NULL, OpenNetChooser, PC_MAIN, FALSE },
     { "Apex Security", "apexsec.exe", "Antivirus: scan for threats, quarantine, real-time protection", &ShIcons.Security, &SecurityWindow, NULL, PC_SYSTEM, FALSE },
     { "System Restore", "rstrui.exe", "Undo system changes with a restore point", &ShIcons.CPanel, &SystemRestoreWindow, NULL, PC_SYSTEM, FALSE },
@@ -98,16 +98,18 @@ static PCSTR ProgramComponent(const SH_PROGRAM *p)
 }
 
 /* what the edition (the product key) comes with: Home has no Administrative Tools; Workstation
-   adds the tools for ApexOS Servers; Server is bare: no games, Paint, Photos, Media or Browser */
+   adds the tools for ApexOS Servers; Server is bare: no games, Paint, Photos, Media or Browser;
+   Starter (Milestone 30) has the essentials only: no Photos or Pinball, no Administrative Tools */
 static int ProgramFeature(const SH_PROGRAM *p)
 {
     static const struct { PCSTR Exe; int Feature; } map[] = {
-        { "mspaint.exe", FEAT_DESKTOP_APPS }, { "iexplore.exe", FEAT_DESKTOP_APPS }, { "photos.exe", FEAT_DESKTOP_APPS },
+        { "mspaint.exe", FEAT_DESKTOP_APPS }, { "iexplore.exe", FEAT_DESKTOP_APPS }, { "photos.exe", FEAT_FULL_DESKTOP },
         { "wmplayer.exe", FEAT_DESKTOP_APPS }, { "sol.exe", FEAT_DESKTOP_APPS }, { "winmine.exe", FEAT_DESKTOP_APPS },
-        { "pinball.exe", FEAT_DESKTOP_APPS },
+        { "pinball.exe", FEAT_FULL_DESKTOP },
         { "admintools", FEAT_ADMIN_TOOLS }, { "diskmgmt.msc", FEAT_ADMIN_TOOLS }, { "eventvwr.exe", FEAT_ADMIN_TOOLS },
         { "sysadmin.exe", FEAT_SYSADMIN }, { "srvconnect.exe", FEAT_SYSADMIN },
         { "servermanager.exe", FEAT_SERVER }, { "ehshell.exe", FEAT_MEDIACENTER },
+        { "themecreator.exe", FEAT_ULTIMATE }, { "vpc.exe", FEAT_VIRTUAL_PC },
     };
     if (!p->Exe || p->Path) return -1;
     for (ULONG i = 0; i < ARRAYSIZE(map); i++) if (!_stricmp(p->Exe, map[i].Exe)) return map[i].Feature;
@@ -128,7 +130,8 @@ BOOLEAN ShProgramAvailable(const SH_PROGRAM *p)
     if (f >= 0 && !ShEditionHas((ULONG)f)) {
         /* Apex Plus brings Media Center and Theme Creator to the editions without them */
         if (f == FEAT_MEDIACENTER) return ShPlusHas(PLUS_MEDIACENTER);
-        if (f == FEAT_ULTIMATE && !_stricmp(p->Exe, "themecreator.exe")) return ShPlusHas(PLUS_THEMECREATOR);
+        if (f == FEAT_ULTIMATE && !_stricmp(p->Exe, "themecreator.exe"))
+            return ShPlusHas(PLUS_THEMECREATOR) && ShEditionHas(FEAT_FULL_DESKTOP);     /* not on Starter */
         return FALSE;
     }
     PCSTR c = ProgramComponent(p);

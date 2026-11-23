@@ -2,7 +2,7 @@
 """mkedwall.py EDITION OUTDIR - the edition's own wallpaper (Milestone 22), like Windows XP's logo
 background: the edition's colour (the boot screen's), the ApexOS logo and its name with the edition
 in the middle. Writes OUTDIR/EDITION.JPG (2560 x 1600) and OUTDIR/EDTHUMB.AIM (160 x 120).
-EDITION: Home, Professional, Workstation, "Media Center", Server, Ultimate, or Full (no edition)."""
+EDITION: Home, Professional, Workstation, "Media Center", Server, Ultimate, Starter, or Full (no edition)."""
 import os, sys, struct
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -10,7 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mklogo
 
 COLORS = {'Home': (70, 190, 60), 'Professional': (110, 185, 255), 'Workstation': (30, 70, 190),
-          'Media Center': (0, 160, 160), 'Server': (150, 150, 150), 'Ultimate': (235, 180, 40), 'Full': (48, 110, 230)}
+          'Media Center': (0, 160, 160), 'Server': (150, 150, 150), 'Ultimate': (235, 180, 40), 'Starter': (240, 120, 40),
+          'Full': (48, 110, 230)}
 FONT = '/usr/share/fonts/opentype/inter/'
 
 def save_apxi(rgba, out):

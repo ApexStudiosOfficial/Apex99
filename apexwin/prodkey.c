@@ -16,7 +16,7 @@
 #include "shell.h"
 
 static const CHAR KeyAlphabet[] = "BCDFGHJKMPQRTVWXY2346789";
-const PCSTR ShEditionNames[ED_COUNT] = { "Home", "Professional", "Workstation", "Server", "Media Center", "Ultimate" };
+const PCSTR ShEditionNames[ED_COUNT] = { "Home", "Professional", "Workstation", "Server", "Media Center", "Ultimate", "Starter" };
 const PCSTR ShArchNames[2] = { "x86", "x86-64" };
 BOOLEAN ShServerDisc;                         /* the ApexOS Server disc (its \\APEX\\SERVER.INI) */
 #ifdef __x86_64__
@@ -125,29 +125,36 @@ BOOLEAN ShEditionHas(ULONG Feature)
     int e = ShEffectiveEdition();
     switch (Feature) {
     case FEAT_DESKTOP_APPS: return e != ED_SERVER;                         /* games, Paint, Photos, Media, Browser */
-    case FEAT_ADMIN_TOOLS:  return e != ED_HOME;                           /* Professional and up (Media Center is XP's: Professional-based) */
+    case FEAT_ADMIN_TOOLS:  return e != ED_HOME && e != ED_STARTER;        /* Professional and up (Media Center is XP's: Professional-based) */
     case FEAT_SYSADMIN:     return e == ED_WORKSTATION || e == ED_SERVER;   /* SysAdmin Console, Apex Server Connect */
     case FEAT_SERVER:       return e == ED_SERVER;                          /* Server Manager and its roles */
     case FEAT_MEDIACENTER:  return e == ED_MEDIACENTER || e == ED_ULTIMATE; /* Apex Media Center */
     case FEAT_ULTIMATE:     return e == ED_ULTIMATE;                        /* Apex Office and Apex Games, built in */
+    case FEAT_FULL_DESKTOP: return e != ED_SERVER && e != ED_STARTER;       /* Starter (Milestone 30) keeps to the essentials */
     case FEAT_VIRTUAL_PC:   return e == ED_PROFESSIONAL || e == ED_WORKSTATION || e == ED_SERVER || e == ED_ULTIMATE;   /* Apex Internal PC */
     default: return TRUE;
     }
 }
 
 /* Themes: Home, Professional, Media Center and Ultimate have them all; Workstation has Fluent
-   (Light and Dark) and Classic; Server has Classic only */
+   (Light and Dark) and Classic; Server has Classic only; Starter has Fluent Light and Dark, and
+   neither Apex Plus's themes nor custom ones. Plus themes need Apex Plus installed. */
 BOOLEAN ShThemeAllowedFor(int Edition, ULONG Theme)
 {
-    if (Theme >= SH_THEME_COUNT) return FALSE;
-    if (Edition == ED_SERVER) return ShThemes[Theme].Style == STYLE_CLASSIC;
-    if (Edition == ED_WORKSTATION) return ShThemes[Theme].Style == STYLE_CLASSIC || ShThemes[Theme].Style == STYLE_FLUENT;
+    if (Theme >= SH_THEME_COUNT || !ShThemes[Theme].Name) return FALSE;
+    const APX_THEME *t = &ShThemes[Theme];
+    if (Edition == ED_STARTER) return !t->Plus && !t->Custom && t->Style == STYLE_FLUENT && !t->Look;
+    if (t->Plus) return ShPlusHas(PLUS_THEMES) && Edition != ED_SERVER;
+    if (t->Custom) return Edition != ED_SERVER;
+    if (Edition == ED_SERVER) return t->Style == STYLE_CLASSIC;
+    if (Edition == ED_WORKSTATION) return t->Style == STYLE_CLASSIC || t->Style == STYLE_FLUENT;
     return TRUE;
 }
 
 BOOLEAN ShThemeAllowed(ULONG Theme)
 {
-    if (ShEdition == ED_NONE && ShDiscEdition == ED_NONE) return Theme < SH_THEME_COUNT;   /* the Full disc, or from before keys: all */
+    if (ShEdition == ED_NONE && ShDiscEdition == ED_NONE)        /* the Full disc, or from before keys: all */
+        return Theme < SH_THEME_COUNT && ShThemes[Theme].Name && (!ShThemes[Theme].Plus || ShPlusHas(PLUS_THEMES));
     return ShThemeAllowedFor(ShEffectiveEdition(), Theme);
 }
 

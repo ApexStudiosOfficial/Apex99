@@ -115,8 +115,10 @@ void OslMain(PLOADER_PARAMETER_BLOCK lb)
         "/DEBUGPORT=COM1 /NODISK /NOUSB",
         "/DEBUGPORT=COM1 /NOMOUSEINTEGRATION",
         "/DEBUGPORT=COM1 /FSTEST",
+        "/DEBUGPORT=COM1 /WLANSIM",                 /* Milestone 25 */
+        "/DEBUGPORT=COM1 /BOOTLOG",                 /* Milestone 32 */
     };
-    const char *cmd = options[lb->BootOptions <= 6 ? lb->BootOptions : 0];
+    const char *cmd = options[lb->BootOptions <= 8 ? lb->BootOptions : 0];
     u32 n = 0;
     while (cmd[n] && n < sizeof(lb->CommandLine) - 1) { lb->CommandLine[n] = cmd[n]; n++; }
     const char *media = lb->BootMedia == 2 ? " /BOOTMEDIA=HDD" : " /BOOTMEDIA=CD";

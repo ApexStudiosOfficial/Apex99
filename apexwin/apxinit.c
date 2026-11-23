@@ -421,6 +421,7 @@ static ULONG EditionColor(PCSTR Name)
     if (!_stricmp(Name, "Media Center")) return RGB(0, 160, 160);
     if (!_stricmp(Name, "Server")) return RGB(150, 150, 150);
     if (!_stricmp(Name, "Ultimate")) return RGB(235, 180, 40);
+    if (!_stricmp(Name, "Starter")) return RGB(240, 120, 40);          /* Milestone 30 */
     return RGB(48, 110, 230);
 }
 

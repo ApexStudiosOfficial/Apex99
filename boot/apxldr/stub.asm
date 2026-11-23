@@ -8,6 +8,13 @@
 ;       so in EBX ('APXH'); the boot table is in CD sectors then, so it is converted
 ;       to 512-byte ones, and the whole image is read into memory too (a module the
 ;       kernel turns into CdRom0: ApexOS has no USB storage driver)
+;     - from a FAT32 USB drive Rufus made in "ISO Image" mode: Rufus takes the disc
+;       for KolibriOS (it has KOLIBRI.IMG) and installs the boot record that starts
+;       \HD_LOAD\USB_BOOT\MTLD_F32, ApexOS's USB loader (boot/usbfat), which loads us,
+;       fills the boot table in from the FAT32 drive and says so in EBX ('APXF'); the
+;       drive's files are read into memory too (\APEX\RAMFAT.IMG, Milestone 23)
+;     - from UEFI, by ApexOS's UEFI boot manager (boot/efi), which does all of this
+;       itself and starts the 32-bit half at efi_entry (Milestone 31)
 ;     - from the hard disk, by the ApexOS MBR (Setup copies it to the sectors
 ;       in front of the first partition and rewrites the boot table)
 ;  Like the 16-bit half of NTLDR it does everything that needs the BIOS:
@@ -63,6 +70,10 @@ _start16:
         jne     .not_usb
         call    usb_table
 .not_usb:
+        cmp     ebx, 'APXF'             ; MTLD_F32 on a FAT32 USB drive
+        jne     .not_fat
+        call    fat_table
+.not_fat:
 
         mov     ax, 0x0003              ; clean 80x25 text screen, no cursor
         int     0x10
@@ -122,6 +133,33 @@ _start16:
         or      eax, 1
         mov     cr0, eax
         jmp     dword 0x08:pm_entry
+
+;---------------------------------------------------------------------------
+;  fat_table - started by MTLD_F32: the boot table already holds the FAT32 drive's
+;  512-byte sectors; the first free entry gets the drive's files (fat_lba/fat_bytes)
+; ---------------------------------------------------------------------------
+fat_table:
+        mov     byte [usb_boot], 1
+        mov     bx, boot_table_entries
+        xor     cx, cx
+.entry: cmp     dword [bx + 4], 0
+        je      .free
+        add     bx, 48
+        inc     cx
+        cmp     cx, MAX_BOOT_FILES
+        jb      .entry
+        ret
+.free:  mov     eax, [fat_bytes]
+        test    eax, eax
+        jz      .done
+        mov     [bx + 4], eax
+        mov     eax, [fat_lba]
+        mov     [bx], eax
+        lea     di, [bx + 8]
+        mov     si, ramfat_name
+        mov     cx, ramfat_name_end - ramfat_name
+        rep     movsb
+.done:  ret
 
 ;---------------------------------------------------------------------------
 ;  usb_table - started from a USB drive holding the disc image: the boot table's
@@ -299,7 +337,8 @@ trampoline_end:
 ; ---------------------------------------------------------------------------
 ;  advanced_menu - the F8 menu, highlighted with the arrow keys like Windows'.
 ;  Sets menu_choice: 1 normal, 2 safe mode, 3 no sound, 4 no disks,
-;  5 no mouse integration (6, the file system self-test, is a hidden key 9).
+;  5 no mouse integration, 7 simulated Wi-Fi, 8 boot messages (6, the file
+;  system self-test, is a hidden key 9).
 ; ---------------------------------------------------------------------------
 advanced_menu:
         mov     ax, 0x0003
@@ -307,7 +346,7 @@ advanced_menu:
         mov     ah, 0x01
         mov     cx, 0x2607
         int     0x10
-        mov     byte [menu_sel], 4      ; "Start ApexOS normally"
+        mov     byte [menu_sel], 6      ; "Start ApexOS normally"
 .draw:
         mov     dh, 1
         mov     dl, 25
@@ -327,7 +366,7 @@ advanced_menu:
         mov     si, [menu_items + bx]
         mov     dh, 6
         add     dh, cl
-        cmp     cl, 4
+        cmp     cl, 6
         jne     .row
         inc     dh                      ; a gap before "normally"
 .row:   mov     dl, 4
@@ -339,9 +378,9 @@ advanced_menu:
         call    print_at
         pop     cx
         inc     cx
-        cmp     cx, 5
+        cmp     cx, 7
         jb      .item
-        mov     dh, 14                  ; description of the highlighted item
+        mov     dh, 16                  ; description of the highlighted item
         mov     dl, 1
         mov     si, msg_blank
         mov     bl, 0x07
@@ -349,7 +388,7 @@ advanced_menu:
         movzx   bx, byte [menu_sel]
         shl     bx, 1
         mov     si, [menu_desc + bx]
-        mov     dh, 14
+        mov     dh, 16
         call    print_at
         mov     dh, 23
         mov     dl, 1
@@ -366,7 +405,7 @@ advanced_menu:
         jmp     .draw
 .down:  cmp     ah, 0x50
         jne     .enter
-        cmp     byte [menu_sel], 4
+        cmp     byte [menu_sel], 6
         je      .key
         inc     byte [menu_sel]
         jmp     .draw
@@ -1056,6 +1095,29 @@ pm_entry:
         jmp     .hang
 
 ; ---------------------------------------------------------------------------
+;  efi_entry - the UEFI boot manager (boot/efi) copied us to 0x7C00, filled the
+;  loader block in itself (memory map, framebuffer, boot files, options, EFI
+;  details) and jumps here in 32-bit protected mode with flat 0x08/0x10 segments
+; ---------------------------------------------------------------------------
+efi_entry:
+        cli
+        mov     ax, 0x10
+        mov     ds, ax
+        mov     es, ax
+        mov     fs, ax
+        mov     gs, ax
+        mov     ss, ax
+        mov     esp, 0x00090000
+        mov     edi, __bss_start
+        mov     ecx, __bss_end
+        sub     ecx, edi
+        xor     eax, eax
+        rep     stosb
+        push    LOADER_BLOCK
+        call    OslMain
+        jmp     pm_entry.hang
+
+; ---------------------------------------------------------------------------
 ;  data
 ; ---------------------------------------------------------------------------
 align 8
@@ -1101,6 +1163,8 @@ usb_boot:       db 0
 msg_usb:        db "Starting ApexOS from the USB drive...", 0
 ramcd_name:     db "\APEX\RAMCD.ISO", 0
 ramcd_name_end:
+ramfat_name:    db "\APEX\RAMFAT.IMG", 0
+ramfat_name_end:
 msg_presskey:   db "Press any key to boot from CD or DVD", 0
 msg_dot:        db ".", 0
 msg_diskerr:    db 13, 10, "A disk read error occurred.", 0
@@ -1114,18 +1178,27 @@ m_safe:         db "Safe Mode", 0
 m_nosound:      db "Start without sound drivers", 0
 m_nodisk:       db "Start without disk drivers", 0
 m_nomouse:      db "Start without mouse integration", 0
+m_wlansim:      db "Start with simulated Wi-Fi (test networks)", 0
+m_bootlog:      db "Show boot messages (for troubleshooting)", 0
 m_normal:       db "Start ApexOS Normally", 0
 d_safe:         db "Description: Start ApexOS with only the core drivers (no sound, disks or mouse integration).", 0
 d_nosound:      db "Description: Start ApexOS without the sound card drivers.", 0
 d_nodisk:       db "Description: Start ApexOS without hard disk and CD drivers (no C: or D:).", 0
 d_nomouse:      db "Description: Use the plain PS/2 mouse driver only.", 0
+d_wlansim:      db "Description: Pretend Wi-Fi with test networks (ApexNet's key: apexos-wifi).", 0
+d_bootlog:      db "Description: Show ApexOS's startup messages on the screen instead of the animation.", 0
 d_normal:       db "Description: Start ApexOS with all of its regular settings.", 0
 align 2
-menu_items:     dw m_safe, m_nosound, m_nodisk, m_nomouse, m_normal
-menu_desc:      dw d_safe, d_nosound, d_nodisk, d_nomouse, d_normal
-menu_values:    db 2, 3, 4, 5, 1
+menu_items:     dw m_safe, m_nosound, m_nodisk, m_nomouse, m_wlansim, m_bootlog, m_normal
+menu_desc:      dw d_safe, d_nosound, d_nodisk, d_nomouse, d_wlansim, d_bootlog, d_normal
+menu_values:    db 2, 3, 4, 5, 7, 8, 1
 msg_novbe:      db 13, 10, "No VESA 2.0 linear framebuffer mode (32/24-bit) found.", 0
 msg_halt:       db 13, 10, "ApexOS cannot start.", 0
+
+; the UEFI boot manager finds efi_entry here
+align 4
+                db 'APXEFIEN'
+                dd efi_entry
 
 ; boot file table, filled in by tools/mkiso.py for the disc and by Setup for
 ; a hard disk (kernel must be entry 0). Sector size is 1 << table_shift.
@@ -1136,3 +1209,5 @@ table_shift:    dd 11
 image_sectors:  dd 0                    ; the whole disc, in CD sectors (for a USB start)
 boot_table_entries:
                 times MAX_BOOT_FILES * 48 db 0
+fat_lba:        dd 0                    ; MTLD_F32: where the FAT32 drive starts, and how much of it is used
+fat_bytes:      dd 0

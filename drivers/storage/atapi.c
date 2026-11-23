@@ -441,7 +441,7 @@ static NTSTATUS AtaDoIo(PDEVICE_OBJECT Dev, BOOLEAN Write, ULONGLONG Offset, ULO
     if (x->RamImage) {
         if (Write) return STATUS_MEDIA_WRITE_PROTECTED;
         if (lba + count > x->Sectors) return STATUS_END_OF_FILE;
-        memcpy(Buf, x->RamImage + lba * 2048, Length);
+        memcpy(Buf, x->RamImage + lba * ss, Length);
         return STATUS_SUCCESS;
     }
     NTSTATUS st;
@@ -986,31 +986,38 @@ NTSTATUS IoClearCrashRecord(VOID)
 }
 
 /* Started from a USB drive: the drive holds the disc image (a "hybrid" ISO that Rufus or dd wrote),
-   and the boot manager read all of it into memory, because without a USB storage driver the drive
-   can't be read once ApexOS runs. That image becomes CdRom0, so everything works as from the disc. */
+   or the disc's files on FAT32 (Rufus's ISO mode, Milestone 24), and the boot manager read it all
+   into memory, so ApexOS can start without the drive. That copy becomes CdRom0, and everything
+   works as from the disc (FAT32 files are mounted by the FAT driver). */
 static VOID AtaCreateRamDisc(VOID)
 {
-    ULONG size = 0;
+    ULONG size = 0, sector = 2048, chars = FILE_REMOVABLE_MEDIA | FILE_READ_ONLY_DEVICE;
+    BOOLEAN fat = FALSE;
     PUCHAR image = KeFindBootModule("\\APEX\\RAMCD.ISO", &size);
-    if (!image || size < 34 * 2048 || memcmp(image + 16 * 2048 + 1, "CD001", 5)) return;
+    if (!image || size < 34 * 2048 || memcmp(image + 16 * 2048 + 1, "CD001", 5)) {
+        image = KeFindBootModule("\\APEX\\RAMFAT.IMG", &size);
+        if (!image || size < 0x8000 || image[510] != 0x55 || image[511] != 0xAA) return;
+        fat = TRUE;
+        sector = 512;
+        chars |= FILE_DISK_FS_MEDIA;
+    }
     PDEVICE_OBJECT dev;
-    if (!NT_SUCCESS(IoCreateDevice(AtaDriver, sizeof(ATA_EXTENSION), L"\\Device\\CdRom0", FILE_DEVICE_CD_ROM,
-                                   FILE_REMOVABLE_MEDIA | FILE_READ_ONLY_DEVICE, FALSE, &dev)))
+    if (!NT_SUCCESS(IoCreateDevice(AtaDriver, sizeof(ATA_EXTENSION), L"\\Device\\CdRom0", FILE_DEVICE_CD_ROM, chars, FALSE, &dev)))
         return;
     ExInitializeFastMutex(&AtaRamChannel.Lock);
     PATA_EXTENSION x = dev->DeviceExtension;
     x->Kind = AtaCdRom;
     x->Channel = &AtaRamChannel;
     x->Number = 0;
-    x->SectorSize = 2048;
-    x->Sectors = size / 2048;
+    x->SectorSize = sector;
+    x->Sectors = size / sector;
     x->RamImage = image;
-    dev->SectorSize = 2048;
+    dev->SectorSize = sector;
     strcpy(x->Model, "ApexOS USB drive (in memory)");
     AtaCdRoms[AtaCdRomCount++] = dev;
     IoAllocateVpb(dev);
     _snprintf(dev->Description, sizeof(dev->Description), "%s", x->Model);
-    DbgPrint("atapi: CdRom0: the USB drive's disc image, %u MB in memory\n", size >> 20);
+    DbgPrint("atapi: CdRom0: the USB drive's %s, %u MB in memory\n", fat ? "FAT32 files (Rufus ISO mode)" : "disc image", size >> 20);
 }
 
 NTSTATUS AtapiDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)

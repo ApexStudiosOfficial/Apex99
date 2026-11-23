@@ -17,6 +17,8 @@ as incorrect. tools/mkkeys.py makes more ("mkkeys.py Ultimate x86-64 3").
                 Center Edition).
   Ultimate      Home and Professional, plus Apex Media Center, with Apex Office
                 and Apex Games built in.
+  Starter       the essentials (Milestone 30): Apex Thundershock, Paint, Media Player,
+                Solitaire, Minesweeper, Notepad, Apex Security; Fluent Light or Dark.
 
 x86 keys
   1   44H7W-WXRV2-H4DWK-JV7J4-884R2   ApexOS Home          ApexOS-Home-x86.iso
@@ -41,6 +43,12 @@ x86-64 keys
   18  4R7WX-MHCY8-3P8JP-D9MTT-JGJM3   ApexOS Media Center  ApexOS-MediaCenter-x86-64.iso
   19  B44WQ-T6XFH-RVPP8-36P77-GBBHX   ApexOS Ultimate      ApexOS-Ultimate-x86-64.iso
   20  YPB2D-MTQDR-HCF3P-VBK2X-DR39Q   ApexOS Ultimate      ApexOS-Ultimate-x86-64.iso
+
+Starter keys
+  21  PTRYB-X7WVT-G94PD-3VCYJ-TF87R   ApexOS Starter       ApexOS-Starter-x86.iso
+  22  WYTRK-Y22TG-KTMFJ-XX722-WMWTC   ApexOS Starter       ApexOS-Starter-x86.iso
+  23  3PQ9F-393MX-Q97GJ-QX2J7-KVY4X   ApexOS Starter       ApexOS-Starter-x86-64.iso
+  24  KFMRC-HHJKJ-KC276-3DCHF-VJF2X   ApexOS Starter       ApexOS-Starter-x86-64.iso
 
 
 Apex Office product keys (Milestone 21)

@@ -1,61 +1,33 @@
 #!/usr/bin/env python3
-"""mkhostassets.py LOGO.AIM OUT.h - pictures and fonts for ApexOS Setup for Windows and Linux
-(Milestone 32), as C arrays:
-  hs_logo48 / hs_logo72 / hs_logo96   the ApexOS mark for the wizard's header, premultiplied BGRA
-  hs_font_ui, hs_font_bold, hs_font_title   ApexOS's own font files (Inter), for the Linux window,
-                                            which draws its own text
-"""
-import os, struct, sys, tempfile
-import numpy as np
+"""mkhostassets.py ISO_STAGING OUT.h - what Setup for Windows and Setup for Linux draw with (Milestone 32):
+ApexOS's own fonts from the disc (the APXF format, hs_font_*) and its logo at 48, 72 and 96 pixels,
+premultiplied BGRA (hs_logo*), as C arrays."""
+import struct, sys, os
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mkassets   # noqa: E402  (make_font, the fonts' folder)
-
-
-def load_aim(path):
-    d = open(path, 'rb').read()
-    magic, w, h, _, _ = struct.unpack_from('<4sHHhh', d, 0)
-    assert magic == b'APXI', path
-    bgra = np.frombuffer(d, np.uint8, w * h * 4, 12).reshape(h, w, 4).astype(np.float32) / 255.0
-    a = bgra[..., 3:4]
-    rgb = np.where(a > 0, bgra[..., :3] / np.maximum(a, 1e-6), 0)            # straight alpha
-    rgba = np.concatenate([rgb[..., ::-1], a], axis=2)
-    return Image.fromarray(np.round(np.clip(rgba, 0, 1) * 255).astype(np.uint8), 'RGBA')
-
-
-def premul_bgra(im):
-    a = np.asarray(im).astype(np.float32) / 255.0
-    out = np.zeros(a.shape, np.uint8)
-    out[..., 0] = np.round(a[..., 2] * a[..., 3] * 255)
-    out[..., 1] = np.round(a[..., 1] * a[..., 3] * 255)
-    out[..., 2] = np.round(a[..., 0] * a[..., 3] * 255)
-    out[..., 3] = np.round(a[..., 3] * 255)
-    return out.tobytes()
-
-
 def carray(name, data):
-    lines = ['static const unsigned char %s[%d] = {' % (name, len(data))]
+    lines = [f'static const unsigned char {name}[{len(data)}] = {{']
     for i in range(0, len(data), 24):
-        lines.append('    ' + ', '.join('%d' % b for b in data[i:i + 24]) + ',')
+        lines.append(','.join(str(b) for b in data[i:i + 24]) + ',')
     lines.append('};')
-    return '\n'.join(lines)
-
+    return '\n'.join(lines) + '\n'
 
 def main():
-    logo, out = sys.argv[1], sys.argv[2]
-    src = load_aim(logo)
-    parts = ['/* made by tools/mkhostassets.py */']
-    for s in (48, 72, 96):
-        parts.append(carray('hs_logo%d' % s, premul_bgra(src.resize((s, s), Image.LANCZOS))))
-    with tempfile.TemporaryDirectory() as t:
-        for name, face, size in (('hs_font_ui', 'Inter-Regular.otf', 13), ('hs_font_bold', 'Inter-SemiBold.otf', 13),
-                                 ('hs_font_title', 'Inter-Regular.otf', 20)):
-            f = os.path.join(t, name + '.fnt')
-            mkassets.make_font(mkassets.FONTDIR + face, size, f)
-            parts.append(carray(name, open(f, 'rb').read()))
-    open(out, 'w').write('\n'.join(parts) + '\n')
-
+    iso, out = sys.argv[1], sys.argv[2]
+    fonts = os.path.join(iso, 'APEX', 'FONTS')
+    parts = ['/* made by tools/mkhostassets.py from the disc - do not edit */\n']
+    for name, f in (('hs_font_ui', 'APXUI.FNT'), ('hs_font_bold', 'APXUIB.FNT'), ('hs_font_title', 'APXDISP.FNT')):
+        parts.append(carray(name, open(os.path.join(fonts, f), 'rb').read()))
+    d = open(os.path.join(iso, 'APEX', 'SYSTEM32', 'LOGO.AIM'), 'rb').read()
+    magic, w, h = struct.unpack_from('<4sHH', d, 0)
+    assert magic == b'APXI'
+    bgra = d[12:12 + w * h * 4]
+    # premultiplied BGRA -> RGBA (premultiplied resizes correctly), back after
+    im = Image.frombytes('RGBA', (w, h), bgra, 'raw', 'BGRA')
+    for size in (48, 72, 96):
+        s = im.resize((size, size), Image.LANCZOS)
+        parts.append(carray(f'hs_logo{size}', s.tobytes('raw', 'BGRA')))
+    open(out, 'w').write(''.join(parts))
 
 if __name__ == '__main__':
     main()

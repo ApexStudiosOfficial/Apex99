@@ -96,8 +96,8 @@ NTSTATUS IoVerifyVolume(PDEVICE_OBJECT RealDevice)
     if (IopMountLockReady) ExAcquireFastMutex(&IopMountLock);
     NTSTATUS st = STATUS_UNRECOGNIZED_VOLUME;
     if (!(vpb->Flags & VPB_MOUNTED)) {
-        ULONG want = RealDevice->DeviceType == FILE_DEVICE_CD_ROM ? FILE_DEVICE_CD_ROM_FILE_SYSTEM
-                                                                   : FILE_DEVICE_DISK_FILE_SYSTEM;
+        ULONG want = RealDevice->DeviceType == FILE_DEVICE_CD_ROM && !(RealDevice->Characteristics & FILE_DISK_FS_MEDIA)
+                         ? FILE_DEVICE_CD_ROM_FILE_SYSTEM : FILE_DEVICE_DISK_FILE_SYSTEM;
         for (ULONG i = 0; i < IopFileSystemCount && st != STATUS_SUCCESS; i++) {
             PDEVICE_OBJECT fs = IopFileSystems[i];
             if (fs->DeviceType != want) continue;
