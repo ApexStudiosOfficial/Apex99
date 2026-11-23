@@ -11,6 +11,7 @@
  * Saved in C:\ApexOS\FIREWALL.INI (Enabled=, Ping=, Rule=name|port|tcp/udp/any|allow/block).
  */
 #include "shell.h"
+#include "asp.h"
 
 SHWINDOW FirewallWindow;
 
@@ -50,7 +51,7 @@ VOID ShFirewallLoad(VOID)
     ULONG size;
     if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\FIREWALL.INI", (PVOID *)&d, &size))) {
         AddRule("Apex Server: web server", 80, 6, TRUE);
-        AddRule("Apex Server: file sharing", 445, 6, TRUE);
+        AddRule("Apex Server: file sharing and administration", ASP_PORT, 6, TRUE);
         AddRule("Apex Live chat", 7712, 0, TRUE);
         return;
     }
@@ -107,9 +108,21 @@ static VOID AskNext(PVOID Ctx)
     static PCSTR const b[] = { "Allow access", "Keep blocking" };
     ShMessageBox(NULL, "Apex Firewall", m, MB_ICON_WARNING, b, 2, 0, 1, Answer, NULL);
 }
+/* ApexOS Server's own roles (the Apex Server Protocol and the web server) are allowed without a
+   question, as Windows Server does for its roles: they only listen when a role is turned on */
+static BOOLEAN OwnService(UCHAR Protocol, USHORT Port)
+{
+    return Protocol == 6 && (Port == ASP_PORT || Port == 80) && ShEditionHas(FEAT_SERVER);
+}
+
 /* the network's thread, when something starts listening on a port with no rule */
 static VOID Listening(UCHAR Protocol, USHORT Port)
 {
+    if (OwnService(Protocol, Port)) {
+        AddRule(Port == 80 ? "Apex Server: web server" : "Apex Server: file sharing and administration", Port, 6, TRUE);
+        Save();
+        return;
+    }
     for (ULONG i = 0; i < AskCount; i++) if (Asking[i].Port == Port) return;
     if (AskCount >= ARRAYSIZE(Asking)) return;
     Asking[AskCount].Protocol = Protocol;

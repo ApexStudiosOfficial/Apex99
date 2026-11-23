@@ -33,13 +33,15 @@ SHWINDOW GarbageWindow;
 /* ------------------------------------------------------------ where the bin is */
 static WCHAR UpDrive(PCWSTR Path) { return Path && Path[0] && Path[1] == ':' ? RtlUpcaseUnicodeChar(Path[0]) : 0; }
 
-/* drives that get a bin: anything writable except a CD */
+/* drives that get a bin: hard disks and USB drives. Not CDs, and not floppies: like Windows,
+   deleting from a floppy is for good, and looking for a bin there at every sign-in made an empty
+   floppy drive spin and seek (slow on some virtual machines: a long wait at the log-on box) */
 static BOOLEAN DriveHasBin(WCHAR Drive)
 {
     if (Drive < 'A' || Drive > 'Z') return FALSE;
     if (Drive == 'C' && KeHasBootOption("/NODISK")) return FALSE;
     ULONG k = IoQueryDriveKind(Drive);
-    return k == DRIVE_KIND_FIXED || k == DRIVE_KIND_FLOPPY || k == DRIVE_KIND_REMOVABLE;
+    return k == DRIVE_KIND_FIXED || k == DRIVE_KIND_REMOVABLE;
 }
 
 static BOOLEAN GarbageDirOn(WCHAR Drive, PWCHAR Out, ULONG Chars, BOOLEAN Create)

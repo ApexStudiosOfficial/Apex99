@@ -77,7 +77,7 @@ static PSURFACE FromPicture(PCWSTR Path, ULONG Pos, ULONG Back)
 {
     PVOID data;
     ULONG size;
-    if (!NT_SUCCESS(IoReadWholeFile(Path, &data, &size))) return NULL;
+    if (!Path || !NT_SUCCESS(IoReadWholeFile(Path, &data, &size))) return NULL;
     LONG W = Apxw.Width, H = Apxw.Height, sw, sh;
     PSURFACE out = NULL;
     if (!ImgBitmapSize(data, size, &sw, &sh)) { ExFreePool(data); return NULL; }
@@ -216,7 +216,7 @@ static VOID LoadThumbs(VOID)
         if (Thumbs[i]) continue;
         PVOID data;
         ULONG size;
-        if (NT_SUCCESS(IoReadWholeFile(ShThemes[i].Thumbnail, &data, &size))) {
+        if (ShThemes[i].Thumbnail && NT_SUCCESS(IoReadWholeFile(ShThemes[i].Thumbnail, &data, &size))) {
             Thumbs[i] = ImgFromBuffer(data, size);
             if (!Thumbs[i]) ExFreePool(data);
         }

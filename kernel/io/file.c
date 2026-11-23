@@ -98,7 +98,15 @@ NTSTATUS IoVerifyVolume(PDEVICE_OBJECT RealDevice)
     if (!(vpb->Flags & VPB_MOUNTED)) {
         ULONG want = RealDevice->DeviceType == FILE_DEVICE_CD_ROM && !(RealDevice->Characteristics & FILE_DISK_FS_MEDIA)
                          ? FILE_DEVICE_CD_ROM_FILE_SYSTEM : FILE_DEVICE_DISK_FILE_SYSTEM;
-        for (ULONG i = 0; i < IopFileSystemCount && st != STATUS_SUCCESS; i++) {
+        /* a floppy drive: one look for a disk first, rather than each file system finding it empty */
+        if (RealDevice->Characteristics & FILE_FLOPPY_DISKETTE) {
+            UCHAR probe[512];
+            if (CcReadDevice(RealDevice, 0, probe, sizeof(probe)) == STATUS_NO_MEDIA_IN_DEVICE) {
+                if (IopMountLockReady) ExReleaseFastMutex(&IopMountLock);
+                return STATUS_NO_MEDIA_IN_DEVICE;
+            }
+        }
+        for (ULONG i = 0; i < IopFileSystemCount && st != STATUS_SUCCESS && st != STATUS_NO_MEDIA_IN_DEVICE; i++) {
             PDEVICE_OBJECT fs = IopFileSystems[i];
             if (fs->DeviceType != want) continue;
             KEVENT ev;
@@ -184,6 +192,7 @@ NTSTATUS IoCreateFileObject(PCWSTR Path, ULONG Disposition, ULONG Options, ULONG
                             PFILE_OBJECT *FileObject, PULONG_PTR Information)
 {
     WCHAR full[300], rem[260];
+    if (!Path || !Path[0]) return STATUS_OBJECT_NAME_INVALID;       /* no file named: not a page fault */
     NTSTATUS st = IopNormalizePath(Path, full, ARRAYSIZE(full));
     if (!NT_SUCCESS(st)) return st;
     PVOID obj;

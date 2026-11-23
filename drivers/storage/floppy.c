@@ -29,6 +29,7 @@ typedef struct _FLOPPY_EXTENSION {
     UCHAR Gap, DataRate;
     LONG Cylinder;                  /* where the head is, -1 = unknown */
     BOOLEAN Calibrated;
+    ULONGLONG EmptyUntil;           /* found empty: say so straight away until then (no motor, no seeks) */
 } FLOPPY_EXTENSION, *PFLOPPY_EXTENSION;
 
 static PDRIVER_OBJECT FdDriver;
@@ -211,8 +212,12 @@ static NTSTATUS FdIo(PDEVICE_OBJECT Dev, BOOLEAN Write, ULONGLONG Offset, ULONG 
     if ((Offset & 511) || (Length & 511)) return STATUS_INVALID_PARAMETER;
     ULONG lba = (ULONG)(Offset / 512), n = Length / 512;
     if (lba + n > x->Sectors) return STATUS_INVALID_PARAMETER;
+    /* an empty drive was just checked: the file systems' mount tries, and everything that looks
+       at A: in a row (the Garbage Bin, Computer), get the answer without the drive's slow checks */
+    if (KeQueryTickCount() < x->EmptyUntil) return STATUS_NO_MEDIA_IN_DEVICE;
     ExAcquireFastMutex(&FdLock);
     NTSTATUS st = FdCheckChange(Dev) ? STATUS_SUCCESS : STATUS_NO_MEDIA_IN_DEVICE;
+    if (st == STATUS_NO_MEDIA_IN_DEVICE) x->EmptyUntil = KeQueryTickCount() + 2000;
     while (n && NT_SUCCESS(st)) {
         ULONG cyl = lba / (x->SectorsPerTrack * x->Heads);
         ULONG head = (lba / x->SectorsPerTrack) % x->Heads;

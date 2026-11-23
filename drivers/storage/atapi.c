@@ -573,7 +573,7 @@ static PDEVICE_OBJECT AtaCreateVolume(PDEVICE_OBJECT Disk, ULONG Slot, ULONGLONG
     RtlAnsiToUnicode(link, ARRAYSIZE(link), a);
     ObDeleteObjectName(link);
     ObCreateSymbolicLink(link, name);
-    DbgPrint("atapi: disk %u partition %u type %02x, %u MB at LBA %u -> %S\n", dx->Number, Slot, Type, Count / 2048, Start, name);
+    DbgPrint("atapi: disk %u partition %u type %02x, %u MB at LBA %u -> %S\n", dx->Number, Slot, Type, (ULONG)(Count / 2048), (ULONG)Start, name);
     return vol;
 }
 
