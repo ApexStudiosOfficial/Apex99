@@ -249,7 +249,7 @@ static BOOLEAN StartController(PPCI_DEVICE_INFO d)
     memcpy(model, n->Model, MIN(strlen(n->Model), sizeof(model)));
     for (int i = 0; i < 20; i++) id[27 + i] = (USHORT)((UCHAR)model[2 * i] << 8 | (UCHAR)model[2 * i + 1]);
     id[83] = 1 << 10;
-    *(PULONGLONG)&id[100] = sectors;
+    for (int i = 0; i < 4; i++) id[100 + i] = (USHORT)(sectors >> (16 * i));
     AtaAhciFound(n, FALSE, id, NvmeTransfer, NULL);
     return TRUE;
 }

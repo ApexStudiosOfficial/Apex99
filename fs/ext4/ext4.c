@@ -84,10 +84,10 @@ static NTSTATUS LoadInode(PE4_VCB v, ULONG Ino, PE4_FCB Out)
     /* the group's descriptor */
     ULONGLONG descOff = v->GdtBlock * v->BlockSize + (ULONGLONG)group * v->DescSize;
     UCHAR d[64];
-    NTSTATUS st = CcReadDevice(v->Real, descOff, d, MIN(v->DescSize, 64u));
+    NTSTATUS st = FsRtlReadBytes(v->Real, descOff, d, MIN(v->DescSize, 64u));
     if (!NT_SUCCESS(st)) return st;
     ULONGLONG table = *(PULONG)(d + 8) | (v->Is64 && v->DescSize >= 64 ? (ULONGLONG)*(PULONG)(d + 0x28) << 32 : 0);
-    st = CcReadDevice(v->Real, table * v->BlockSize + (ULONGLONG)index * v->InodeSize, v->Inode, MIN(v->InodeSize, 1024u));
+    st = FsRtlReadBytes(v->Real, table * v->BlockSize + (ULONGLONG)index * v->InodeSize, v->Inode, MIN(v->InodeSize, 1024u));
     if (!NT_SUCCESS(st)) return st;
     PUCHAR i = v->Inode;
     memset(Out, 0, sizeof(*Out));
@@ -281,7 +281,7 @@ static NTSTATUS E4Mount(PIO_STACK_LOCATION sp)
     PVPB vpb = sp->Parameters.MountVolume.Vpb;
     UCHAR *sb = ExAllocatePoolWithTag(NonPagedPool, 1024, 'b4tE');
     if (!sb) return STATUS_INSUFFICIENT_RESOURCES;
-    NTSTATUS st = CcReadDevice(real, 1024, sb, 1024);
+    NTSTATUS st = FsRtlReadBytes(real, 1024, sb, 1024);
     if (!NT_SUCCESS(st) || *(PUSHORT)(sb + 56) != EXT4_MAGIC) { ExFreePool(sb); return NT_SUCCESS(st) ? STATUS_UNRECOGNIZED_VOLUME : st; }
     ULONG logBlock = *(PULONG)(sb + 24), incompat = *(PULONG)(sb + 96), compat = *(PULONG)(sb + 92);
     ULONG bs = 1024u << MIN(logBlock, 6u);

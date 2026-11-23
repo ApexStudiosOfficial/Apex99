@@ -707,7 +707,7 @@ static VOID SimSendKey(BOOLEAN Pairwise)
     kd[n++] = 0xDD; kd[n++] = 6 + 16; kd[n++] = 0x00; kd[n++] = 0x0F; kd[n++] = 0xAC; kd[n++] = 1;
     kd[n++] = (UCHAR)Sim.GtkId; kd[n++] = 0;
     memcpy(kd + n, Sim.Gtk, 16); n += 16;
-    while (n % 8 || n < 16) kd[n++] = n % 8 == 0 ? 0 : (UCHAR)(n == 0 ? 0xDD : 0);   /* padding: dd then zeros */
+    if (n % 8 || n < 16) { kd[n++] = 0xDD; while (n % 8 || n < 16) kd[n++] = 0; }   /* padding: dd then zeros */
     WlanAesWrap(Sim.Ptk + 16, kd, n, wrapped);
     USHORT info = Pairwise ? (2 | KI_PAIRWISE | KI_INSTALL | KI_ACK | KI_MIC | KI_SECURE | KI_ENCDATA) : (2 | KI_ACK | KI_MIC | KI_SECURE | KI_ENCDATA);
     ULONG len = BuildKey(f, info, ++Sim.Replay, Pairwise ? Sim.ANonce : NULL, wrapped, n + 8, Sim.Ptk);

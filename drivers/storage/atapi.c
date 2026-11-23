@@ -504,11 +504,6 @@ static NTSTATUS AtaDispatch(PDEVICE_OBJECT Dev, PIRP Irp)
 static PDEVICE_OBJECT AtaVolumes[ATA_MAX_VOLUMES];
 static BOOLEAN AtaLettersAssigned;
 
-static BOOLEAN AtaIsDataPartition(UCHAR Type)
-{
-    return Type && Type != 0x05 && Type != 0x0F && Type != 0x85 && Type != 0xEE;
-}
-
 static PDEVICE_OBJECT AtaFindVolume(ULONG Disk, ULONG Partition)
 {
     for (ULONG i = 0; i < AtaVolumeCount; i++) {

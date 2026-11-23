@@ -68,4 +68,37 @@ static inline BOOLEAN FsRtlNamesEqual(PCWSTR A, ULONG LenA, PCWSTR B, ULONG LenB
     return TRUE;
 }
 
+/* bytes anywhere on a device (the cache wants whole sectors): the partial sectors at the ends are
+   read, changed and written back (Milestone 38: exFAT, NTFS and ext4 keep structures smaller than a sector) */
+static inline NTSTATUS FsRtlDeviceBytes(PDEVICE_OBJECT Device, BOOLEAN Write, ULONGLONG Offset, PVOID Buffer, ULONG Length)
+{
+    ULONG ss = Device->SectorSize ? Device->SectorSize : 512;
+    if (!(Offset % ss) && !(Length % ss))
+        return Write ? CcWriteDevice(Device, Offset, Buffer, Length) : CcReadDevice(Device, Offset, Buffer, Length);
+    PUCHAR sec = ExAllocatePoolWithTag(NonPagedPool, ss, 'oIsF');
+    if (!sec) return STATUS_INSUFFICIENT_RESOURCES;
+    PUCHAR p = Buffer;
+    NTSTATUS st = STATUS_SUCCESS;
+    while (Length) {
+        ULONG in = (ULONG)(Offset % ss);
+        if (!in && Length >= ss) {
+            ULONG n = Length - Length % ss;
+            st = Write ? CcWriteDevice(Device, Offset, p, n) : CcReadDevice(Device, Offset, p, n);
+            if (!NT_SUCCESS(st)) break;
+            Offset += n; p += n; Length -= n;
+            continue;
+        }
+        ULONG n = MIN(ss - in, Length);
+        st = CcReadDevice(Device, Offset - in, sec, ss);
+        if (!NT_SUCCESS(st)) break;
+        if (Write) { memcpy(sec + in, p, n); st = CcWriteDevice(Device, Offset - in, sec, ss); if (!NT_SUCCESS(st)) break; }
+        else memcpy(p, sec + in, n);
+        Offset += n; p += n; Length -= n;
+    }
+    ExFreePool(sec);
+    return st;
+}
+#define FsRtlReadBytes(D, O, B, L)  FsRtlDeviceBytes(D, FALSE, O, B, L)
+#define FsRtlWriteBytes(D, O, B, L) FsRtlDeviceBytes(D, TRUE, O, B, L)
+
 #endif

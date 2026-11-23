@@ -5451,6 +5451,7 @@ VOID DesktopThread(PVOID Context)
             PwBrightnessChanged();
         }
         if (Asleep) continue;
+        NarratorPoll();                                 /* what changed on the screen, read out (Milestone 37) */
         ShGameDesktopTick();
         ShVdTick(ShSetupMode || LogonActive || DragMode != DRAG_NONE || MenuOpen || PopupOpen || FullWin != NULL);
         if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); ShGadgetsTick(); }

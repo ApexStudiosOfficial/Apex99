@@ -11,6 +11,7 @@ static VOID OpenSystem(VOID) { ShOpenWindow(&SysCheckWindow); }
 static VOID MagnifierStart(VOID) { ShSetMagnifier(Apxw.Zoom > 100 ? 100 : 200); }      /* Milestone 37 */
 static VOID NarratorStart(VOID) { ShSetNarrator(!ShNarratorOn); }
 static VOID OpenLiveSetup(VOID) { ShRunProgramFile(L"\\SystemRoot\\EXTRAS\\LIVE\\SETUP.EXE", NULL, FALSE); }   /* Milestone 32 */
+static VOID OpenNetChooser(VOID) { ShShowNetworkChooser(); }                          /* Milestone 25 */
 static VOID OpenDiskMgmt(VOID) { AdminToolsShow(0); }
 static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
 
@@ -34,6 +35,8 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Administrative Tools", "admintools", "Disk Management, Event Viewer, network tests and maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, PC_SYSTEM, FALSE },
     { "Disk Management", "diskmgmt.msc", "Disks, partitions and volumes", &ShIcons.Hdd, NULL, OpenDiskMgmt, PC_CONTROL, FALSE },
     { "Event Viewer", "eventvwr.exe", "The system's event log: errors, warnings and information", &ShIcons.Events, NULL, OpenEventViewer, PC_CONTROL, FALSE },
+    { "Theme Creator", "themecreator", "Make your own theme and share it as a .apxtheme file", &ShIcons.Palette, &ThemeCreatorWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Connect to a Network", "netconnect", "Wired and wireless networks in range: connect or disconnect", &ShIcons.Network, NULL, OpenNetChooser, PC_MAIN, FALSE },
     { "Apex Security", "apexsec.exe", "Antivirus: scan for threats, quarantine, real-time protection", &ShIcons.Security, &SecurityWindow, NULL, PC_SYSTEM, FALSE },
     { "System Restore", "rstrui.exe", "Undo system changes with a restore point", &ShIcons.CPanel, &SystemRestoreWindow, NULL, PC_SYSTEM, FALSE },
     { "About ApexOS", "apxver.exe", "The version of ApexOS, and who it's licensed to", &ShIcons.Pc, &ApxVerWindow, NULL, PC_SYSTEM, FALSE },
@@ -55,10 +58,17 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Network", "ncpa.cpl", "Network adapters, your IP address and connection status", &ShIcons.Network, &NetworkWindow, NULL, PC_CONTROL, FALSE },
     { "Sound", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
     { "User Accounts", "nusrmgr.cpl", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
+    { "Apex Firewall", "firewall.cpl", "What other computers may connect to", &ShIcons.Shield, &FirewallWindow, NULL, PC_CONTROL, FALSE },
     { "Devices and Printers", "control printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, PC_CONTROL, FALSE },
     { "Game Controllers", "joy.cpl", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, PC_CONTROL, FALSE },
     { "Mouse", "main.cpl", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, PC_CONTROL, FALSE },
     { "Login Screen", "logonui", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
+    { "Speech", "sapi.cpl", "The voice programs and Narrator speak with, and how fast", &ShIcons.Speaker, &SpeechWindow, NULL, PC_CONTROL, FALSE },
+    { "Ease of Access Center", "utilman", "Magnifier, Narrator, high contrast and the On-Screen Keyboard", &ShIcons.Ease, &EaseWindow, NULL, PC_CONTROL, FALSE },
+    { "On-Screen Keyboard", "osk", "Type with the mouse", &ShIcons.Ease, &OskWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Magnifier", "magnify", "Make part of the screen bigger", &ShIcons.Ease, NULL, MagnifierStart, PC_ACCESSORIES, FALSE },
+    { "Narrator", "narrator", "Reads out what's on the screen", &ShIcons.Ease, NULL, NarratorStart, PC_ACCESSORIES, FALSE },
+    { "Multitasking", "multitasking", "Virtual desktops and hot corners", &ShIcons.Taskbar, &MultitaskWindow, NULL, PC_CONTROL, FALSE },
     { "Date and Time", "timedate.cpl", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, PC_CONTROL, FALSE },
     { "Taskbar and Start Menu", "taskbar", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, PC_CONTROL, FALSE },
 };

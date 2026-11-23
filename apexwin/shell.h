@@ -608,6 +608,9 @@ extern ULONG ShDoubleClickMs;
 extern SHWINDOW MousePropsWindow;
 VOID MousePropsInitialize(VOID);
 extern SHWINDOW SpeechWindow;               /* speechcpl.c (Milestone 38) */
+extern SHWINDOW OskWindow, EaseWindow;       /* access.c (Milestone 37) */
+extern SHWINDOW FirewallWindow;              /* firewall.c (Milestone 26) */
+extern SHWINDOW TaskViewWindow, MultitaskWindow;   /* vdesk.c (Milestone 31) */
 VOID SpeechInitialize(VOID);
 extern SHWINDOW GameCtlWindow;              /* gamectl.c (Milestone 38) */
 VOID GameCtlInitialize(VOID);
