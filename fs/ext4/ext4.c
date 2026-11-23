@@ -56,7 +56,9 @@ typedef struct _E4_FCB {
     ULONG Flags;
     ULONGLONG Size;
     LARGE_INTEGER Created, Modified, Accessed;
-    UCHAR Map[60];                          /* i_block: the extent root, block map or inline data */
+    UCHAR Map[60 + 960];                    /* i_block: the extent root, block map or inline data; inline
+                                               data past 60 bytes (the "system.data" attribute) follows */
+    ULONG InlineLen;                        /* inline data: how many bytes of Map hold it */
 } E4_FCB, *PE4_FCB;
 
 typedef struct _E4_CCB { ULONGLONG DirOffset; } E4_CCB, *PE4_CCB;
@@ -99,6 +101,29 @@ static NTSTATUS LoadInode(PE4_VCB v, ULONG Ino, PE4_FCB Out)
     Out->Created = UnixTime(v->InodeSize > 128 && *(PUSHORT)(i + 128) >= 24 ? *(PULONG)(i + 144) : *(PULONG)(i + 12));
     Out->Flags = *(PULONG)(i + 32);
     memcpy(Out->Map, i + 40, 60);
+    Out->InlineLen = 60;
+    /* inline data past the first 60 bytes lives in the in-inode extended attribute "system.data" */
+    ULONG isz = MIN(v->InodeSize, 1024u);
+    if ((Out->Flags & INODE_INLINE) && isz > 128 + 4) {
+        ULONG ea = 128 + *(PUSHORT)(i + 128);
+        if (ea + 4 <= isz && *(PULONG)(i + ea) == 0xEA020000) {
+            ULONG first = ea + 4, o = first;
+            while (o + 16 <= isz && *(PULONG)(i + o)) {
+                UCHAR nl = i[o], idx = i[o + 1];
+                USHORT voff = *(PUSHORT)(i + o + 2);
+                ULONG vsize = *(PULONG)(i + o + 8);
+                if (o + 16 + nl > isz) break;
+                if (idx == 7 && nl == 4 && !memcmp(i + o + 16, "data", 4)) {
+                    if (first + voff + vsize <= isz && vsize <= sizeof(Out->Map) - 60) {
+                        memcpy(Out->Map + 60, i + first + voff, vsize);
+                        Out->InlineLen = 60 + vsize;
+                    }
+                    break;
+                }
+                o += (16 + nl + 3) & ~3u;
+            }
+        }
+    }
     if ((Out->Mode & S_IFMT) == S_IFDIR) Out->Size = *(PULONG)(i + 4) | ((ULONGLONG)*(PULONG)(i + 108) << 32);
     return STATUS_SUCCESS;
 }
@@ -173,7 +198,7 @@ static NTSTATUS ReadData(PE4_VCB v, PE4_FCB f, ULONGLONG Off, PUCHAR Out, ULONG 
 {
     if (FastLink(f) || (f->Flags & INODE_INLINE)) {           /* the data is in the inode itself */
         memset(Out, 0, Len);
-        if (Off < 60) memcpy(Out, f->Map + Off, (ULONG)MIN((ULONGLONG)Len, 60 - Off));
+        if (Off < f->InlineLen) memcpy(Out, f->Map + Off, (ULONG)MIN((ULONGLONG)Len, f->InlineLen - Off));
         return STATUS_SUCCESS;
     }
     ULONG done = 0;
@@ -225,13 +250,14 @@ static ULONG Utf8ToUtf16(PWCHAR Out, ULONG Max, const UCHAR *In, ULONG Len)
 static NTSTATUS NextEntry(PE4_VCB v, PE4_FCB Dir, PULONGLONG Offset, E4_DIRENT *Out)
 {
     if (Dir->Flags & INODE_INLINE) {
-        /* inline: the parent's inode number, then entries, in the 60 bytes of i_block */
+        /* inline: the parent's inode number, then entries, in the 60 bytes of i_block and on into
+           "system.data" (LoadInode put it after them) */
         if (*Offset < 4) *Offset = 4;
-        while (*Offset + 8 <= 60) {
+        while (*Offset + 8 <= Dir->InlineLen) {
             PUCHAR e = Dir->Map + *Offset;
             USHORT rec = *(PUSHORT)(e + 4);
             UCHAR nl = e[6];
-            if (rec < 8 || *Offset + rec > 60) break;
+            if (rec < 8 || *Offset + rec > Dir->InlineLen) break;
             *Offset += rec;
             ULONG ino = *(PULONG)e;
             if (!ino || 8 + nl > rec) continue;
