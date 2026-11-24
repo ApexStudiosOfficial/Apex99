@@ -48,9 +48,25 @@ musl, Wine and wineserver builds for ApexOS use `-mno-red-zone` (Windows x64 cod
    controllers.
 9. **ApexOS integration**: Start menu, tray, steam:// links, game shortcuts.
 
+## Status
+
+- Stage 0 and 1 done (Milestone 39 work in progress): px64 runs a static musl program in ring 3 with
+  threads, a 64 GB reservation, pipes and files (tested in QEMU).
+- Wine 11.22's Unix side builds for px64: `tools/px64cc.sh` as CC, `--host=x86_64-linux-musl`,
+  `--with-wine-tools=<a host Wine build>`; ntdll.so, win32u.so, wineserver and the loader link.
+- Next for px64 (in this order): FHS paths (/lib, /usr, /bin, /etc under C:\ApexOS\px64), signals
+  with SA_SIGINFO/ucontext/sigaltstack/rt_sigreturn and tgkill, AF_UNIX sockets with SCM_RIGHTS
+  and socketpair, epoll, shared file mappings and memfd (wineserver's shared memory), fork (copying
+  the space) + execve + wait4, then AF_INET for ws2_32.
+- Wine is run without wine-preloader; wineserver is started by ApexOS (`-f -p`) so Wine needn't fork
+  it.
+- Size: Wine's DLLs are hundreds of MB, so Wine will ship on its own disc/zip, not in the edition ISOs.
+
 ## Building Wine
 
 - Windows side: llvm-mingw (github.com/mstorsjo/llvm-mingw, release 20261117) as the PE cross
   compiler; Ubuntu's clang 18 crashes on msvcrt's cpp.c.
 - flex 2.6.4 built into ~/tools/inst (Wine's tools need it).
-- Unix side for ApexOS: clang --target=x86_64-linux-musl -mno-red-zone against the px64 sysroot.
+- Unix side for ApexOS: tools/px64cc.sh (clang --target=x86_64-linux-musl -mno-red-zone against the
+  px64 sysroot, which tools/mkpx64rt.sh fills with musl, Linux UAPI headers, compiler-rt builtins as
+  libgcc.a and LLVM libunwind).
