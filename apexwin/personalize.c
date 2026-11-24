@@ -216,7 +216,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         }
         CHAR pg[24];
         _snprintf(pg, sizeof(pg), "Page %u of %u", Page + 1, Pages());
-        FontDraw(s, Apxw.FontSmall, c.right - 24 - FontMeasure(Apxw.FontSmall, pg), c.top + 52, pg, RGB(110, 120, 132));
+        FontDraw(s, Apxw.FontSmall, c.right - 24 - FontMeasure(Apxw.FontSmall, pg), c.top + 28, pg, RGB(110, 120, 132));   /* by the heading, clear of the line under it */
     }
 
     /* glass */

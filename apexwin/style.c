@@ -1071,6 +1071,13 @@ VOID StyDarkFilter(PSURFACE s, RECT r)
             if (mx - mn <= 24) {                                   /* a grey: flip it, keeping the slight tint */
                 LONG l = (R * 77 + G * 150 + B * 29) >> 8, nl = DarkLut[l];
                 R = CLAMP(nl + (R - l), 0, 255); G = CLAMP(nl + (G - l), 0, 255); B = CLAMP(nl + (B - l), 0, 255);
+            } else if ((R * 77 + G * 150 + B * 29) >> 8 < 115) {
+                /* a dark colour (headings, labels, links): made light the same way, keeping its hue -
+                   left alone it stayed dark on the dark background, and only the soft grey edges of
+                   its letters turned light, so the words looked hollow */
+                LONG l = (R * 77 + G * 150 + B * 29) >> 8, nl = DarkLut[l];
+                LONG k = (nl - l) * 256 / MAX(255 - l, 1);
+                R += (255 - R) * k / 256; G += (255 - G) * k / 256; B += (255 - B) * k / 256;
             } else if (mn > 200) {                                 /* pale colour (a selection): deepen it */
                 R = R * 45 / 100; G = G * 45 / 100; B = B * 55 / 100;
             }
