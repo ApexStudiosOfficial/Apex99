@@ -1036,19 +1036,36 @@ static VOID CmdScreens(ARGS *A)
             ShLoginScreenChoice() == SCREEN_MATCH ? " (matching the theme)" : "",
             ShLogonBoxStyle() ? "  (not used: the Login Box is on)" : "");
         for (ULONG i = 0; i < SCREEN_STYLES; i++) Out("  %u  %s\n", i + 1, ShScreenStyleNames[i]);
-        Out("  %u  Match the theme (login only)\n", SCREEN_STYLES + 1);
-        Out("\nSCREENS BOOT number or SCREENS LOGIN number changes one.\nSCREENS SHUTDOWN shows the shutdown screens.\n");
+        if (ShPlusHas(PLUS_THEMES)) {
+            Out("  %u  Match the theme (login) / Classic Y2K (boot, Apex Plus)\n", SCREEN_STYLES + 1);
+            Out("  %u  Classic 80s (boot, Apex Plus)\n", SCREEN_STYLES + 2);
+        } else Out("  %u  Match the theme (login only)\n", SCREEN_STYLES + 1);
+        Out("\nSCREENS BOOT number or SCREENS LOGIN number changes one.\nSCREENS BOOT PREVIEW [number] and SCREENS LOGIN PREVIEW [number] show one.\nSCREENS SHUTDOWN shows the shutdown screens.\n");
         return;
     }
     BOOLEAN boot = !_stricmp(A->V[1], "boot"), login = !_stricmp(A->V[1], "login");
+    if (boot && !_stricmp(A->V[2], "preview")) {                 /* SCREENS BOOT PREVIEW [number] (Milestone 39) */
+        ULONG k = 0;
+        if (A->Count >= 4) for (PCSTR q = A->V[3]; *q >= '0' && *q <= '9'; q++) k = k * 10 + (ULONG)(*q - '0');
+        ULONG most = ShPlusHas(PLUS_THEMES) ? BOOT_STYLES : SCREEN_STYLES;
+        ShPreviewBootScreen(k >= 1 && k <= most ? k - 1 : ShBootScreenStyle());
+        return;
+    }
+    if (login && !_stricmp(A->V[2], "preview")) {                /* SCREENS LOGIN PREVIEW [number] */
+        ULONG k = 0;
+        if (A->Count >= 4) for (PCSTR q = A->V[3]; *q >= '0' && *q <= '9'; q++) k = k * 10 + (ULONG)(*q - '0');
+        ShPreviewLoginScreen(k >= 1 && k <= SCREEN_STYLES ? k - 1 : ShLoginScreenStyle());
+        return;
+    }
     ULONG n = 0;
     for (PCSTR q = A->V[2]; *q >= '0' && *q <= '9'; q++) n = n * 10 + (ULONG)(*q - '0');
-    if ((!boot && !login) || n < 1 || n > (login ? SCREEN_STYLES + 1u : SCREEN_STYLES)) { Out("Type SCREENS BOOT or SCREENS LOGIN, then a number from 1 to %u.\n", SCREEN_STYLES); return; }
+    ULONG most = login ? SCREEN_STYLES + 1u : ShPlusHas(PLUS_THEMES) ? BOOT_STYLES : SCREEN_STYLES;
+    if ((!boot && !login) || n < 1 || n > most) { Out("Type SCREENS BOOT or SCREENS LOGIN, then a number from 1 to %u.\n", most); return; }
     if (!ShIsAdmin()) { Out("Only an administrator can change the boot and login screens.\n"); return; }
     NTSTATUS st = boot ? ShSetBootScreenStyle(n - 1) : ShSetLoginScreenStyle(n - 1);
     if (boot && st == STATUS_NOT_FOUND) Out("Saved, but this computer isn't started from an installed ApexOS on disk 0.\n");
     else if (!NT_SUCCESS(st)) Out("That couldn't be saved (error %08X).\n", st);
-    else Out("The %s screen is now %s.\n", boot ? "boot" : "login", n > SCREEN_STYLES ? "matching the theme" : ShScreenStyleNames[n - 1]);
+    else Out("The %s screen is now %s.\n", boot ? "boot" : "login", login && n > SCREEN_STYLES ? "matching the theme" : ShScreenStyleNames[n - 1]);
 }
 
 /* SCALE [100|125|150|200] (Milestone 27): display scaling, as in Display settings */

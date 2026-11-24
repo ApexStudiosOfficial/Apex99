@@ -7,14 +7,13 @@
 #include "shell.h"
 
 enum { EL_THEME = 200, EL_PAGEPREV = 190, EL_PAGENEXT, EL_SLIDER = EL_FIRST + 24, EL_TRANSP, EL_DEFAULTS, EL_SOUNDS, EL_DARKAPPS, EL_LINK = 40, EL_TAB = 50,
-       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_LOGIN = 110, CMD_EXIT = 120, CMD_ICONS = 140, CMD_DESKICON = 150 };
+       EL_BOOT = 60, EL_LOGIN, EL_LOGINLINK, EL_EXIT, EL_EXITPREVIEW, CMD_BOOT = 100, CMD_BOOTPREVIEW = 109, CMD_LOGIN = 110, CMD_EXIT = 120, CMD_ICONS = 140, CMD_DESKICON = 150 };
 
 /* the boot and login screens (Milestone 26): the computer's settings, in logon.ini */
 static ULONG BootStyle, LoginStyle;          /* LoginStyle: may be SCREEN_MATCH */
 static BOOLEAN LoginBox;
 static CHAR ScreenNote[160];
-static PCSTR const ScreenShort[SCREEN_STYLES] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
-                                                  "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 2000)" };
+static PCSTR const ScreenShort[BOOT_STYLES] = { "Fluent", "Metro", "Metro 2015", "Aero", "Kid's Toy", "Classic", "Classic Y2K", "Classic 80s" };
 static VOID ReadScreens(VOID) { BootStyle = ShBootScreenStyle(); LoginStyle = ShLoginScreenChoice(); LoginBox = ShLogonBoxStyle(); }
 
 #define TILE_W  176
@@ -102,8 +101,7 @@ static RECT LoginCombo(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 1
 static RECT LoginLink(RECT c) { return MakeRect(c.left + 24, ScreensTop(c) + 50, c.right - c.left - 48, 16); }
 static RECT ExitCombo(RECT c) { return MakeRect(c.left + 160, ScreensTop(c) + 72, 248, 26); }
 static RECT ExitPreview(RECT c) { return MakeRect(c.left + 420, ScreensTop(c) + 72, 90, 26); }
-static PCSTR const ExitShort[EXIT_STYLES + 1] = { "Fluent (Windows 11)", "Metro Classic (Windows 8)", "Metro 2015 (Windows 10)",
-                                                  "Aero (Windows Vista/7)", "Kid's Toy (Windows XP)", "Classic (Windows 9x)", "Match the theme" };
+static PCSTR const ExitShort[EXIT_STYLES + 1] = { "Fluent", "Metro", "Metro 2015", "Aero", "Kid's Toy", "Classic", "Match the theme" };
 static RECT PageArrow(RECT c, BOOLEAN Next) { return MakeRect(Next ? c.right - 30 : c.left + 8, c.top + 100 + TILE_H - 20, 22, 40 + TILE_G); }
 static RECT LinkRect(RECT c, int i) { LONG w = (c.right - c.left - 32) / 5; return MakeRect(c.left + 16 + i * w, c.bottom - 58, w - 6, 50); }
 static RECT StatusRectP(RECT c) { return MakeRect(c.left + 24, c.bottom - 74, c.right - c.left - 200, 14); }
@@ -376,12 +374,15 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         ShApplyGlass(ShSettings.Intensity, !ShSettings.Transparency);
         ShSaveSettings();
     } else if (id == EL_BOOT || id == EL_LOGIN) {
-        static SH_MENU_ITEM m[SCREEN_STYLES + 1];
+        static SH_MENU_ITEM m[BOOT_STYLES + 3];
         ULONG cur = id == EL_BOOT ? BootStyle : LoginStyle;
         int n = 0;
         if (id == EL_LOGIN) m[n++] = (SH_MENU_ITEM){ "Match the theme", CMD_LOGIN + SCREEN_MATCH, FALSE, cur == SCREEN_MATCH, .Radio = TRUE };
-        for (int i = 0; i < SCREEN_STYLES; i++)
+        /* the boot screen: Apex Plus's two as well, when its themes are installed (Milestone 39) */
+        int count = id == EL_BOOT && ShPlusHas(PLUS_THEMES) ? BOOT_STYLES : SCREEN_STYLES;
+        for (int i = 0; i < count; i++)
             m[n++] = (SH_MENU_ITEM){ ShScreenStyleNames[i], (id == EL_BOOT ? CMD_BOOT : CMD_LOGIN) + i, FALSE, cur == (ULONG)i, .Radio = TRUE };
+        if (id == EL_BOOT) { m[n++] = (SH_MENU_ITEM){ NULL }; m[n++] = (SH_MENU_ITEM){ "Preview the boot screen", CMD_BOOTPREVIEW }; }
         RECT r = id == EL_BOOT ? BootCombo(ShClientRect(w)) : LoginCombo(ShClientRect(w));
         ShShowPopupMenu(w, m, (ULONG)n, r.left, r.bottom + 1);
         return;
@@ -475,9 +476,10 @@ static VOID ScreenCommand(PSHWINDOW w, int Cmd)
         ShInvalidateWindow(w);
         return;
     }
-    BOOLEAN boot = Cmd >= CMD_BOOT && Cmd < CMD_BOOT + SCREEN_STYLES;
+    if (Cmd == CMD_BOOTPREVIEW) { ShPreviewBootScreen(BootStyle); return; }
+    BOOLEAN boot = Cmd >= CMD_BOOT && Cmd < CMD_BOOT + BOOT_STYLES;
     ULONG style = (ULONG)(Cmd - (boot ? CMD_BOOT : CMD_LOGIN));
-    if (style > (boot ? SCREEN_STYLES - 1u : (ULONG)SCREEN_MATCH)) return;
+    if (style > (boot ? BOOT_STYLES - 1u : (ULONG)SCREEN_MATCH)) return;
     if (!ShIsAdmin()) {
         ShErrorBox(w, "Personalize", "The boot and login screens are the computer's: only an administrator can change them.");
         return;

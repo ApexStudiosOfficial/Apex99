@@ -444,12 +444,12 @@ static PCSTR BootIni(PCSTR Key, PCHAR Buf, ULONG Size)
 static PCSTR BootEdition(PCHAR Buf, ULONG Size) { return BootIni("Edition=", Buf, Size); }
 
 /* which boot screen: Fluent unless the boot files say otherwise (the order of SCREEN_* in shell.h) */
-enum { BS_FLUENT, BS_METRO8, BS_METRO10, BS_AERO, BS_XP, BS_CLASSIC };
+enum { BS_FLUENT, BS_METRO8, BS_METRO10, BS_AERO, BS_XP, BS_CLASSIC, BS_Y2K, BS_80S };   /* the last two: Apex Plus */
 static ULONG BootScreen(VOID)
 {
     CHAR b[8];
     PCSTR v = BootIni("BootScreen=", b, sizeof(b));
-    return v && v[0] >= '0' && v[0] <= '5' ? (ULONG)(v[0] - '0') : BS_FLUENT;
+    return v && v[0] >= '0' && v[0] <= '7' ? (ULONG)(v[0] - '0') : BS_FLUENT;
 }
 
 static ULONG Shade(ULONG c, int Pct)                            /* lighter (+) or darker (-) */
@@ -465,10 +465,6 @@ static ULONG Shade(ULONG c, int Pct)                            /* lighter (+) o
  * ApexOS's own toy-box way - a night-blue glow behind the logo, the edition on an orange tag,
  * and three toy balls (orange, green, blue) rolling and hopping along a rounded track.
  */
-static ULONG Mix(ULONG A, ULONG B, ULONG T)                     /* T 0..255 of B */
-{
-    return RGB((GetR(A) * (255 - T) + GetR(B) * T) / 255, (GetG(A) * (255 - T) + GetG(B) * T) / 255, (GetB(A) * (255 - T) + GetB(B) * T) / 255);
-}
 
 static VOID ToyBall(PSURFACE s, LONG x, LONG y, LONG d, ULONG Color)
 {
@@ -552,22 +548,7 @@ static VOID XpSplash(VOID)
     }
 }
 
-/*
- * Classic (Milestone 32), in the spirit of Windows 2000's start-up screen: a white page, the logo on
- * a little stack of coloured cards (ApexOS's own blue, green, gold and red), the name in heavy black
- * type with the edition under it, "Built on Apex Technology"; then a blue stripe and a grey band
- * along the bottom with "Starting up..." and a bar of blocks.
- */
 PAPXFONT WebFont(UCHAR Family, BOOLEAN Bold, BOOLEAN Italic, LONG Size);   /* weblayout.c: the big type */
-
-static VOID Bevel(PSURFACE s, RECT r, BOOLEAN Raised)
-{
-    ULONG hi = Raised ? RGB(255, 255, 255) : RGB(128, 128, 128), lo = Raised ? RGB(128, 128, 128) : RGB(255, 255, 255);
-    GdiFillRect(s, MakeRect(r.left, r.top, r.right - r.left, 1), hi);
-    GdiFillRect(s, MakeRect(r.left, r.top, 1, r.bottom - r.top), hi);
-    GdiFillRect(s, MakeRect(r.left, r.bottom - 1, r.right - r.left, 1), lo);
-    GdiFillRect(s, MakeRect(r.right - 1, r.top, 1, r.bottom - r.top), lo);
-}
 
 /* the big type lives on the disk (\SystemRoot\FONTS\HTML), which may not be there yet when the
    splash starts: it's tried again each time, and the words wait for it (a few seconds at most) */
@@ -578,103 +559,201 @@ static PAPXFONT BigFont(LONG Px, BOOLEAN Bold)
     return FontLoadFile(path);
 }
 
-typedef struct { LONG W, H, Cx, Cy, Cs, Step; PCSTR Edition; } CLASSIC_WORDS;
-static BOOLEAN ClassicWords(PSURFACE s, const CLASSIC_WORDS *c, BOOLEAN Fallback)
+/*
+ * The boot screens of Milestone 39 (scenes.c has the looks), each ApexOS's own:
+ *   Aero        the mark in a glass sphere over Glasswater, its name, a comet gliding along a capsule
+ *   Fluent      the mark inside a rounded square that a light keeps tracing, over the Bloom
+ *   Metro       on the flat striped colour: the mark and the name on the left, squares lighting in turn
+ *   Metro 2015  the mark among the panes of light, a beam running along a line under it
+ *   Classic     the pixel mark and name on the dithered slate, the striped band and a status strip
+ *   Classic Y2K (Apex Plus) a navy banner with a chrome swoosh, a grey band with a filling bar
+ *   Classic 80s (Apex Plus) four colours on black: big pixel letters, LOADING and a block cursor
+ * Each draws everything it shows in Draw(); the loop copies the kept background over the part that
+ * moves and draws again there.
+ */
+static PCSTR SplashEdition;
+
+static VOID NoteLine(PSURFACE s, LONG W, LONG Y, ULONG Color)
 {
-    static PAPXFONT big, ed, tag;
-    BOOLEAN tall = c->H >= 700;
-    if (!big) big = BigFont(tall ? 64 : 48, TRUE);
-    if (!ed) ed = BigFont(tall ? 40 : 32, TRUE);
-    if (!tag) tag = BigFont(tall ? 18 : 16, TRUE);
-    PAPXFONT b = big, e = ed, t = tag;
-    if (!b || !e || !t) {
-        if (!Fallback) return FALSE;
-        if (!b) b = Apxw.FontDisplay ? Apxw.FontDisplay : Apxw.FontUiBold;
-        if (!e) e = Apxw.FontUiBold;
-        if (!t) t = Apxw.FontUiBold;
-    }
-    PCSTR name = "ApexOS", built = "Built on Apex Technology";
-    LONG nw = FontMeasure(b, name);
-    LONG top = c->Cy + c->Cs + c->Step * 6;                                  /* under the cards */
-    LONG ty = top + Apxw.FontUi->LineHeight + b->Ascent;
-    LONG right = c->W / 2 + nw / 2 + c->W / 14;                             /* the block's right edge */
-    LONG nx = right - nw;
-    FontDraw(s, Apxw.FontUi, nx + 2, top + Apxw.FontUi->Ascent, "The ApexOS Project", RGB(0, 0, 0));
-    FontDraw(s, b, nx, ty, name, RGB(0, 0, 0));
-    LONG ey = ty + e->LineHeight;
-    if (c->Edition) FontDraw(s, e, right - FontMeasure(e, c->Edition), ey, c->Edition, RGB(0, 0, 0));
-    FontDraw(s, t, right - FontMeasure(t, built), ey + t->LineHeight + 6, built, RGB(30, 30, 30));
-    return TRUE;
+    if (!SplashNote[0]) return;
+    CHAR t[96];
+    strcpy(t, SplashNote);
+    FontDraw(s, Apxw.FontUi, W / 2 - FontMeasure(Apxw.FontUi, t) / 2, Y, t, Color);
 }
 
-static VOID ClassicSplash(VOID)
+/* draws the screen as it is Ms into the start; returns the band that moves (drawn every frame) */
+static RECT SceneSplashDraw(PSURFACE s, ULONG Style, ULONG Ms)
+{
+    LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
+    ULONG in = MIN(Ms * 255 / 700, 255u);                          /* fading in */
+    CHAR full[64];
+    _snprintf(full, sizeof(full), "ApexOS%s%s", SplashEdition ? " " : "", SplashEdition ? SplashEdition : "");
+    switch (Style) {
+    case BS_AERO: {
+        SceneDrawBack(s, SCENE_AERO, W, H, 0);
+        LONG cy = H / 2 - 80, r = 62;
+        ULONG pulse = (ULONG)((GdiSin((LONG)(Ms % 3000) * 1024 / 3000) + 4096) * 255 / 8192);
+        SceneAeroSphere(s, cx, cy, r, mark, in, pulse);
+        LONG nw = FontMeasure(Apxw.FontDisplay, "ApexOS");
+        FontDrawGlow(s, Apxw.FontDisplay, cx - nw / 2, cy + r + 52, "ApexOS", ARGB(in, 240, 250, 255), ARGB(in / 2, 30, 160, 220));
+        if (SplashEdition) {
+            LONG ew = FontMeasure(Apxw.FontUi, SplashEdition);
+            FontDraw(s, Apxw.FontUi, cx - ew / 2, cy + r + 76, SplashEdition, ARGB(in, 150, 220, 235));
+        }
+        RECT track = MakeRect(cx - 130, cy + r + 104, 260, 10);
+        if (Ms > 500) SceneAeroComet(s, track, Ms - 500);
+        NoteLine(s, W, track.bottom + 40, RGB(190, 225, 240));
+        return MakeRect(0, cy - 2 * r - 40, W, track.bottom + 60 - (cy - 2 * r - 40));
+    }
+    case BS_FLUENT: {
+        SceneDrawBack(s, SCENE_FLUENT, W, H, 0);
+        LONG cy = H / 2 - 40, logo = 84;
+        if (mark) GdiDrawImageScaled(s, mark, MakeRect(cx - logo / 2, cy - logo / 2, logo, logo), in);
+        if (Ms > 400) SceneFluentTracer(s, cx, cy, 156, Ms - 400, RGB(255, 255, 255), TRUE);
+        LONG fw = FontMeasure(Apxw.FontUi, full);
+        FontDraw(s, Apxw.FontUi, cx - fw / 2, H - 46, full, RGB(200, 204, 216));
+        NoteLine(s, W, cy + 130, RGB(230, 232, 240));
+        return MakeRect(cx - 100, cy - 100, 200, 250);
+    }
+    case BS_METRO8: {
+        SceneDrawBack(s, SCENE_METRO, W, H, RGB(0, 104, 128));
+        LONG x = W * 12 / 100, cy = H / 2 - 30, logo = 76;
+        if (mark) GdiDrawImageScaled(s, mark, MakeRect(x, cy - logo / 2, logo, logo), in);
+        FontDraw(s, Apxw.FontDisplay, x + logo + 22, cy + 4, "ApexOS", ARGB(in, 255, 255, 255));
+        if (SplashEdition) FontDraw(s, Apxw.FontUi, x + logo + 24, cy + 28, SplashEdition, ARGB(in, 200, 235, 240));
+        GdiFillRect(s, MakeRect(x, cy + logo / 2 + 22, 3, 40), ARGB(in, 255, 255, 255));            /* an edge to start from */
+        if (Ms > 600) SceneMetroMarquee(s, x + 64, cy + logo / 2 + 42, Ms - 600, RGB(255, 255, 255));
+        NoteLine(s, W, H - 60, RGB(230, 245, 248));
+        return MakeRect(x - 10, cy + logo / 2 + 14, 160, 60);
+    }
+    default: {                                                      /* Metro 2015 */
+        SceneDrawBack(s, SCENE_METRO10, W, H, 0);
+        LONG cy = H / 2 - 70, logo = 92;
+        GdiSoftGlow(s, cx, cy, logo + 30, ARGB(in / 3, 90, 170, 255));
+        if (mark) GdiDrawImageScaled(s, mark, MakeRect(cx - logo / 2, cy - logo / 2, logo, logo), in);
+        if (Ms > 500) SceneMetro10Beam(s, cx, cy + logo / 2 + 70, 240, Ms - 500);
+        FontDraw(s, Apxw.FontUiBold, 36, H - 34, full, RGB(170, 200, 235));
+        NoteLine(s, W, cy + logo / 2 + 120, RGB(210, 225, 245));
+        return MakeRect(0, cy + logo / 2 + 50, W, 90);
+    }
+    }
+}
+
+static VOID SceneSplash(ULONG Style)
 {
     PSURFACE s = Apxw.Back;
     LONG W = Apxw.Width, H = Apxw.Height;
     RECT full = { 0, 0, W, H };
-    CHAR edBuf[40];
-    PCSTR edition = BootEdition(edBuf, sizeof(edBuf));
-    LONG band = H * 13 / 100, stripe = MAX(H / 70, 8), by = H - band;      /* the grey band at the bottom */
-    GdiFillRect(s, full, RGB(255, 255, 255));
-
-    /* the cards: four flat layers stepping down and to the left, a white one on top with the logo */
-    LONG cs = H * 28 / 100, cx = W / 2 - cs / 3, cy = H * 7 / 100, step = cs / 14;
-    static const ULONG layers[4] = { RGB(251, 192, 45), RGB(67, 160, 71), RGB(30, 120, 220), RGB(229, 57, 53) };
-    for (int k = 0; k < 4; k++) {
-        LONG o = (3 - k) * step;
-        GdiFillRect(s, MakeRect(cx - o, cy + o + step, cs, cs), layers[k]);
-    }
-    RECT card = MakeRect(cx + step / 2, cy, cs - step, cs - step);
-    GdiFillRect(s, card, RGB(255, 255, 255));
-    GdiFillRect(s, MakeRect(card.left, card.top, card.right - card.left, step / 2), RGB(229, 57, 53));      /* a red edge, like a frame */
-    GdiFillRect(s, MakeRect(card.right - step / 2, card.top, step / 2, card.bottom - card.top), RGB(229, 57, 53));
-    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
-    LONG ls = (card.right - card.left) * 3 / 4;
-    if (mark) GdiDrawImageScaled(s, mark, MakeRect((card.left + card.right - step / 2) / 2 - ls / 2, (card.top + card.bottom) / 2 - ls / 2 + step / 4, ls, ls), 255);
-
-    /* the words (when their type can be read) */
-    CLASSIC_WORDS words = { W, H, cx, cy, cs, step, edition };
-    BOOLEAN wordsDone = ClassicWords(s, &words, FALSE);
-    /* top right: the small mark */
-    if (Apxw.Orb) GdiDrawImageScaled(s, Apxw.Orb, MakeRect(W - 150, 24, 24, 24), 255);
-    FontDraw(s, Apxw.FontUiBold, W - 120, 42, "ApexOS", RGB(0, 0, 0));
-
-    /* the stripe and the band */
-    for (LONG x = 0; x < W; x++) {
-        ULONG c = x < W * 4 / 5 ? Mix(RGB(10, 36, 140), RGB(30, 110, 230), (ULONG)(x * 255 / (W * 4 / 5))) : RGB(16, 50, 150);
-        GdiFillRect(s, MakeRect(x, by - stripe, 1, stripe), c);
-    }
-    GdiFillRect(s, MakeRect(0, by, W, band), RGB(204, 204, 204));
-    PAPXFONT sf = Apxw.FontUi;
-    PCSTR start = "Starting up...";
-    LONG pw = W * 18 / 100, ph = 16, sw = FontMeasure(sf, start);
-    LONG gx = W / 2 - (sw + 10 + pw) / 2, gy = by + band / 2 - 14;
-    FontDraw(s, sf, gx, gy + 13, start, RGB(0, 0, 0));
-    RECT bar = MakeRect(gx + sw + 10, gy, pw, ph);
-    GdiFillRect(s, bar, RGB(232, 232, 232));
-    Bevel(s, bar, FALSE);
-    PCSTR copy = "Copyright (C) The ApexOS Project";
-    FontDraw(s, sf, W / 2 - FontMeasure(sf, copy) / 2, gy + ph + 24, copy, RGB(0, 0, 0));
-    GdiSetClip(s, NULL);
-    ApxwPresent(s, full);
-
-    RECT in = InflateRectR(bar, -2);
-    LONG blk = 9, gap = 2, slots = (in.right - in.left) / (blk + gap);
+    ULONGLONG start = KeQueryTickCount();
     ULONG frame = 0;
     while (SplashRunning) {
-        if (!wordsDone && frame % 6 == 5 && (wordsDone = ClassicWords(s, &words, frame > 120))) DisplayTakenOver = TRUE;
-        if (DisplayTakenOver || (frame && frame % 15 == 0)) { DisplayTakenOver = FALSE; GdiSetClip(s, NULL); ApxwPresent(s, full); }
-        /* fills over about ten seconds, then again */
-        LONG filled = (LONG)((frame / 5) % (ULONG)(slots + 4));
-        GdiFillRect(s, in, RGB(232, 232, 232));
-        for (LONG k = 0; k < MIN(filled, slots); k++) GdiFillRect(s, MakeRect(in.left + k * (blk + gap), in.top, blk, in.bottom - in.top), RGB(16, 50, 190));
-        ApxwPresent(s, in);
+        ULONG ms = (ULONG)(KeQueryTickCount() - start);
+        BOOLEAN whole = frame == 0 || DisplayTakenOver || frame % 45 == 0 || ms < 800;
+        DisplayTakenOver = FALSE;
+        GdiSetClip(s, NULL);
+        RECT band = SceneSplashDraw(s, Style, ms);
+        ApxwPresent(s, whole ? full : band);
+        frame++;
+        KeSleepMs(30);
+    }
+}
+
+/* Classic: the pixel mark and name on the dithered slate, the striped band, a grey status strip */
+static VOID ClassicSplash(VOID)
+{
+    PSURFACE s = Apxw.Back;
+    LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
+    RECT full = { 0, 0, W, H };
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
+    GdiSetClip(s, NULL);
+    SceneDrawBack(s, SCENE_CLASSIC, W, H, 0);
+    LONG cells = 32, blk = H >= 700 ? 5 : 4, ls = cells * blk, ly = H / 2 - ls / 2 - 90;
+    ScenePixelImage(s, mark, cx - ls / 2, ly, cells, blk);
+    PAPXFONT f = Apxw.FontUiBold;
+    LONG sc = 4, nw = ScenePixelWidth(f, "ApexOS", sc);
+    ScenePixelText(s, f, cx - nw / 2, ly + ls + 18, "ApexOS", sc, RGB(255, 255, 255), RGB(16, 32, 56));
+    if (SplashEdition) {
+        LONG ew = ScenePixelWidth(f, SplashEdition, 2);
+        ScenePixelText(s, f, cx - ew / 2, ly + ls + 18 + f->LineHeight * sc + 6, SplashEdition, 2, RGB(250, 210, 80), RGB(16, 32, 56));
+    }
+    RECT stripe = MakeRect(0, H - 58, W, 12), strip = MakeRect(0, H - 46, W, 46);
+    GdiFillRect(s, strip, RGB(192, 192, 192));
+    SceneBevel(s, strip, TRUE);
+    RECT well = MakeRect(10, strip.top + 10, W / 2, 26);
+    GdiFillRect(s, well, RGB(192, 192, 192));
+    SceneBevel(s, well, FALSE);
+    RECT bar = MakeRect(W - 10 - 220, strip.top + 10, 220, 26);
+    GdiSetClip(s, NULL);
+    ApxwPresent(s, full);
+    ULONGLONG start = KeQueryTickCount();
+    ULONG frame = 0;
+    while (SplashRunning) {
+        ULONG ms = (ULONG)(KeQueryTickCount() - start);
+        if (DisplayTakenOver || (frame && frame % 45 == 0)) { DisplayTakenOver = FALSE; GdiSetClip(s, NULL); ApxwPresent(s, full); }
+        SceneClassicStripe(s, stripe, ms);
+        GdiFillRect(s, InflateRectR(well, -2), RGB(192, 192, 192));
+        CHAR t[96];
+        strcpy(t, SplashNote[0] ? SplashNote : "Starting ApexOS...");
+        FontDraw(s, Apxw.FontUi, well.left + 8, well.top + 18, t, RGB(0, 0, 0));
+        SceneClassicBlocks(s, bar, ms, RGB(16, 40, 120));
+        ApxwPresent(s, MakeRect(0, stripe.top, W, H - stripe.top));
+        frame++;
+        KeSleepMs(30);
+    }
+}
+
+/* Classic Y2K (Apex Plus): a navy banner with a chrome swoosh, the name in white; a grey band below
+   with "Starting ApexOS..." and a sunken bar that fills with blocks */
+static VOID Y2kSplash(VOID)
+{
+    PSURFACE s = Apxw.Back;
+    LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
+    RECT full = { 0, 0, W, H };
+    LONG bh = H * 60 / 100;
+    GdiSetClip(s, NULL);
+    GDI_GRADIENT g = { 0 };
+    g.Count = 3; g.Angle = 100;
+    g.Color[0] = RGB(6, 18, 70); g.Color[1] = RGB(18, 60, 150); g.Color[2] = RGB(52, 120, 210);
+    g.Pos[0] = 0; g.Pos[1] = 550; g.Pos[2] = 1000;
+    GdiGradient(s, MakeRect(0, 0, W, bh), 0, &g);
+    /* the swoosh: thin chrome curves sweeping up across the banner */
+    for (int k = 0; k < 6; k++)
+        for (LONG x = 0; x < W; x += 2) {
+            LONG y = bh - bh / 5 - k * 7 - (LONG)((LONGLONG)bh * 45 / 100 * GdiSin((LONG)(x * 400 / MAX(W, 1)) + 60) / 4096 / 1) + k * k;
+            GdiFillRect(s, MakeRect(x, y, 2, 1), ARGB(k == 2 ? 150 : 60 - k * 6, 230, 240, 255));
+        }
+    GdiSoftGlow(s, W * 3 / 4, bh / 3, W / 3, ARGB(50, 160, 200, 255));
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
+    PAPXFONT big = BigFont(H >= 700 ? 48 : 40, TRUE);
+    if (!big) big = Apxw.FontDisplay;
+    LONG nw = FontMeasure(big, "ApexOS"), lw = 84 + 20 + nw, lx = cx - lw / 2, ly = bh / 2 - 56;
+    if (mark) GdiDrawImageScaled(s, mark, MakeRect(lx, ly, 84, 84), 255);
+    FontDrawGlow(s, big, lx + 104, ly + 58, "ApexOS", RGB(255, 255, 255), ARGB(120, 0, 0, 40));
+    if (SplashEdition) FontDraw(s, Apxw.FontUiBold, lx + 106, ly + 84, SplashEdition, RGB(240, 200, 90));
+    FontDraw(s, Apxw.FontSmall, W - 196, bh - 16, "Apex Technology - Classic Y2K", RGB(170, 195, 235));
+    GdiFillRect(s, MakeRect(0, bh, W, 2), RGB(255, 255, 255));
+    GdiFillRect(s, MakeRect(0, bh + 2, W, 3), RGB(240, 190, 60));
+    GdiFillRect(s, MakeRect(0, bh + 5, W, H - bh - 5), RGB(212, 208, 200));
+    PCSTR start = "Starting ApexOS...";
+    LONG pw = W * 30 / 100, sw = FontMeasure(Apxw.FontUi, start), gx = cx - (sw + 14 + pw) / 2, gy = bh + (H - bh) / 2 - 20;
+    FontDraw(s, Apxw.FontUi, gx, gy + 15, start, RGB(0, 0, 0));
+    RECT bar = MakeRect(gx + sw + 14, gy, pw, 20);
+    FontDraw(s, Apxw.FontSmall, cx - FontMeasure(Apxw.FontSmall, "Copyright (C) The ApexOS Project") / 2, H - 22, "Copyright (C) The ApexOS Project", RGB(80, 80, 80));
+    ApxwPresent(s, full);
+    ULONG frame = 0;
+    while (SplashRunning) {
+        if (DisplayTakenOver || (frame && frame % 45 == 0)) { DisplayTakenOver = FALSE; GdiSetClip(s, NULL); ApxwPresent(s, full); }
+        GdiFillRect(s, bar, RGB(255, 255, 255));
+        SceneBevel(s, bar, FALSE);
+        RECT in = InflateRectR(bar, -3);
+        LONG blk = 8, gap = 2, slots = (in.right - in.left) / (blk + gap), filled = (LONG)(frame / 4) % (slots + 6);
+        for (LONG k = 0; k < MIN(filled, slots); k++) GdiFillRect(s, MakeRect(in.left + k * (blk + gap), in.top, blk, in.bottom - in.top), RGB(16, 48, 160));
+        ApxwPresent(s, bar);
         if (SplashNote[0]) {
-            RECT note = MakeRect(0, by - stripe - 30, W, 26);
-            GdiFillRect(s, note, RGB(255, 255, 255));
-            CHAR t[96];
-            strcpy(t, SplashNote);
-            FontDraw(s, sf, W / 2 - FontMeasure(sf, t) / 2, note.top + 18, t, RGB(0, 0, 0));
+            RECT note = MakeRect(0, bar.bottom + 10, W, 24);
+            GdiFillRect(s, note, RGB(212, 208, 200));
+            NoteLine(s, W, note.top + 17, RGB(0, 0, 0));
             ApxwPresent(s, note);
         }
         frame++;
@@ -682,94 +761,54 @@ static VOID ClassicSplash(VOID)
     }
 }
 
-/*
- * The other boot screens (Milestone 26), all on black:
- *   Aero (Windows 7): four coloured lights swirl in and become the glowing logo, "Starting ApexOS" under it
- *   Metro Classic (Windows 8): the logo, and dots chasing round a ring under it
- *   Metro 2015 (Windows 10): the same, the logo smaller and higher, the dots further down
- *   Fluent (Windows 11): the logo, and an arc turning under it
- */
-static VOID SplashDots(PSURFACE s, LONG cx, LONG cy, LONG R, ULONG Ms)
-{
-    ULONG t = Ms % 2200;
-    for (int i = 0; i < 5; i++) {
-        LONG p = (LONG)t - i * 120;
-        if (p < 0 || p > 1700) continue;
-        LONG u = p * 1024 / 1700, ang = u + 768 - 150 * GdiSin(u) / 4096;
-        LONG x = cx + R * GdiCos(ang) / 4096, y = cy + R * GdiSin(ang) / 4096;
-        ULONG a = p > 1500 ? (ULONG)(1700 - p) * 255 / 200 : 255;
-        GdiRoundRect(s, MakeRect(x - 2, y - 2, 5, 5), 2, ARGB(a, 255, 255, 255), ARGB(a, 255, 255, 255));
-    }
-}
-static VOID SplashArc(PSURFACE s, LONG cx, LONG cy, LONG R, ULONG Ms)
-{
-    LONG start = (LONG)(Ms % 1000) * 1024 / 1000;
-    LONG len = 120 + (LONG)(380 * (GdiSin((LONG)(Ms % 1600) * 1024 / 1600) + 4096) / 8192);
-    for (LONG k = 0; k <= len; k += 6) {
-        LONG ang = start + k, x = cx + R * GdiCos(ang) / 4096, y = cy + R * GdiSin(ang) / 4096;
-        GdiRoundRect(s, MakeRect(x - 2, y - 2, 4, 4), 2, RGB(255, 255, 255), RGB(255, 255, 255));
-    }
-}
-
-static VOID ModernSplash(ULONG Style)
+/* Classic 80s (Apex Plus): black, cyan, magenta and white - big pixel letters, a ruled band above and
+   below, LOADING with dots and a blinking block cursor */
+static VOID EightiesSplash(VOID)
 {
     PSURFACE s = Apxw.Back;
     LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
     RECT full = { 0, 0, W, H };
-    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
-    LONG logo = Style == BS_METRO8 ? 128 : Style == BS_METRO10 ? 104 : Style == BS_FLUENT ? 96 : 112;
-    LONG ly = Style == BS_METRO10 ? H / 2 - 150 : Style == BS_AERO ? H / 2 - 110 : H / 2 - 120;
-    LONG sy = Style == BS_METRO10 ? H / 2 + 130 : H / 2 + 90;          /* the spinner */
-    RECT stage = MakeRect(0, ly - 80, W, sy + 60 - (ly - 80));
+    static const ULONG cga[3] = { RGB(85, 255, 255), RGB(255, 85, 255), RGB(255, 255, 255) };
     GdiSetClip(s, NULL);
     GdiFillRect(s, full, RGB(0, 0, 0));
+    for (int k = 0; k < 6; k++) {
+        GdiFillRect(s, MakeRect(0, 48 + k * 6, W, 3), cga[k % 3]);
+        GdiFillRect(s, MakeRect(0, H - 84 + k * 6, W, 3), cga[(k + 1) % 3]);
+    }
+    PAPXFONT f = Apxw.FontUiBold;
+    PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
+    LONG cells = 20, blk = 6, ls = cells * blk, ly = H / 2 - 190;
+    ScenePixelImage(s, mark, cx - ls / 2, ly, cells, blk);
+    LONG sc = H >= 700 ? 6 : 5, nw = ScenePixelWidth(f, "ApexOS", sc);
+    ScenePixelText(s, f, cx - nw / 2, ly + ls + 16, "ApexOS", sc, cga[0], cga[1]);
+    LONG ty = ly + ls + 16 + f->LineHeight * sc + 10;
+    if (SplashEdition) { LONG ew = ScenePixelWidth(f, SplashEdition, 2); ScenePixelText(s, f, cx - ew / 2, ty, SplashEdition, 2, cga[2], 0); }
+    PCSTR copy = "(C) The ApexOS Project";
+    ScenePixelText(s, f, cx - ScenePixelWidth(f, copy, 2) / 2, H - 140, copy, 2, cga[2], 0);
+    LONG lw = ScenePixelWidth(f, "LOADING....", 3);
+    RECT line = MakeRect(cx - lw / 2, ty + 56, lw + 40, f->LineHeight * 3 + 12);
     ApxwPresent(s, full);
     ULONGLONG start = KeQueryTickCount();
     ULONG frame = 0;
     while (SplashRunning) {
         ULONG ms = (ULONG)(KeQueryTickCount() - start);
-        if (DisplayTakenOver || (frame && frame % 15 == 0)) {
-            DisplayTakenOver = FALSE;
-            GdiSetClip(s, NULL);
-            GdiFillRect(s, full, RGB(0, 0, 0));
-            ApxwPresent(s, full);
+        if (DisplayTakenOver || (frame && frame % 45 == 0)) { DisplayTakenOver = FALSE; GdiSetClip(s, NULL); ApxwPresent(s, full); }
+        GdiFillRect(s, line, RGB(0, 0, 0));
+        CHAR t[16];
+        ULONG dots = (ms / 400) % 5;
+        strcpy(t, "LOADING");
+        for (ULONG k = 0; k < dots; k++) strcat(t, ".");
+        ScenePixelText(s, f, line.left, line.top, t, 3, cga[2], 0);
+        if ((ms / 500) & 1) GdiFillRect(s, MakeRect(line.left + ScenePixelWidth(f, t, 3), line.top + 8, 18, f->LineHeight * 3 - 10), cga[0]);
+        ApxwPresent(s, line);
+        if (SplashNote[0]) {
+            RECT note = MakeRect(0, line.bottom + 14, W, 26);
+            GdiFillRect(s, note, RGB(0, 0, 0));
+            NoteLine(s, W, note.top + 18, cga[0]);
+            ApxwPresent(s, note);
         }
-        GdiSetClip(s, &stage);
-        GdiFillRect(s, stage, RGB(0, 0, 0));
-        if (Style == BS_AERO) {
-            /* the lights: red, green, blue and yellow, circling in for 1.6 s, then the logo glowing */
-            static const ULONG lights[4] = { RGB(240, 70, 40), RGB(120, 200, 40), RGB(40, 140, 240), RGB(250, 200, 40) };
-            LONG lcx = cx, lcy = ly + logo / 2;
-            if (ms < 1600) {
-                LONG left = 1600 - (LONG)ms, r = 150 * left / 1600;
-                for (int i = 0; i < 4; i++) {
-                    LONG ang = i * 256 + (LONG)ms * 700 / 1000;
-                    LONG x = lcx + r * GdiCos(ang) / 4096, y = lcy + r * GdiSin(ang) / 4096 * 2 / 3;
-                    GdiSoftGlow(s, x, y, 26 + (1600 - left) / 60, (ULONG)(200 << 24) | (lights[i] & 0xFFFFFF));
-                    GdiSoftGlow(s, x, y, 8, ARGB(230, 255, 255, 255));
-                }
-            }
-            ULONG a = ms < 1300 ? 0 : MIN((ms - 1300) * 255 / 700, 255u);
-            if (a) {
-                ULONG pulse = 60 + (ULONG)(30 * (GdiSin((LONG)(ms % 2400) * 1024 / 2400) + 4096) / 8192);
-                GdiSoftGlow(s, lcx, lcy, logo, ARGB(pulse * a / 255, 60, 140, 255));
-                if (mark) GdiDrawImageScaled(s, mark, MakeRect(cx - logo / 2, ly, logo, logo), a);
-                PCSTR t = "Starting ApexOS";
-                LONG tw = FontMeasure(Apxw.FontDisplay, t);
-                FontDraw(s, Apxw.FontDisplay, cx - tw / 2, ly + logo + 70, t, ARGB(a, 255, 255, 255));
-            }
-        } else {
-            ULONG a = MIN(ms * 255 / 500, 255u);
-            if (mark) GdiDrawImageScaled(s, mark, MakeRect(cx - logo / 2, ly, logo, logo), a);
-            if (ms > 600) {
-                if (Style == BS_FLUENT) SplashArc(s, cx, sy, 16, ms);
-                else SplashDots(s, cx, sy, Style == BS_METRO8 ? 20 : 17, ms);
-            }
-        }
-        GdiSetClip(s, NULL);
-        ApxwPresent(s, stage);
         frame++;
-        KeSleepMs(25);
+        KeSleepMs(40);
     }
 }
 
@@ -821,22 +860,26 @@ static VOID ServerSplash(VOID)
     }
 }
 
+static volatile LONG PreviewStyle = -1;          /* Personalize's Preview of a boot screen (Milestone 39) */
 static VOID SplashThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
-    ULONG style = BootScreen();
+    ULONG style = PreviewStyle >= 0 ? (ULONG)PreviewStyle : BootScreen();
     CHAR ed[40];
     PCSTR edition = BootEdition(ed, sizeof(ed));
-    if (edition && !_stricmp(edition, "Server")) {      /* Server: its own, whatever the setting */
+    if (edition && !_stricmp(edition, "Server") && PreviewStyle < 0) {      /* Server: its own, whatever the setting */
         DbgPrint("Boot: boot screen Server\n");
         ServerSplash();
         KeSetEvent(&SplashStopped, 0, FALSE);
         return;
     }
     DbgPrint("Boot: boot screen %u\n", style);
+    SplashEdition = edition;
     if (style == BS_XP) XpSplash();
     else if (style == BS_CLASSIC) ClassicSplash();
-    else ModernSplash(style);
+    else if (style == BS_Y2K) Y2kSplash();
+    else if (style == BS_80S) EightiesSplash();
+    else SceneSplash(style);
     KeSetEvent(&SplashStopped, 0, FALSE);
 }
 
@@ -935,6 +978,21 @@ VOID ApxwStartSplash(VOID)
     if (setup) strcpy(SplashText, "Starting ApexOS Setup");
     PsCreateSystemThread(NULL, KeHasBootOption("/BOOTLOG") ? BootLogSplashThread : setup ? SetupSplashThread : SplashThread,
                          NULL, 13, "Splash");
+}
+
+/* a boot screen shown for Ms milliseconds on the running desktop (the caller draws the desktop again) */
+VOID ApxwPreviewSplash(ULONG Style, ULONG Ms)
+{
+    if (Style > BS_80S) return;
+    PreviewStyle = (LONG)Style;
+    SplashNote[0] = 0;
+    SplashRunning = TRUE;
+    KeInitializeEvent(&SplashStopped, NotificationEvent, FALSE);
+    if (!NT_SUCCESS(PsCreateSystemThread(NULL, SplashThread, NULL, 13, "Splash preview"))) { SplashRunning = FALSE; PreviewStyle = -1; return; }
+    KeSleepMs(Ms);
+    SplashRunning = FALSE;
+    KeWaitForSingleObject(&SplashStopped, Executive, KernelMode, FALSE, NULL);
+    PreviewStyle = -1;
 }
 
 VOID ApxwSplashStatus(PCSTR Text)

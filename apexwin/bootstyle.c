@@ -1,12 +1,13 @@
 /*
  * bootstyle.c - which boot screen and login screen ApexOS shows (Milestone 26).
  *
- *   Fluent        Windows 11's       (the default, like the Fluent theme)
- *   Metro Classic Windows 8's
- *   Metro 2015    Windows 10's
- *   Aero          Windows Vista / 7's
- *   Kid's Toy     after Windows XP's (our own toy-box look since Milestone 32)
- *   Classic       after Windows 2000's (Milestone 32)
+ *   Fluent        Bloom (the default, like the Fluent theme)       } Milestone 39: ApexOS's own
+ *   Metro         Stripes                                           } designs (scenes.c), each
+ *   Metro 2015    Panes                                             } only in the spirit of its
+ *   Aero          Glasswater                                        } era of Windows
+ *   Kid's Toy     our own toy box (Milestone 32)
+ *   Classic       Pixel: the 9x era's bevels and fat pixels
+ *   Classic Y2K, Classic 80s: boot screens that come with Apex Plus's themes
  *   (login only)  Match the theme: the default since Milestone 32
  *
  * logon.ini keeps "Match the theme" as LoginScreen=M (Milestone 32: an older file's 5 meant it,
@@ -20,9 +21,9 @@
  */
 #include "shell.h"
 
-PCSTR const ShScreenStyleNames[SCREEN_STYLES] = {
-    "Fluent - Windows 11 style", "Metro Classic - Windows 8 style", "Metro 2015 - Windows 10 style",
-    "Aero - Windows Vista/7 style", "Kid's Toy - after Windows XP", "Classic - after Windows 2000",
+/* Milestone 39: each family's screens are ApexOS's own designs (scenes.c), only in the spirit of an era */
+PCSTR const ShScreenStyleNames[BOOT_STYLES] = {
+    "Fluent", "Metro", "Metro 2015", "Aero", "Kid's Toy", "Classic", "Classic Y2K (Apex Plus)", "Classic 80s (Apex Plus)",
 };
 
 static const WCHAR LogonIni[] = L"C:\\ApexOS\\logon.ini";
@@ -39,7 +40,7 @@ static VOID ReadIni(BOOLEAN *Box, ULONG *Boot, ULONG *Login)
     for (ULONG i = 0; i < n; i++) {
         if (i && d[i - 1] != '\n') continue;
         if (i + 9 <= n && !_strnicmp(d + i, "Style=Box", 9)) *Box = TRUE;
-        if (i + 12 <= n && !_strnicmp(d + i, "BootScreen=", 11) && d[i + 11] >= '0' && d[i + 11] < '0' + SCREEN_STYLES) *Boot = (ULONG)(d[i + 11] - '0');
+        if (i + 12 <= n && !_strnicmp(d + i, "BootScreen=", 11) && d[i + 11] >= '0' && d[i + 11] < '0' + BOOT_STYLES) *Boot = (ULONG)(d[i + 11] - '0');
         if (i + 13 <= n && !_strnicmp(d + i, "LoginScreen=", 12)) login = d[i + 12];
         if (i + 15 <= n && !_strnicmp(d + i, "ScreenVersion=", 14)) v2 = TRUE;
     }
@@ -158,7 +159,8 @@ NTSTATUS ShSetBootScreenStyle(ULONG Style)
     if (ShEffectiveEdition() == ED_SERVER) return STATUS_NOT_SUPPORTED;
     BOOLEAN b;
     ULONG x, y;
-    Style = MIN(Style, SCREEN_STYLES - 1u);
+    Style = MIN(Style, BOOT_STYLES - 1u);
+    if (Style >= SCREEN_STYLES && !ShPlusHas(PLUS_THEMES)) return STATUS_NOT_SUPPORTED;   /* Apex Plus's */
     ReadIni(&b, &x, &y);
     NTSTATUS st = WriteIni(b, Style, y);
     if (!NT_SUCCESS(st)) return st;

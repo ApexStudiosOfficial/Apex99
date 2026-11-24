@@ -780,7 +780,10 @@ NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box);
 /* the boot screen's and login screen's looks (bootstyle.c, Milestone 26) */
 enum { SCREEN_FLUENT, SCREEN_METRO8, SCREEN_METRO10, SCREEN_AERO, SCREEN_XP, SCREEN_CLASSIC, SCREEN_STYLES,
        SCREEN_MATCH = SCREEN_STYLES };        /* login screen only: the theme's own (the default, Milestone 32) */
-extern PCSTR const ShScreenStyleNames[SCREEN_STYLES];
+enum { BOOT_Y2K = SCREEN_STYLES, BOOT_80S, BOOT_STYLES };   /* boot screens only, with Apex Plus's themes (Milestone 39) */
+extern PCSTR const ShScreenStyleNames[BOOT_STYLES];
+VOID     ShPreviewBootScreen(ULONG Style);        /* shell.c: the boot screen for a few seconds */
+VOID     ShPreviewLoginScreen(ULONG Style);       /* shell.c: the login screen for a few seconds */
 ULONG    ShBootScreenStyle(VOID);
 ULONG    ShLoginScreenStyle(VOID);                /* the look in use (SCREEN_MATCH worked out) */
 ULONG    ShLoginScreenChoice(VOID);               /* what's chosen: one of the looks, or SCREEN_MATCH */

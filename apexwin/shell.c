@@ -2960,6 +2960,40 @@ static VOID FullScreenMessage(BOOLEAN Restart, ULONG Ms)
     if (screen) GdiFreeSurface(screen);
 }
 
+/* Personalize's Preview of a boot screen (Milestone 39): five seconds of it, then back to the desktop */
+VOID ShPreviewBootScreen(ULONG Style)
+{
+    BOOLEAN cur = CursorVisible;
+    CursorVisible = FALSE;
+    HwCursorSync();
+    ApxwPreviewSplash(Style, 5000);
+    CursorVisible = cur;
+    HwCursorSync();
+    ShInvalidate(MakeRect(0, 0, W, H));
+}
+
+/* SCREENS LOGIN PREVIEW (Milestone 39): a login screen for five seconds. With no accounts yet (the
+   disc), two examples stand in while it shows. */
+VOID ShPreviewLoginScreen(ULONG Style)
+{
+    BOOLEAN cur = CursorVisible, fake = ShAccountCount == 0;
+    CursorVisible = FALSE;
+    HwCursorSync();
+    if (fake) {
+        memset(ShAccounts, 0, 2 * sizeof(SH_ACCOUNT));
+        strcpy(ShAccounts[0].Name, "ApexOS"); ShAccounts[0].Admin = TRUE; strcpy(ShAccounts[0].Hash, "example"); ShAccounts[0].Picture = 1;
+        strcpy(ShAccounts[1].Name, "Guest"); ShAccounts[1].Picture = 3;
+        ShAccountCount = 2;
+    }
+    LogonPaintPreview(Apxw.Back, W, H, FALSE, Style);
+    ApxwPresent(Apxw.Back, MakeRect(0, 0, W, H));
+    KeSleepMs(5000);
+    if (fake) { ShAccountCount = 0; memset(ShAccounts, 0, 2 * sizeof(SH_ACCOUNT)); }
+    CursorVisible = cur;
+    HwCursorSync();
+    ShInvalidate(MakeRect(0, 0, W, H));
+}
+
 /* Personalize's Preview: the screen for three seconds, then back to the desktop */
 VOID ShPreviewExitScreen(ULONG Style, BOOLEAN Restart)
 {

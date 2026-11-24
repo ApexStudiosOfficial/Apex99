@@ -6,13 +6,17 @@
  * shell.c paints it instead of the desktop while it's up and sends it the
  * keyboard and mouse.
  *
- * Milestone 26: five looks (Personalize > Login screen, bootstyle.c):
- *   Aero        Windows 7's: account tiles on the logon picture, the brand along the bottom
- *   Kid's Toy   Windows XP's: blue bands, the logo on the left, the accounts listed on the right
- *   Metro Classic  Windows 8's: a lock screen with a big clock, then a coloured sign-in screen
- *   Metro 2015  Windows 10's: the lock screen, then a blurred one with a round account picture
- *   Fluent      Windows 11's: the clock centred at the top, then the same, rounder
- * The lock screen goes up when you click or press a key, like Windows 8 to 11.
+ * Milestone 26: five looks (Personalize > Login screen, bootstyle.c); Milestone 39 redrew them as
+ * ApexOS's own designs (scenes.c), keeping only the spirit of each era:
+ *   Aero        Glasswater: the accounts on a glass panel, a glass strip along the bottom, the time
+ *               on a glass chip, round glass power buttons
+ *   Kid's Toy   our own toy box over rolling hills (Milestone 32)
+ *   Metro       Stripes: the time on a flat block in the top right, the accounts as square tiles
+ *   Metro 2015  Panes: the time on a dark pane in the top left, the accounts down a pane on the left
+ *   Fluent      Bloom: the time at the left by an accent bar, the account on a frosted card, the
+ *               others as chips along the bottom
+ *   Classic     Pixel: a grey panel on the dithered slate, a striped sidebar, the accounts in rows
+ * The lock screen goes up when you click or press a key (Metro, Metro 2015 and Fluent).
  */
 #include "shell.h"
 #include "fp_codec.h"
@@ -62,16 +66,21 @@ static ULONGLONG LiftStart;         /* ...and going up since then */
 static BOOLEAN Modern(VOID) { return LStyle == SCREEN_METRO8 || LStyle == SCREEN_METRO10 || LStyle == SCREEN_FLUENT; }
 static BOOLEAN Rounded(VOID) { return LStyle == SCREEN_METRO10 || LStyle == SCREEN_FLUENT; }  /* Windows 10 / 11's sign-in */
 static BOOLEAN ListAlways(VOID) { return LStyle == SCREEN_XP || LStyle == SCREEN_CLASSIC || Rounded(); }   /* the accounts stay listed */
-/* Classic (Milestone 32): Windows 2000's dialog on its blue desktop, the accounts in a list inside it */
-#define CL_TILE_W 104
-#define CL_TILE_H 88
+/* Classic (Milestone 39): a grey panel on the dithered slate - a striped sidebar with the pixel mark on
+   the left, the accounts as rows in a sunken list on the right, the password under it */
+#define CL_SIDE 132
 static RECT ClassicDlg(VOID)
 {
-    LONG n = MAX((LONG)ShAccountCount, 1), rows = (n + 3) / 4;
-    LONG h = 20 + 72 + 30 + rows * CL_TILE_H + 12 + 46 + 52;
-    return MakeRect(SW / 2 - 250, SH / 2 - h / 2, 500, h);
+    LONG n = MAX((LONG)ShAccountCount, 1);
+    LONG h = MAX(23 + 54 + MIN(n, 6) * 30 + 10 + 46 + 56, 316);        /* tall enough for the sidebar */
+    return MakeRect(SW / 2 - 260, SH / 2 - h / 2, 520, h);
 }
-static RECT ClassicList(VOID) { RECT d = ClassicDlg(); LONG rows = (MAX((LONG)ShAccountCount, 1) + 3) / 4; return MakeRect(d.left + 16, d.top + 3 + 20 + 72 + 26, d.right - d.left - 32, rows * CL_TILE_H + 8); }
+static RECT ClassicList(VOID)
+{
+    RECT d = ClassicDlg();
+    LONG n = MAX((LONG)ShAccountCount, 1);
+    return MakeRect(d.left + 3 + CL_SIDE + 14, d.top + 23 + 46, d.right - d.left - CL_SIDE - 34, MIN(n, 6) * 30 + 6);
+}
 /* Kid's Toy (Milestone 32): a toy box of chunky tiles on a sky over rolling hills */
 #define TOY_TILE 124
 #define TOY_GAP  14
@@ -83,6 +92,9 @@ static RECT ToyCard(VOID)
 }
 
 /* ------------------------------------------------------------ layout */
+#define M10_SIDE 300                                       /* Metro 2015: the accounts' pane on the left */
+static LONG CX(VOID) { return LStyle == SCREEN_METRO10 ? M10_SIDE + (SW - M10_SIDE) / 2 : SW / 2; }   /* where the account is centred */
+#define CL_ROW 30                                          /* Classic: a row in the accounts list */
 static RECT TileRect(int i)
 {
     LONG n = (LONG)ShAccountCount;
@@ -92,8 +104,12 @@ static RECT TileRect(int i)
         LONG x0 = SW / 2 - (inRow * TOY_TILE + (inRow - 1) * TOY_GAP) / 2;
         return MakeRect(x0 + (i % 4) * (TOY_TILE + TOY_GAP), c.top + 66 + row * (TOY_TILE + TOY_GAP), TOY_TILE, TOY_TILE);
     }
-    if (LStyle == SCREEN_CLASSIC) { RECT l = ClassicList(); return MakeRect(l.left + 6 + (i % 4) * (CL_TILE_W + 6), l.top + 4 + (i / 4) * CL_TILE_H, CL_TILE_W, CL_TILE_H); }
-    if (Rounded()) return MakeRect(16, SH - 76 - (n - i) * 56, 260, 50);   /* the bottom-left corner */
+    if (LStyle == SCREEN_CLASSIC) { RECT l = ClassicList(); return MakeRect(l.left + 3, l.top + 3 + i * CL_ROW, l.right - l.left - 6, CL_ROW); }
+    if (LStyle == SCREEN_METRO10) return MakeRect(14, 96 + i * 60, M10_SIDE - 28, 54);                    /* down the pane */
+    if (LStyle == SCREEN_FLUENT) {                                                                        /* chips along the bottom */
+        LONG w = 196, gap = 10, total = n * w + (n - 1) * gap;
+        return MakeRect(SW / 2 - total / 2 + i * (w + gap), SH - 96, w, 50);
+    }
     LONG total = n * TILE_W + (n - 1) * TILE_GAP;
     return MakeRect(SW / 2 - total / 2 + i * (TILE_W + TILE_GAP), SH / 2 - 120, TILE_W, TILE_H);
 }
@@ -103,7 +119,8 @@ static RECT BigPicRect(VOID)
     case SCREEN_XP: { RECT t = TileRect(Chosen); return MakeRect(t.left + 22, t.top + 12, 80, 80); }
     case SCREEN_CLASSIC: return MakeRect(0, 0, 0, 0);                     /* the list is the pictures */
     case SCREEN_METRO8: return MakeRect(SW / 2 - 236, SH / 2 - 96, 192, 192);
-    case SCREEN_METRO10: case SCREEN_FLUENT: return MakeRect(SW / 2 - 96, SH / 2 - 220, 192, 192);
+    case SCREEN_METRO10: return MakeRect(CX() - 84, SH / 2 - 210, 168, 168);
+    case SCREEN_FLUENT: return MakeRect(SW / 2 - 64, SH / 2 - 236, 128, 128);
     default: return MakeRect(SW / 2 - 64, SH / 2 - 170, 128, 128);
     }
 }
@@ -111,9 +128,10 @@ static RECT PwRect(VOID)
 {
     switch (LStyle) {
     case SCREEN_XP: { RECT c = ToyCard(); return MakeRect(SW / 2 - 130, c.bottom - 56, 220, 30); }
-    case SCREEN_CLASSIC: { RECT l = ClassicList(), d = ClassicDlg(); return MakeRect(d.left + 120, l.bottom + 14, 250, 22); }
+    case SCREEN_CLASSIC: { RECT l = ClassicList(), d = ClassicDlg(); return MakeRect(l.left + 80, l.bottom + 14, d.right - 16 - l.left - 80, 22); }
     case SCREEN_METRO8: { RECT p = BigPicRect(); return MakeRect(p.right + 22, p.top + 104, 238, 32); }
-    case SCREEN_METRO10: case SCREEN_FLUENT: return MakeRect(SW / 2 - 150, SH / 2 + 50, 264, 34);
+    case SCREEN_METRO10: return MakeRect(CX() - 150, SH / 2 + 30, 264, 36);
+    case SCREEN_FLUENT: return MakeRect(SW / 2 - 140, SH / 2 - 20, 244, 38);
     default: return MakeRect(SW / 2 - 116, SH / 2 + 44, 220, 30);
     }
 }
@@ -126,21 +144,24 @@ static RECT GoRect(VOID)
                               : MakeRect(SW / 2 + FontMeasure(Apxw.FontUi, "Click the arrow to start") / 2 - 10, p.top - 2, 34, 34);
     case SCREEN_CLASSIC: { RECT d = ClassicDlg(); return MakeRect(d.right - 16 - 104 - 8 - 92 - 8 - 80, d.bottom - 40, 80, 24); }   /* OK */
     case SCREEN_METRO8: return pw ? MakeRect(p.right, p.top, 32, 32) : MakeRect(p.left, p.top, 110, 32);
-    case SCREEN_METRO10: case SCREEN_FLUENT: return pw ? MakeRect(p.right, p.top, 36, 34) : MakeRect(SW / 2 - 60, p.top, 120, 34);
+    case SCREEN_METRO10: return pw ? MakeRect(p.right, p.top, 36, 36) : MakeRect(CX() - 70, p.top, 140, 36);
+    case SCREEN_FLUENT: return pw ? MakeRect(p.right, p.top, 36, 38) : MakeRect(SW / 2 - 70, p.top, 140, 38);
     default: return pw ? MakeRect(SW / 2 + 110, SH / 2 + 44, 30, 30) : MakeRect(SW / 2 - 15, SH / 2 + 44, 30, 30);
     }
 }
-static RECT OptionsRect(VOID) { RECT g = GoRect(); LONG w = FontMeasure(Apxw.FontUi, "Sign-in options"); return MakeRect(SW / 2 - w / 2, g.bottom + 14, w, 22); }
+static RECT OptionsRect(VOID) { RECT g = GoRect(); LONG w = FontMeasure(Apxw.FontUi, "Sign-in options"); return MakeRect(CX() - w / 2, g.bottom + 14, w, 22); }
 static RECT SwitchRect(VOID)
 {
     if (LStyle == SCREEN_METRO8) { RECT p = BigPicRect(); return MakeRect(p.left - 64, p.top + 76, 40, 40); }  /* the back arrow */
     return MakeRect(SW / 2 - 64, SH / 2 + 126, 128, 30);
 }
+/* Aero: two glass buttons in the strip along the bottom */
+#define AERO_STRIP 64
 static RECT RestartRect(VOID)
 {
     if (LStyle == SCREEN_XP) return MakeRect(0, 0, 0, 0);
     if (LStyle == SCREEN_CLASSIC) { RECT d = ClassicDlg(); return MakeRect(d.right - 16 - 104 - 8 - 92, d.bottom - 40, 92, 24); }
-    if (LStyle == SCREEN_AERO) return MakeRect(SW - 70, SH - 54, 26, 34);
+    if (LStyle == SCREEN_AERO) return MakeRect(SW - 110, SH - AERO_STRIP / 2 - 19, 38, 38);
     if (Modern()) return MakeRect(SW - 112, SH - 64, 40, 40);
     return MakeRect(SW - 222, SH - 52, 100, 30);
 }
@@ -148,7 +169,7 @@ static RECT ShutRect(VOID)
 {
     if (LStyle == SCREEN_XP) return MakeRect(24, SH - 66, 190, 46);
     if (LStyle == SCREEN_CLASSIC) { RECT d = ClassicDlg(); return MakeRect(d.right - 16 - 104, d.bottom - 40, 104, 24); }
-    if (LStyle == SCREEN_AERO) return MakeRect(SW - 114, SH - 54, 44, 34);
+    if (LStyle == SCREEN_AERO) return MakeRect(SW - 62, SH - AERO_STRIP / 2 - 19, 38, 38);
     if (Modern()) return MakeRect(SW - 64, SH - 64, 40, 40);
     return MakeRect(SW - 116, SH - 52, 100, 30);
 }
@@ -160,46 +181,34 @@ static BOOLEAN ShowSwitch(VOID)
 }
 
 /* ------------------------------------------------------------ painting */
-/* The Welcome screen's own picture (\SystemRoot\WEB\LOGON.JPG, like Windows 7's logon background):
-   made at 16:10, cropped to the screen's shape and scaled to its size, again when the size changes */
-static PVOID PicData;
-static ULONG PicSize;
-static BOOLEAN PicTried;
-static PSURFACE Pic;
+static VOID ClockText(PCHAR Time, ULONG TSize, PCHAR Date, ULONG DSize);
+static ULONG Metro8Color(VOID);
+static ULONG Ms(VOID) { return (ULONG)ShTicks(); }
 
-static PSURFACE LogonPicture(VOID)
+/* Aero (Milestone 39): Glasswater (scenes.c), a glass strip along the bottom with the mark and the
+   edition on the left, and the time on a glass chip in the top right */
+static VOID GlassChip(PSURFACE s, RECT r, LONG Radius)
 {
-    if (Pic && Pic->Width == SW && Pic->Height == SH) return Pic;
-    if (Pic) { GdiFreeSurface(Pic); Pic = NULL; }
-    if (!PicTried) {
-        PicTried = TRUE;
-        NTSTATUS st = IoReadWholeFile(L"\\SystemRoot\\WEB\\LOGON.JPG", &PicData, &PicSize);
-        if (!NT_SUCCESS(st)) { PicData = NULL; DbgPrint("Logon: no WEB\\LOGON.JPG (%x)\n", st); }
-    }
-    if (PicData) {
-        Pic = ImgDecodePictureCover(PicData, PicSize, SW, SH);
-        if (!Pic) DbgPrint("Logon: LOGON.JPG can't be read (%s)\n", ApxImageError());
-    }
-    return Pic;
+    GdiRoundRect(s, r, Radius, ARGB(70, 160, 220, 255), ARGB(30, 60, 140, 200));
+    GdiRoundRect(s, MakeRect(r.left + 2, r.top + 1, r.right - r.left - 4, (r.bottom - r.top) / 2), Radius - 1, ARGB(60, 255, 255, 255), ARGB(5, 255, 255, 255));
+    GdiRoundFrame(s, r, Radius, ARGB(120, 190, 235, 255));
 }
-
 static VOID Background(PSURFACE s)
 {
-    PSURFACE pic = LogonPicture();
-    if (pic) GdiCopySurface(s, pic, MakeRect(0, 0, SW, SH));
-    else {                                       /* no picture: the blurred desktop background, darkened */
-        if (Apxw.WallBlur) GdiCopySurface(s, Apxw.WallBlur, MakeRect(0, 0, SW, SH));
-        else GdiFillRect(s, MakeRect(0, 0, SW, SH), RGB(10, 40, 90));
-        GdiGradientRect(s, MakeRect(0, 0, SW, SH), ARGB(150, 4, 24, 60), ARGB(190, 2, 10, 30));
-        GdiSoftGlow(s, SW / 2, SH / 2 - 60, SW / 3, ARGB(50, 60, 150, 255));
-    }
-    /* the brand along the bottom, like Windows 7's: the orb and "ApexOS Ultimate" */
+    SceneDrawBack(s, SCENE_AERO, SW, SH, 0);
+    RECT strip = MakeRect(0, SH - AERO_STRIP, SW, AERO_STRIP);
+    GdiGradientRect(s, strip, ARGB(70, 120, 200, 255), ARGB(110, 0, 12, 30));
+    GdiFillRect(s, MakeRect(0, strip.top, SW, 1), ARGB(110, 200, 240, 255));
     PCSTR brand = ShEditionName();
-    LONG bw = 40 + FontMeasure(Apxw.FontDisplay, brand);
-    LONG bx = SW / 2 - bw / 2, by = SH - 58;
-    GdiSoftGlow(s, SW / 2, by + 16, bw * 3 / 4, ARGB(40, 90, 170, 255));
-    GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(bx, by, 32, 32), 255);
-    FontDrawGlow(s, Apxw.FontDisplay, bx + 40, by + 26, brand, RGB(240, 248, 255), ARGB(110, 0, 20, 60));
+    GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(24, strip.top + 16, 32, 32), 255);
+    FontDrawGlow(s, Apxw.FontDisplay, 66, strip.top + 41, brand, RGB(235, 248, 255), ARGB(90, 0, 30, 60));
+    CHAR t[16], d[48];
+    ClockText(t, sizeof(t), d, sizeof(d));
+    LONG dw = MAX(FontMeasure(Apxw.FontUi, d), FontMeasure(Apxw.FontDisplay, t)) + 32;
+    RECT chip = MakeRect(SW - dw - 24, 22, dw, 60);
+    GlassChip(s, chip, 10);
+    FontDraw(s, Apxw.FontDisplay, chip.left + 16, chip.top + 30, t, RGB(255, 255, 255));
+    FontDraw(s, Apxw.FontUi, chip.left + 16, chip.top + 50, d, RGB(190, 230, 245));
 }
 
 static VOID Picture(PSURFACE s, RECT r, int Account, BOOLEAN Hot)
@@ -226,9 +235,9 @@ static VOID GlassButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot)
 static VOID ClassicButton(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Default, BOOLEAN Hot)
 {
     UNREFERENCED_PARAMETER(Hot);
-    GdiFillRect(s, r, RGB(212, 208, 200));
+    GdiFillRect(s, r, LStyle == SCREEN_CLASSIC && !BoxMode ? RGB(192, 192, 192) : RGB(212, 208, 200));
     if (Default) { GdiRoundFrame(s, r, 0, RGB(0, 0, 0)); r = InflateRectR(r, -1); }
-    StyBevel(s, r, TRUE);
+    if (LStyle == SCREEN_CLASSIC && !BoxMode) SceneBevel(s, r, TRUE); else StyBevel(s, r, TRUE);
     LONG w = FontMeasure(Apxw.FontUi, Text);
     FontDraw(s, Apxw.FontUi, (r.left + r.right) / 2 - w / 2, r.top + (r.bottom - r.top) / 2 + 5, Text, RGB(0, 0, 0));
 }
@@ -280,32 +289,6 @@ static VOID RoundPicture(PSURFACE s, RECT r, int Account)
             ULONG p = s->Bits[py * s->Stride + px], c = RoundTmp->Bits[(py - r.top) * RoundTmp->Stride + (px - r.left)];
             s->Bits[py * s->Stride + px] = 0xFF000000 | ShMix(p, c, a);
         }
-}
-
-/* the spinners: Windows 8 and 10's dots chasing round a ring, Windows 11's turning arc */
-static VOID Dots(PSURFACE s, LONG cx, LONG cy, LONG R, ULONG Color)
-{
-    ULONG t = (ULONG)(ShTicks() % 2200);
-    for (int i = 0; i < 5; i++) {
-        LONG p = (LONG)t - i * 120;
-        if (p < 0 || p > 1700) continue;
-        LONG u = p * 1024 / 1700;                          /* 0..1024 of the trip */
-        LONG ang = u + 768 - 150 * GdiSin(u) / 4096;     /* slow at the top, quick at the bottom */
-        LONG x = cx + R * GdiCos(ang) / 4096, y = cy + R * GdiSin(ang) / 4096;
-        ULONG a = p > 1500 ? (ULONG)(1700 - p) * 255 / 200 : 255;
-        GdiRoundRect(s, MakeRect(x - 2, y - 2, 5, 5), 2, (a << 24) | (Color & 0xFFFFFF), (a << 24) | (Color & 0xFFFFFF));
-    }
-}
-static VOID Arc(PSURFACE s, LONG cx, LONG cy, LONG R, ULONG Color)
-{
-    ULONG t = (ULONG)(ShTicks() % 1600);
-    LONG start = (LONG)(ShTicks() % 1000) * 1024 / 1000;
-    LONG len = 120 + (LONG)(380 * (GdiSin((LONG)t * 1024 / 1600) + 4096) / 8192);
-    for (LONG k = 0; k <= len; k += 6) {
-        LONG ang = start + k;
-        LONG x = cx + R * GdiCos(ang) / 4096, y = cy + R * GdiSin(ang) / 4096;
-        GdiRoundRect(s, MakeRect(x - 2, y - 2, 4, 4), 2, Color, Color);
-    }
 }
 
 /* small white glyphs for the corner buttons */
@@ -375,18 +358,32 @@ static VOID PaintCurtain(PSURFACE s, LONG Off)
     ClockText(t, sizeof(t), d, sizeof(d));
     RECT old = s->Clip;
     GdiSetClip(s, &v);
-    if (LStyle == SCREEN_FLUENT) {                          /* centred near the top, the date under it */
-        LONG tw = BigTextWidth(t, 16), y = SH / 7 - Off;
-        GdiSoftGlow(s, SW / 2, y + 80, tw / 2 + 60, ARGB(40, 0, 0, 0));
-        BigText(s, SW / 2 - tw / 2, y, t, 16, RGB(255, 255, 255));
-        LONG dw = BigTextWidth(d, 5);
-        BigText(s, SW / 2 - dw / 2, y + 168, d, 5, RGB(255, 255, 255));
-    } else {                                                /* the bottom-left corner */
-        LONG x = LStyle == SCREEN_METRO8 ? 60 : 44, y = SH - (LStyle == SCREEN_METRO8 ? 262 : 250) - Off;
-        GdiSoftGlow(s, x + 160, y + 120, 260, ARGB(45, 0, 0, 0));
+    LONG tw = BigTextWidth(t, 16), dw = BigTextWidth(d, 5);
+    if (LStyle == SCREEN_FLUENT) {                          /* the left, half way down, an accent bar beside it */
+        LONG x = SW / 12 + 18, y = SH / 2 - 130 - Off;
+        GdiSoftGlow(s, x + tw / 2, y + 110, tw / 2 + 90, ARGB(50, 0, 0, 0));
+        GdiRoundRect(s, MakeRect(x - 22, y + 30, 5, 190), 2, ShColors.Accent, ShColors.Accent);
         BigText(s, x, y, t, 16, RGB(255, 255, 255));
-        BigText(s, x + 6, y + 166, d, LStyle == SCREEN_METRO8 ? 6 : 7, RGB(255, 255, 255));
+        BigText(s, x + 4, y + 168, d, 5, RGB(235, 238, 245));
+    } else if (LStyle == SCREEN_METRO8) {                   /* a flat block of colour in the top right holding the time */
+        RECT blk = MakeRect(SW - MAX(tw, dw) - 100, 50 - Off, MAX(tw, dw) + 60, 250);
+        GdiFillRect(s, blk, (Metro8Color() & 0xFFFFFF) | 0xE6000000);
+        GdiFillRect(s, MakeRect(blk.left, blk.bottom - 6, blk.right - blk.left, 6), ARGB(60, 255, 255, 255));
+        BigText(s, blk.left + 30, blk.top + 8, t, 16, RGB(255, 255, 255));
+        BigText(s, blk.left + 34, blk.top + 170, d, 5, RGB(235, 245, 255));
+    } else {                                                /* Metro 2015: a dark pane in the top left */
+        RECT pane = MakeRect(36, 36 - Off, MAX(tw, dw) + 64, 262);
+        GdiFillRect(s, pane, ARGB(130, 0, 10, 30));
+        GdiFillRect(s, MakeRect(pane.left, pane.top, 4, pane.bottom - pane.top), RGB(80, 170, 255));
+        BigText(s, pane.left + 30, pane.top + 12, t, 16, RGB(255, 255, 255));
+        BigText(s, pane.left + 34, pane.top + 176, d, 5, RGB(210, 228, 250));
     }
+    /* how to go on, on a pill at the bottom */
+    PCSTR hint = "Press a key or click to sign in";
+    LONG hw = FontMeasure(Apxw.FontUi, hint) + 36;
+    RECT pill = MakeRect(SW / 2 - hw / 2, SH - 70 - Off, hw, 30);
+    GdiRoundRect(s, pill, LStyle == SCREEN_FLUENT ? 15 : 0, ARGB(110, 0, 0, 0), ARGB(110, 0, 0, 0));
+    FontDraw(s, Apxw.FontUi, pill.left + 18, pill.top + 20, hint, RGB(240, 244, 250));
     GdiSetClip(s, &old);
 }
 
@@ -532,39 +529,29 @@ static VOID PaintXp(PSURFACE s)
 
 /* ---------------------------------------------------- Windows 8 */
 static ULONG Metro8Color(VOID) { return ShMix(ShColors.Accent, RGB(20, 10, 40), 150); }
-/* a thick ring, faint: the sweeping lines Windows 8's Start colour carried */
-static VOID FatRing(PSURFACE s, LONG Cx, LONG Cy, LONG R, LONG W, ULONG Color)
-{
-    LONG steps = R * 7 + 16;
-    for (LONG i = 0; i < steps; i++) {
-        LONG ang = (LONG)((LONGLONG)i * 1024 / steps);
-        LONG x = Cx + R * GdiCos(ang) / 4096, y = Cy + R * GdiSin(ang) / 4096;
-        if (x < -W || y < -W || x > SW + W || y > SH + W) continue;
-        GdiFillRect(s, MakeRect(x - W / 2, y - W / 2, W, W), Color);
-    }
-}
+/* Metro (Milestone 39): the flat colour cut by diagonal bands (scenes.c), the mark and name in the top
+   left; the accounts as square tiles, the picture filling each with the name on a band across it */
 static VOID PaintMetro8(PSURFACE s)
 {
-    GdiFillRect(s, MakeRect(0, 0, SW, SH), Metro8Color());
-    GdiGradientRect(s, MakeRect(0, 0, SW, SH), ARGB(0, 0, 0, 0), ARGB(60, 0, 0, 0));
-    /* the pattern: sweeping arcs from the bottom right, and a few from the top left */
-    for (int k = 0; k < 5; k++) FatRing(s, SW + SW / 12, SH + SH / 8, SH * (34 + 15 * k) / 100, 2 + k, ARGB(16, 255, 255, 255));
-    for (int k = 0; k < 3; k++) FatRing(s, -SW / 20, -SH / 10, SH * (18 + 10 * k) / 100, 2 + k, ARGB(14, 255, 255, 255));
+    SceneDrawBack(s, SCENE_METRO, SW, SH, Metro8Color() & 0xFFFFFF);
+    GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(40, 36, 36, 36), 255);
+    FontDraw(s, Apxw.FontDisplay, 88, 64, "ApexOS", RGB(255, 255, 255));
     if (Message) {
-        LONG w = FontMeasure(Apxw.FontDisplay, Message);
-        Dots(s, SW / 2 - w / 2 - 30, SH / 2 - 8, 14, RGB(255, 255, 255));
-        FontDraw(s, Apxw.FontDisplay, SW / 2 - w / 2 + 6, SH / 2 + 2, Message, RGB(255, 255, 255));
+        SceneMetroMarquee(s, SW / 2, SH / 2 - 40, Ms(), RGB(255, 255, 255));
+        CenterText(s, Apxw.FontDisplay, SH / 2 + 14, Message, RGB(255, 255, 255));
         return;
     }
     if (ListView()) {
         for (ULONG i = 0; i < ShAccountCount; i++) {
             RECT t = TileRect((int)i);
             BOOLEAN hot = Hot == LG_TILE + (int)i || Focus == (int)i;
-            RECT p = MakeRect(t.left + 15, t.top + 4, 120, 120);
-            GdiDrawImageScaled(s, ShUserPicture(ShAccounts[i].Picture), p, 255);
-            if (hot) GdiRoundFrame(s, InflateRectR(p, 3), 0, RGB(255, 255, 255));
-            LONG w = FontMeasure(Apxw.FontUi, ShAccounts[i].Name);
-            FontDrawFit(s, Apxw.FontUi, t.left + MAX(4, (TILE_W - w) / 2), t.top + 146, ShAccounts[i].Name, RGB(255, 255, 255), TILE_W - 8);
+            RECT p = MakeRect(t.left, t.top, TILE_W, TILE_W);
+            GdiFillRect(s, MakeRect(p.left + 6, p.top + 6, TILE_W, TILE_W), ARGB(50, 0, 0, 0));
+            GdiFillRect(s, p, ShMix(Metro8Color(), RGB(255, 255, 255), 40));
+            GdiDrawImageScaled(s, ShUserPicture(ShAccounts[i].Picture), InflateRectR(p, -14), 255);
+            GdiFillRect(s, MakeRect(p.left, p.bottom - 34, TILE_W, 34), ARGB(170, 0, 0, 0));
+            FontDrawFit(s, Apxw.FontUiBold, p.left + 10, p.bottom - 12, ShAccounts[i].Name, RGB(255, 255, 255), TILE_W - 16);
+            if (hot) { GdiRoundFrame(s, p, 0, RGB(255, 255, 255)); GdiRoundFrame(s, InflateRectR(p, -1), 0, RGB(255, 255, 255)); }
         }
     } else {
         RECT p = BigPicRect();
@@ -598,71 +585,110 @@ static VOID PaintMetro8(PSURFACE s)
     }
 }
 
-/* ---------------------------------------------------- Windows 10 and 11 */
-static VOID PaintRounded(PSURFACE s)
+/* ---------------------------------------------------- Fluent and Metro 2015 (Milestone 39)
+   Fluent: the Bloom (scenes.c), the account on a frosted card in the middle, the others as chips
+   along the bottom. Metro 2015: the Panes, the accounts listed down a dark pane on the left, the
+   one signing in on the right with a square picture. */
+static VOID PasswordBox(PSURFACE s, BOOLEAN Round)
 {
-    BOOLEAN w11 = LStyle == SCREEN_FLUENT;
-    /* Windows 11: the picture blurred under mica's soft tint; Windows 10: the picture itself, darkened to the bottom */
-    PSURFACE bg = w11 ? Apxw.WallBlur : (Apxw.Wallpaper ? Apxw.Wallpaper : Apxw.WallBlur);
-    if (bg && bg->Width >= SW && bg->Height >= SH) GdiCopySurface(s, bg, MakeRect(0, 0, SW, SH));
-    else if (Apxw.WallBlur) GdiCopySurface(s, Apxw.WallBlur, MakeRect(0, 0, SW, SH));
-    else GdiFillRect(s, MakeRect(0, 0, SW, SH), RGB(16, 40, 80));
-    if (w11) {
-        GdiFillRect(s, MakeRect(0, 0, SW, SH), ARGB(60, 0, 0, 0));
-        GdiFillRect(s, MakeRect(0, 0, SW, SH), (ShColors.Accent & 0xFFFFFF) | 0x12000000);
+    RECT g = GoRect(), pw = PwRect(), all = (RECT){ pw.left, pw.top, g.right, g.bottom };
+    if (ShAccountHasPassword(Chosen)) {
+        if (Round) {
+            GdiRoundRect(s, all, 8, RGB(250, 250, 252), RGB(242, 243, 247));
+            GdiFillRect(s, MakeRect(all.left + 8, all.bottom - 2, all.right - all.left - 16, 2), ShColors.Accent);
+        } else {
+            GdiFillRect(s, all, RGB(255, 255, 255));
+            GdiFillRect(s, MakeRect(all.left, all.top, 3, all.bottom - all.top), RGB(80, 170, 255));
+        }
+        ShEditPaintBare(s, InflateRectR(pw, -4), &Pw, TRUE, TRUE);
+        if (!Pw.Len) FontDraw(s, Apxw.FontUi, pw.left + 12, pw.top + (pw.bottom - pw.top) / 2 + 5, "Password", RGB(120, 120, 128));
+        if (Round) {
+            RECT gi = InflateRectR(g, -5);
+            GdiRoundRect(s, gi, 6, Hot == LG_GO ? ShColors.Accent : ShMix(ShColors.Accent, RGB(255, 255, 255), 40), ShColors.Accent);
+            Arrow(s, g, RGB(255, 255, 255));
+        } else {
+            GdiFillRect(s, g, Hot == LG_GO ? RGB(60, 150, 240) : RGB(30, 110, 200));
+            Arrow(s, g, RGB(255, 255, 255));
+        }
     } else {
-        GdiFillRect(s, MakeRect(0, 0, SW, SH), ARGB(90, 0, 10, 30));
-        GdiGradientRect(s, MakeRect(0, SH / 2, SW, SH / 2), ARGB(0, 0, 0, 0), ARGB(120, 0, 0, 0));
+        GdiRoundRect(s, g, Round ? 8 : 0, Hot == LG_GO ? ARGB(120, 255, 255, 255) : ARGB(70, 255, 255, 255), Hot == LG_GO ? ARGB(100, 255, 255, 255) : ARGB(50, 255, 255, 255));
+        GdiRoundFrame(s, g, Round ? 8 : 0, ARGB(140, 255, 255, 255));
+        LONG w = FontMeasure(Apxw.FontUi, "Sign in");
+        FontDraw(s, Apxw.FontUi, (g.left + g.right) / 2 - w / 2, g.top + (g.bottom - g.top) / 2 + 5, "Sign in", RGB(255, 255, 255));
     }
+    if (Error[0]) FontDraw(s, Apxw.FontUi, CX() - FontMeasure(Apxw.FontUi, Error) / 2, g.bottom + 30, Error, RGB(255, 225, 210));
+    else if (ShAccountHasPassword(Chosen)) {                      /* "Sign-in options", a link under the box */
+        RECT o = OptionsRect();
+        ULONG col = Hot == LG_OPTIONS ? RGB(255, 255, 255) : RGB(215, 222, 236);
+        FontDraw(s, Apxw.FontUi, o.left, o.top + 16, "Sign-in options", col);
+        if (Hot == LG_OPTIONS) GdiFillRect(s, MakeRect(o.left, o.top + 19, o.right - o.left, 1), col);
+    }
+}
+
+static VOID PaintFluent(PSURFACE s)
+{
+    SceneDrawBack(s, SCENE_FLUENT, SW, SH, ShColors.Accent & 0xFFFFFF);
     if (Message) {
-        LONG w = FontMeasure(Apxw.FontDisplay, Message);
-        if (w11) Arc(s, SW / 2, SH / 2 - 40, 16, RGB(255, 255, 255));
-        else Dots(s, SW / 2, SH / 2 - 40, 16, RGB(255, 255, 255));
-        FontDraw(s, Apxw.FontDisplay, SW / 2 - w / 2, SH / 2 + 22, Message, RGB(255, 255, 255));
+        SceneFluentTracer(s, SW / 2, SH / 2 - 44, 40, Ms(), RGB(255, 255, 255), TRUE);
+        CenterText(s, Apxw.FontDisplay, SH / 2 + 22, Message, RGB(255, 255, 255));
         return;
     }
     if (Chosen >= 0) {
         RECT p = BigPicRect();
+        RECT card = MakeRect(SW / 2 - 190, p.top - 34, 380, 340);
+        GdiRoundRect(s, MakeRect(card.left, card.top + 6, card.right - card.left, card.bottom - card.top), 18, ARGB(40, 0, 0, 0), ARGB(40, 0, 0, 0));
+        GdiRoundRect(s, card, 18, ARGB(64, 255, 255, 255), ARGB(30, 255, 255, 255));
+        GdiRoundFrame(s, card, 18, ARGB(70, 255, 255, 255));
+        GdiSoftGlow(s, SW / 2, (p.top + p.bottom) / 2, 92, (ShColors.Accent & 0xFFFFFF) | 0x50000000);
         RoundPicture(s, p, Chosen);
         CenterText(s, Apxw.FontDisplay, p.bottom + 40, ShAccounts[Chosen].Name, RGB(255, 255, 255));
-        RECT g = GoRect();
-        if (ShAccountHasPassword(Chosen)) {
-            RECT pw = PwRect(), all = (RECT){ pw.left, pw.top, g.right, g.bottom };
-            if (w11) {
-                GdiRoundRect(s, all, 5, RGB(250, 250, 250), RGB(244, 244, 244));
-                GdiFillRect(s, MakeRect(all.left + 4, all.bottom - 2, all.right - all.left - 8, 2), ShColors.Accent);
-            } else GdiFillRect(s, all, RGB(255, 255, 255));
-            ShEditPaintBare(s, InflateRectR(pw, -3), &Pw, TRUE, TRUE);
-            if (!Pw.Len) FontDraw(s, Apxw.FontUi, pw.left + 10, pw.top + 22, w11 ? "PIN or password" : "Password", RGB(120, 120, 120));
-            if (w11) {
-                if (Hot == LG_GO) GdiRoundRect(s, InflateRectR(g, -4), 4, RGB(225, 225, 225), RGB(225, 225, 225));
-                Arrow(s, g, RGB(40, 40, 40));
-            } else {
-                GdiFillRect(s, g, Hot == LG_GO ? RGB(110, 110, 110) : RGB(80, 80, 80));
-                Arrow(s, g, RGB(255, 255, 255));
-            }
-        } else {
-            GdiRoundRect(s, g, w11 ? 5 : 0, Hot == LG_GO ? ARGB(110, 255, 255, 255) : ARGB(70, 255, 255, 255), Hot == LG_GO ? ARGB(110, 255, 255, 255) : ARGB(70, 255, 255, 255));
-            LONG w = FontMeasure(Apxw.FontUi, "Sign in");
-            FontDraw(s, Apxw.FontUi, (g.left + g.right) / 2 - w / 2, g.top + 22, "Sign in", RGB(255, 255, 255));
-        }
-        if (Error[0]) CenterText(s, Apxw.FontUi, g.bottom + 30, Error, RGB(255, 225, 210));
-        else if (ShAccountHasPassword(Chosen)) {                      /* "Sign-in options", a link under the box */
-            RECT o = OptionsRect();
-            ULONG col = Hot == LG_OPTIONS ? RGB(255, 255, 255) : RGB(220, 228, 240);
-            FontDraw(s, Apxw.FontUi, o.left, o.top + 16, "Sign-in options", col);
-            if (Hot == LG_OPTIONS) GdiFillRect(s, MakeRect(o.left, o.top + 19, o.right - o.left, 1), col);
-        }
-        if (Mode == LOGON_LOCKED) CenterText(s, Apxw.FontUi, p.bottom + 64, "Locked", RGB(225, 230, 240));
+        if (Mode == LOGON_LOCKED) CenterText(s, Apxw.FontUi, p.bottom + 62, "Locked", RGB(225, 230, 240));
+        PasswordBox(s, TRUE);
     }
-    if (ShAccountCount > 1)                                   /* the other accounts, bottom left */
+    if (ShAccountCount > 1)
         for (ULONG i = 0; i < ShAccountCount; i++) {
             RECT t = TileRect((int)i);
             BOOLEAN sel = Chosen == (int)i, hot = Hot == LG_TILE + (int)i;
-            if (sel || hot) GdiRoundRect(s, t, w11 ? 5 : 0, ARGB(sel ? 70 : 45, 255, 255, 255), ARGB(sel ? 70 : 45, 255, 255, 255));
-            RoundPicture(s, MakeRect(t.left + 6, t.top + 5, 40, 40), (int)i);
-            FontDrawFit(s, Apxw.FontUi, t.left + 56, t.top + 30, ShAccounts[i].Name, RGB(255, 255, 255), t.right - t.left - 62);
+            GdiRoundRect(s, t, 25, ARGB(sel ? 90 : hot ? 70 : 40, 255, 255, 255), ARGB(sel ? 70 : hot ? 50 : 24, 255, 255, 255));
+            if (sel) GdiRoundFrame(s, t, 25, ARGB(160, 255, 255, 255));
+            RoundPicture(s, MakeRect(t.left + 6, t.top + 6, 38, 38), (int)i);
+            FontDrawFit(s, Apxw.FontUi, t.left + 54, t.top + 30, ShAccounts[i].Name, RGB(255, 255, 255), t.right - t.left - 64);
         }
+}
+
+static VOID PaintMetro10(PSURFACE s)
+{
+    SceneDrawBack(s, SCENE_METRO10, SW, SH, 0);
+    if (Message) {
+        SceneMetro10Beam(s, SW / 2, SH / 2 - 36, 240, Ms());
+        CenterText(s, Apxw.FontDisplay, SH / 2 + 14, Message, RGB(255, 255, 255));
+        return;
+    }
+    /* the pane, and the accounts down it */
+    GdiFillRect(s, MakeRect(0, 0, M10_SIDE, SH), ARGB(130, 0, 6, 22));
+    GdiFillRect(s, MakeRect(M10_SIDE - 1, 0, 1, SH), ARGB(70, 140, 200, 255));
+    GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(18, 26, 28, 28), 255);
+    FontDraw(s, Apxw.FontUiBold, 56, 46, "ApexOS", RGB(235, 242, 252));
+    FontDraw(s, Apxw.FontSmall, 18, 84, "ACCOUNTS", RGB(130, 170, 220));
+    for (ULONG i = 0; i < ShAccountCount; i++) {
+        RECT t = TileRect((int)i);
+        BOOLEAN sel = Chosen == (int)i, hot = Hot == LG_TILE + (int)i;
+        if (sel || hot) GdiFillRect(s, t, ARGB(sel ? 70 : 40, 120, 190, 255));
+        if (sel) GdiFillRect(s, MakeRect(t.left, t.top, 3, t.bottom - t.top), RGB(80, 170, 255));
+        GdiDrawImageScaled(s, ShUserPicture(ShAccounts[i].Picture), MakeRect(t.left + 10, t.top + 7, 40, 40), 255);
+        FontDrawFit(s, Apxw.FontUi, t.left + 62, t.top + 24, ShAccounts[i].Name, RGB(255, 255, 255), t.right - t.left - 70);
+        FontDraw(s, Apxw.FontSmall, t.left + 62, t.top + 42, ShAccounts[i].Admin ? "Administrator" : "Standard user", RGB(150, 180, 215));
+    }
+    if (Chosen >= 0) {
+        RECT p = BigPicRect();
+        GdiFillRect(s, MakeRect(p.left + 8, p.top + 8, p.right - p.left, p.bottom - p.top), ARGB(70, 0, 0, 0));
+        GdiDrawImageScaled(s, ShUserPicture(ShAccounts[Chosen].Picture), p, 255);
+        GdiRoundFrame(s, InflateRectR(p, 1), 0, ARGB(120, 170, 220, 255));
+        LONG nw = FontMeasure(Apxw.FontDisplay, ShAccounts[Chosen].Name);
+        FontDraw(s, Apxw.FontDisplay, CX() - nw / 2, p.bottom + 42, ShAccounts[Chosen].Name, RGB(255, 255, 255));
+        if (Mode == LOGON_LOCKED) FontDraw(s, Apxw.FontUi, CX() - FontMeasure(Apxw.FontUi, "Locked") / 2, p.bottom + 64, "Locked", RGB(190, 210, 240));
+        PasswordBox(s, FALSE);
+    }
 }
 
 /* the dialog: a navy title bar, the ApexOS banner, then the fields (or a message) */
@@ -719,79 +745,71 @@ static VOID PaintBox(PSURFACE s)
     ClassicButton(s, BoxButton(LB_SHUTDOWN), Mode == LOGON_LOCKED ? "Log Off..." : "Shut Down...", FALSE, Hot == LB_SHUTDOWN);
 }
 
-/* ---------------------------------------------------- Classic (Milestone 32): Windows 2000's look, the accounts listed */
-static VOID ClassicTitle(PSURFACE s, RECT b, PCSTR Title)
+/* ---------------------------------------------------- Classic (Milestone 39): the 9x era in ApexOS's own way */
+/* the sidebar: a striped panel of the four ApexOS colours behind the pixel mark */
+static VOID ClassicSidebar(PSURFACE s, RECT r)
 {
-    RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
-    for (LONG x = 0; x < t.right - t.left; x++)
-        GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
-    if (Apxw.Orb) GdiDrawImageScaled(s, Apxw.Orb, MakeRect(t.left + 3, t.top + 2, 16, 16), 255);
-    FontDraw(s, Apxw.FontUiBold, t.left + 24, t.top + 15, Title, RGB(255, 255, 255));
+    for (LONG y = r.top; y < r.bottom; y++)
+        GdiFillRect(s, MakeRect(r.left, y, r.right - r.left, 1), ShMix(RGB(16, 40, 96), RGB(20, 130, 150), (ULONG)((y - r.top) * 255 / MAX(r.bottom - r.top, 1))));
+    SceneClassicStripe(s, MakeRect(r.left, r.bottom - 14, r.right - r.left, 10), 0);
+    ScenePixelImage(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, (r.left + r.right) / 2 - 48, r.top + 22, 24, 4);
+    PAPXFONT f = Apxw.FontUiBold;
+    LONG w = ScenePixelWidth(f, "ApexOS", 2);
+    ScenePixelText(s, f, (r.left + r.right) / 2 - w / 2, r.top + 130, "ApexOS", 2, RGB(255, 255, 255), RGB(0, 0, 40));
+    PCSTR ed = ShEditionName() + 7;
+    FontDraw(s, Apxw.FontSmall, (r.left + r.right) / 2 - FontMeasure(Apxw.FontSmall, ed) / 2, r.top + 186, ed, RGB(250, 215, 100));
 }
 
 static VOID PaintClassic(PSURFACE s)
 {
-    GdiFillRect(s, MakeRect(0, 0, SW, SH), BOX_BACK);
+    SceneDrawBack(s, SCENE_CLASSIC, SW, SH, 0);
     if (Message) {
         RECT b = MakeRect(SW / 2 - 190, SH / 2 - 60, 380, 120);
-        GdiFillRect(s, MakeRect(b.left + 4, b.top + 4, b.right - b.left, b.bottom - b.top), ARGB(70, 0, 0, 0));
-        GdiFillRect(s, b, RGB(212, 208, 200));
-        StyBevel(s, b, TRUE);
-        ClassicTitle(s, b, "ApexOS");
-        PCSTR m = !strcmp(Message, "Welcome") ? "Applying your personal settings..." : !strcmp(Message, "Logging off...") ? "Saving your settings..." : Message;
-        if (Apxw.Logo) GdiDrawImageScaled(s, Apxw.Logo, MakeRect(b.left + 22, b.top + 44, 40, 40), 255);
-        FontDraw(s, Apxw.FontUi, b.left + 80, b.top + 70, m, RGB(0, 0, 0));
+        RECT in = SceneClassicPanel(s, b, "ApexOS");
+        PCSTR m = !strcmp(Message, "Welcome") ? "Getting your desktop ready..." : !strcmp(Message, "Logging off...") ? "Saving your settings..." : Message;
+        SceneHourglass(s, in.left + 22, in.top + 22, 3, Ms());
+        FontDraw(s, Apxw.FontUi, in.left + 72, in.top + 44, m, RGB(0, 0, 0));
         return;
     }
     RECT d = ClassicDlg();
-    GdiFillRect(s, MakeRect(d.left + 5, d.top + 5, d.right - d.left, d.bottom - d.top), ARGB(80, 0, 0, 0));
-    GdiFillRect(s, d, RGB(212, 208, 200));
-    StyBevel(s, d, TRUE);
-    ClassicTitle(s, d, Mode == LOGON_LOCKED ? "Computer Locked" : "Log On to ApexOS");
-    /* the banner, as the box has it */
-    RECT bn = MakeRect(d.left + 3, d.top + 23, d.right - d.left - 6, 72);
-    GdiGradientRect(s, bn, RGB(255, 255, 255), RGB(226, 232, 242));
-    GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(bn.left + 22, bn.top + 10, 52, 52), 255);
-    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 40, "ApexOS", RGB(10, 36, 106));
-    FontDraw(s, Apxw.FontUiBold, bn.left + 88, bn.top + 60, ShEditionName() + 7, RGB(70, 90, 140));
-    FontDraw(s, Apxw.FontSmall, bn.right - 168, bn.top + 60, "Built on Apex technology", RGB(110, 120, 150));
-    GdiFillRect(s, MakeRect(bn.left, bn.bottom - 3, bn.right - bn.left, 3), RGB(10, 36, 106));
-    FontDraw(s, Apxw.FontUi, d.left + 16, bn.bottom + 18, Mode == LOGON_LOCKED ? "This computer is locked. Type the password to unlock it." :
-             "Click your user name, then type your password.", RGB(0, 0, 0));
-    /* the accounts: a sunken white list of pictures and names */
+    RECT in = SceneClassicPanel(s, d, Mode == LOGON_LOCKED ? "Computer Locked" : "Welcome to ApexOS");
+    RECT side = MakeRect(in.left + 8, in.top + 8, CL_SIDE, in.bottom - in.top - 60);
+    GdiFillRect(s, side, RGB(0, 0, 0));
+    ClassicSidebar(s, InflateRectR(side, -1));
+    SceneBevel(s, InflateRectR(side, 1), FALSE);
+    LONG x = side.right + 14;
+    FontDraw(s, Apxw.FontUiBold, x, in.top + 24, Mode == LOGON_LOCKED ? "This computer is locked." : "Who's there?", RGB(0, 0, 0));
+    FontDraw(s, Apxw.FontUi, x, in.top + 42, Mode == LOGON_LOCKED ? "Type the password to unlock it." : "Pick your name, then type your password.", RGB(0, 0, 0));
+    /* the accounts: rows in a sunken white list */
     RECT l = ClassicList();
     GdiFillRect(s, l, RGB(255, 255, 255));
-    StyBevel(s, l, FALSE);
-    StyBevel(s, InflateRectR(l, -1), FALSE);
-    for (ULONG i = 0; i < ShAccountCount; i++) {
+    SceneBevel(s, l, FALSE);
+    for (ULONG i = 0; i < ShAccountCount && i < 6; i++) {
         RECT t = TileRect((int)i);
         BOOLEAN sel = Chosen == (int)i;
-        RECT pic = MakeRect(t.left + (CL_TILE_W - 48) / 2, t.top + 6, 48, 48);
-        GdiDrawImageScaled(s, ShUserPicture(ShAccounts[i].Picture), pic, 255);
-        if (sel) GdiFillRect(s, pic, ARGB(110, 10, 36, 106));          /* a picked icon, tinted, as Explorer showed them */
-        LONG nw = MIN(FontMeasure(Apxw.FontUi, ShAccounts[i].Name), CL_TILE_W - 6);
-        RECT nr = MakeRect(t.left + (CL_TILE_W - nw) / 2 - 3, t.top + 60, nw + 6, 18);
-        if (sel) GdiFillRect(s, nr, RGB(10, 36, 106));
-        if (sel || Hot == LG_TILE + (int)i)                             /* the dotted focus line */
-            for (LONG x = nr.left; x < nr.right; x += 2) { GdiFillRect(s, MakeRect(x, nr.top, 1, 1), sel ? RGB(255, 255, 255) : RGB(0, 0, 0)); GdiFillRect(s, MakeRect(x, nr.bottom - 1, 1, 1), sel ? RGB(255, 255, 255) : RGB(0, 0, 0)); }
-        FontDrawFit(s, Apxw.FontUi, nr.left + 3, nr.top + 14, ShAccounts[i].Name, sel ? RGB(255, 255, 255) : RGB(0, 0, 0), CL_TILE_W - 6);
+        if (sel) GdiFillRect(s, t, RGB(16, 40, 120));
+        else if (Hot == LG_TILE + (int)i) GdiFillRect(s, t, RGB(222, 230, 240));
+        GdiDrawImageScaled(s, ShUserPicture(ShAccounts[i].Picture), MakeRect(t.left + 4, t.top + 3, 24, 24), 255);
+        FontDrawFit(s, Apxw.FontUi, t.left + 36, t.top + 20, ShAccounts[i].Name, sel ? RGB(255, 255, 255) : RGB(0, 0, 0), t.right - t.left - 140);
+        PCSTR kind = ShAccounts[i].Admin ? "Administrator" : "User";
+        FontDraw(s, Apxw.FontSmall, t.right - 8 - FontMeasure(Apxw.FontSmall, kind), t.top + 19, kind, sel ? RGB(200, 215, 240) : RGB(100, 100, 100));
     }
     /* the password */
     RECT pw = PwRect();
-    FontDraw(s, Apxw.FontUi, d.left + 24, pw.top + 16, "Password:", RGB(0, 0, 0));
+    FontDraw(s, Apxw.FontUi, l.left, pw.top + 16, "Password:", RGB(0, 0, 0));
     BOOLEAN needs = Chosen >= 0 && ShAccountHasPassword(Chosen);
-    GdiFillRect(s, pw, needs ? RGB(255, 255, 255) : RGB(212, 208, 200));
-    StyBevel(s, pw, FALSE);
+    GdiFillRect(s, pw, needs ? RGB(255, 255, 255) : RGB(192, 192, 192));
+    SceneBevel(s, pw, FALSE);
     if (needs) ShEditPaint(s, InflateRectR(pw, -2), &Pw, TRUE, TRUE);
-    else FontDraw(s, Apxw.FontUi, pw.left + 6, pw.top + 16, "(no password needed)", RGB(128, 128, 128));
-    if (Error[0]) FontDrawFit(s, Apxw.FontUi, d.left + 24, pw.bottom + 20, Error, RGB(170, 0, 0), d.right - d.left - 48);
+    else FontDraw(s, Apxw.FontUi, pw.left + 6, pw.top + 16, "(none needed)", RGB(110, 110, 110));
+    if (Error[0]) FontDrawFit(s, Apxw.FontUi, l.left, pw.bottom + 18, Error, RGB(170, 0, 0), d.right - l.left - 20);
     /* the buttons */
     GdiFillRect(s, MakeRect(d.left + 10, d.bottom - 52, d.right - d.left - 20, 1), RGB(128, 128, 128));
     GdiFillRect(s, MakeRect(d.left + 10, d.bottom - 51, d.right - d.left - 20, 1), RGB(255, 255, 255));
     ClassicButton(s, GoRect(), "OK", TRUE, Hot == LG_GO);
     if (Mode == LOGON_WELCOME) {
-        ClassicButton(s, RestartRect(), "Restart...", FALSE, Hot == LG_RESTART);
-        ClassicButton(s, ShutRect(), "Shut Down...", FALSE, Hot == LG_SHUTDOWN);
+        ClassicButton(s, RestartRect(), "Restart", FALSE, Hot == LG_RESTART);
+        ClassicButton(s, ShutRect(), "Shut Down", FALSE, Hot == LG_SHUTDOWN);
     }
 }
 
@@ -836,7 +854,8 @@ static VOID LogonPaintScreen(PSURFACE s, LONG W, LONG H)
         if (!Curtain || off) {
             if (LStyle == SCREEN_XP) PaintXp(s);
             else if (LStyle == SCREEN_METRO8) PaintMetro8(s);
-            else PaintRounded(s);
+            else if (LStyle == SCREEN_FLUENT) PaintFluent(s);
+            else PaintMetro10(s);
             if (Modern() && Mode == LOGON_WELCOME && !Message) {
                 PowerGlyph(s, RestartRect(), Hot == LG_RESTART, TRUE);
                 PowerGlyph(s, ShutRect(), Hot == LG_SHUTDOWN, FALSE);
@@ -846,41 +865,40 @@ static VOID LogonPaintScreen(PSURFACE s, LONG W, LONG H)
         return;
     }
     Background(s);
-    if (Message) {
-        LONG tw = FontMeasure(Apxw.FontDisplay, Message), sp = Busy ? 40 : 0;
-        LONG x = SW / 2 - (tw + sp) / 2;
-        FontDrawGlow(s, Apxw.FontDisplay, x + sp, SH / 2 + 8, Message, RGB(255, 255, 255), ARGB(90, 0, 20, 60));
-        if (Busy) {
-            /* eight dots round a ring, the bright one going round, a trail fading behind it */
-            LONG cx = x + 12, cy = SH / 2 - 2;
-            ULONG lead = (ULONG)(ShTicks() / 90) % 8;
-            for (ULONG i = 0; i < 8; i++) {
-                ULONG age = (lead + 8 - i) % 8;
-                ULONG a = age == 0 ? 255 : age < 4 ? 210 - age * 45 : 50;
-                LONG px = cx + 10 * GdiCos((LONG)i * 128) / 4096, py = cy + 10 * GdiSin((LONG)i * 128) / 4096;
-                GdiRoundRect(s, MakeRect(px - 2, py - 2, 5, 5), 2, ARGB(a, 255, 255, 255), ARGB(a, 200, 230, 255));
-            }
-        }
+    if (Message) {                                          /* the sphere, the words, the comet when busy */
+        ULONG pulse = (ULONG)((GdiSin((LONG)(Ms() % 3000) * 1024 / 3000) + 4096) * 255 / 8192);
+        SceneAeroSphere(s, SW / 2, SH / 2 - 100, 52, Apxw.Logo ? Apxw.Logo : Apxw.OrbBig, 255, pulse);
+        LONG tw = FontMeasure(Apxw.FontDisplay, Message);
+        FontDrawGlow(s, Apxw.FontDisplay, SW / 2 - tw / 2, SH / 2 + 8, Message, RGB(255, 255, 255), ARGB(90, 0, 30, 60));
+        if (Busy) SceneAeroComet(s, MakeRect(SW / 2 - 110, SH / 2 + 34, 220, 9), Ms());
         return;
     }
-    if (ListView()) {
+    if (ListView() && ShAccountCount) {
+        RECT first = TileRect(0), last = TileRect((int)ShAccountCount - 1);
+        RECT panel = { first.left - 34, first.top - 64, last.right + 34, first.bottom + 26 };
+        GdiRoundRect(s, panel, 16, ARGB(60, 150, 215, 255), ARGB(26, 40, 120, 180));
+        GdiRoundRect(s, MakeRect(panel.left + 2, panel.top + 1, panel.right - panel.left - 4, 40), 15, ARGB(55, 255, 255, 255), ARGB(0, 255, 255, 255));
+        GdiRoundFrame(s, panel, 16, ARGB(110, 190, 235, 255));
+        CenterText(s, Apxw.FontUi, panel.top + 30, Mode == LOGON_SWITCH ? "Pick who wants to use the computer" : "Who's using ApexOS?", RGB(225, 242, 252));
         for (ULONG i = 0; i < ShAccountCount; i++) {
             RECT t = TileRect((int)i);
             BOOLEAN hot = Hot == LG_TILE + (int)i || Focus == (int)i;
-            if (hot) GdiRoundRect(s, t, 6, ARGB(40, 255, 255, 255), ARGB(20, 255, 255, 255));
+            if (hot) GdiRoundRect(s, t, 10, ARGB(50, 160, 230, 255), ARGB(20, 160, 230, 255));
             Picture(s, MakeRect(t.left + 27, t.top + 12, 96, 96), (int)i, hot);
             LONG w = FontMeasure(Apxw.FontUiBold, ShAccounts[i].Name);
             FontDrawFit(s, Apxw.FontUiBold, t.left + MAX(4, (TILE_W - w) / 2), t.top + 138, ShAccounts[i].Name, RGB(255, 255, 255), TILE_W - 8);
             PCSTR sub = (int)i == ShCurrentAccount && Mode != LOGON_WELCOME ? "Signed in" : ShAccounts[i].Admin ? "Administrator" : "Standard user";
             w = FontMeasure(Apxw.FontSmall, sub);
-            FontDraw(s, Apxw.FontSmall, t.left + (TILE_W - w) / 2, t.top + 158, sub, RGB(190, 210, 235));
+            FontDraw(s, Apxw.FontSmall, t.left + (TILE_W - w) / 2, t.top + 158, sub, RGB(160, 220, 235));
         }
-        CenterText(s, Apxw.FontUi, SH / 2 - 160, Mode == LOGON_SWITCH ? "Pick who wants to use the computer" : "Click your name to begin", RGB(220, 232, 248));
-    } else {
-        GdiSoftGlow(s, SW / 2, SH / 2 - 90, 230, ARGB(55, 140, 200, 255));        /* a pool of light behind the account */
+    } else if (Chosen >= 0) {
+        RECT panel = MakeRect(SW / 2 - 200, SH / 2 - 204, 400, ShowSwitch() ? 380 : 330);
+        GdiRoundRect(s, panel, 16, ARGB(60, 150, 215, 255), ARGB(26, 40, 120, 180));
+        GdiRoundRect(s, MakeRect(panel.left + 2, panel.top + 1, panel.right - panel.left - 4, 50), 15, ARGB(55, 255, 255, 255), ARGB(0, 255, 255, 255));
+        GdiRoundFrame(s, panel, 16, ARGB(110, 190, 235, 255));
         Picture(s, BigPicRect(), Chosen, Hot == LG_PIC);
         CenterText(s, Apxw.FontDisplay, SH / 2 + 2, ShAccounts[Chosen].Name, RGB(255, 255, 255));
-        if (Mode == LOGON_LOCKED) CenterText(s, Apxw.FontUi, SH / 2 + 26, "Locked", RGB(190, 210, 235));
+        if (Mode == LOGON_LOCKED) CenterText(s, Apxw.FontUi, SH / 2 + 26, "Locked", RGB(170, 220, 235));
         if (ShAccountHasPassword(Chosen)) {
             RECT p = PwRect();
             ShEditPaint(s, p, &Pw, TRUE, TRUE);
@@ -888,27 +906,23 @@ static VOID LogonPaintScreen(PSURFACE s, LONG W, LONG H)
         }
         RECT g = GoRect();
         BOOLEAN gh = Hot == LG_GO;
-        GdiRoundRect(s, g, 15, gh ? RGB(80, 170, 255) : RGB(40, 130, 230), gh ? RGB(30, 110, 220) : RGB(16, 80, 180));
-        GdiRoundFrame(s, g, 15, ARGB(200, 255, 255, 255));
-        for (LONG i = 0; i < 6; i++) GdiFillRect(s, MakeRect(g.left + 12 + i, g.top + 9 + i, 2, 12 - 2 * i), RGB(255, 255, 255));
-        GdiFillRect(s, MakeRect(g.left + 7, g.top + 14, 7, 2), RGB(255, 255, 255));
+        GdiRoundRect(s, g, 15, gh ? RGB(90, 230, 220) : RGB(30, 180, 180), gh ? RGB(20, 140, 160) : RGB(8, 100, 120));
+        GdiRoundRect(s, MakeRect(g.left + 3, g.top + 2, g.right - g.left - 6, (g.bottom - g.top) / 2), 12, ARGB(120, 255, 255, 255), ARGB(10, 255, 255, 255));
+        GdiRoundFrame(s, g, 15, ARGB(200, 220, 255, 255));
+        Arrow(s, g, RGB(255, 255, 255));
         if (Error[0]) CenterText(s, Apxw.FontUi, SH / 2 + 100, Error, RGB(255, 200, 190));
         if (ShowSwitch()) GlassButton(s, SwitchRect(), "Switch User", Hot == LG_SWITCH);
     }
-    if (Mode == LOGON_WELCOME) {
-        /* Windows 7's: the red power button, with restart beside it */
-        RECT sr = ShutRect(), rr = RestartRect();
-        RECT both = { sr.left, sr.top, rr.right, sr.bottom };
-        GdiRoundRect(s, MakeRect(both.left + 1, both.top + 2, both.right - both.left, both.bottom - both.top), 5, ARGB(70, 0, 0, 0), ARGB(30, 0, 0, 0));
+    if (Mode == LOGON_WELCOME)                              /* restart and shut down: glass buttons in the strip */
         for (int k = 0; k < 2; k++) {
-            RECT b = k ? rr : sr;
+            RECT b = k ? RestartRect() : ShutRect();
             BOOLEAN hot = Hot == (k ? LG_RESTART : LG_SHUTDOWN);
-            GdiRoundRect(s, b, 4, hot ? RGB(250, 120, 90) : RGB(222, 82, 60), hot ? RGB(190, 50, 30) : RGB(156, 32, 18));
-            GdiRoundRect(s, MakeRect(b.left + 2, b.top + 2, b.right - b.left - 4, (b.bottom - b.top) / 2 - 2), 3, ARGB(110, 255, 255, 255), ARGB(30, 255, 255, 255));
-            GdiRoundFrame(s, b, 4, ARGB(200, 255, 220, 210));
+            LONG r = (b.right - b.left) / 2;
+            GdiRoundRect(s, b, r, hot ? RGB(80, 200, 230) : RGB(30, 120, 160), hot ? RGB(10, 90, 130) : RGB(6, 50, 80));
+            GdiRoundRect(s, MakeRect(b.left + 4, b.top + 2, b.right - b.left - 8, (b.bottom - b.top) / 2), r - 3, ARGB(110, 255, 255, 255), ARGB(5, 255, 255, 255));
+            GdiRoundFrame(s, b, r, ARGB(170, 190, 235, 255));
             PowerGlyph(s, b, FALSE, k == 1);
         }
-    }
 }
 
 /* ------------------------------------------------------------ input */
@@ -1069,13 +1083,14 @@ VOID LogonSetBusy(BOOLEAN B) { Busy = B; Redraw(); }
 
 RECT LogonSpinnerRect(VOID)
 {
-    if (LStyle == SCREEN_XP) return MakeRect(SW / 2 - 44, SH / 2 + 24, 88, 36);      /* Kid's Toy: the bouncing balls */
-    if (LStyle == SCREEN_CLASSIC) return MakeRect(SW / 2 - 190, SH / 2 - 60, 380, 120);
-    if (LStyle == SCREEN_METRO8) { LONG w = Message ? FontMeasure(Apxw.FontDisplay, Message) : 0; return MakeRect(SW / 2 - w / 2 - 50, SH / 2 - 28, 42, 42); }
-    if (Rounded()) return MakeRect(SW / 2 - 24, SH / 2 - 64, 48, 48);
-    LONG tw = Message ? FontMeasure(Apxw.FontDisplay, Message) : 0;
-    LONG x = SW / 2 - (tw + 40) / 2;
-    return MakeRect(x - 4, SH / 2 - 18, 34, 34);
+    switch (LStyle) {
+    case SCREEN_XP: return MakeRect(SW / 2 - 44, SH / 2 + 24, 88, 36);      /* Kid's Toy: the bouncing balls */
+    case SCREEN_CLASSIC: return MakeRect(SW / 2 - 190, SH / 2 - 60, 380, 120);
+    case SCREEN_METRO8: return MakeRect(SW / 2 - 60, SH / 2 - 56, 120, 30);
+    case SCREEN_METRO10: return MakeRect(SW / 2 - 140, SH / 2 - 50, 280, 30);
+    case SCREEN_FLUENT: return MakeRect(SW / 2 - 34, SH / 2 - 78, 68, 68);
+    default: return MakeRect(SW / 2 - 140, SH / 2 - 210, 280, 260);        /* Aero: the sphere and the comet */
+    }
 }
 
 VOID LogonMouse(LONG x, LONG y, BOOLEAN Down)
@@ -1157,8 +1172,7 @@ VOID LogonKey(PKEY_EVENT k)
    blue and Windows 8's colour with the chasing dots, Windows 7's Welcome picture and its ring,
    XP's two-tone blue, and the 9x screen with the logo on a sky. */
 PCSTR const ShExitStyleNames[EXIT_STYLES + 1] = {
-    "Fluent - Windows 11 style", "Metro Classic - Windows 8 style", "Metro 2015 - Windows 10 style",
-    "Aero - Windows Vista/7 style", "Kid's Toy - Windows XP style", "Classic - Windows 9x style", "Match the theme",
+    "Fluent", "Metro", "Metro 2015", "Aero", "Kid's Toy", "Classic", "Match the theme",
 };
 ULONG ShExitStyle = EXIT_MATCH;
 
@@ -1178,23 +1192,16 @@ ULONG ShEffectiveExitStyle(VOID)
 RECT LogonExitSpinnerRect(LONG W, LONG H, ULONG Style)
 {
     switch (Style) {
-    case EXIT_FLUENT: case EXIT_METRO8: case EXIT_METRO10: return MakeRect(W / 2 - 30, H / 2 - 70, 60, 60);
-    case EXIT_AERO: return MakeRect(0, H / 2 - 30, W, 50);
+    case EXIT_FLUENT: return MakeRect(W / 2 - 40, H / 2 - 90, 80, 80);
+    case EXIT_METRO8: return MakeRect(W / 2 - 60, H / 2 - 56, 120, 30);
+    case EXIT_METRO10: return MakeRect(W / 2 - 140, H / 2 - 44, 280, 30);
+    case EXIT_AERO: return MakeRect(W / 2 - 150, H / 2 - 220, 300, 290);
+    case EXIT_CLASSIC: return MakeRect(W / 2 - 200, H / 2 - 80, 400, 160);
     default: return MakeRect(0, 0, 0, 0);
     }
 }
 
-static VOID SevenRing(PSURFACE s, LONG cx, LONG cy)
-{
-    ULONG lead = (ULONG)(ShTicks() / 90) % 8;
-    for (ULONG i = 0; i < 8; i++) {
-        ULONG age = (lead + 8 - i) % 8;
-        ULONG a = age == 0 ? 255 : age < 4 ? 210 - age * 45 : 50;
-        LONG px = cx + 10 * GdiCos((LONG)i * 128) / 4096, py = cy + 10 * GdiSin((LONG)i * 128) / 4096;
-        GdiRoundRect(s, MakeRect(px - 2, py - 2, 5, 5), 2, ARGB(a, 255, 255, 255), ARGB(a, 200, 230, 255));
-    }
-}
-
+/* the shutdown screens (Milestone 39): each family's scene, with its own way of saying "wait" */
 VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
 {
     SW = W; SH = H;
@@ -1202,24 +1209,40 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
     PCSTR modern = Restart ? "Restarting" : "Shutting down";
     switch (Style) {
     case EXIT_FLUENT:
-        if (Apxw.WallBlur && Apxw.WallBlur->Width == W && Apxw.WallBlur->Height == H) GdiCopySurface(s, Apxw.WallBlur, MakeRect(0, 0, W, H));
-        else GdiFillRect(s, MakeRect(0, 0, W, H), RGB(20, 30, 50));
-        GdiFillRect(s, MakeRect(0, 0, W, H), ARGB(150, 0, 0, 0));
-        Arc(s, W / 2, H / 2 - 40, 16, RGB(255, 255, 255));
+        SceneDrawBack(s, SCENE_FLUENT, W, H, ShColors.Accent & 0xFFFFFF);
+        GdiFillRect(s, MakeRect(0, 0, W, H), ARGB(70, 0, 0, 0));
+        SceneFluentTracer(s, W / 2, H / 2 - 50, 44, Ms(), RGB(255, 255, 255), TRUE);
         CenterText(s, Apxw.FontDisplay, H / 2 + 24, modern, RGB(255, 255, 255));
         break;
     case EXIT_METRO8:
+        SceneDrawBack(s, SCENE_METRO, W, H, Metro8Color() & 0xFFFFFF);
+        SceneMetroMarquee(s, W / 2, H / 2 - 40, Ms(), RGB(255, 255, 255));
+        CenterText(s, Apxw.FontDisplay, H / 2 + 16, modern, RGB(255, 255, 255));
+        break;
     case EXIT_METRO10:
-        GdiFillRect(s, MakeRect(0, 0, W, H), Style == EXIT_METRO8 ? Metro8Color() : RGB(0, 99, 177));
-        Dots(s, W / 2, H / 2 - 40, 18, RGB(255, 255, 255));
+        SceneDrawBack(s, SCENE_METRO10, W, H, 0);
+        GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(W / 2 - 30, H / 2 - 130, 60, 60), 255);
+        SceneMetro10Beam(s, W / 2, H / 2 - 30, 240, Ms());
         CenterText(s, Apxw.FontDisplay, H / 2 + 24, modern, RGB(255, 255, 255));
         break;
     case EXIT_AERO: {
         Background(s);
+        ULONG pulse = (ULONG)((GdiSin((LONG)(Ms() % 3000) * 1024 / 3000) + 4096) * 255 / 8192);
+        SceneAeroSphere(s, W / 2, H / 2 - 100, 54, Apxw.Logo ? Apxw.Logo : Apxw.OrbBig, 255, pulse);
         PCSTR t = Restart ? "Restarting..." : "Shutting down...";
-        LONG tw = FontMeasure(Apxw.FontDisplay, t), x = W / 2 - (tw + 40) / 2;
-        FontDrawGlow(s, Apxw.FontDisplay, x + 40, H / 2 + 8, t, RGB(255, 255, 255), ARGB(90, 0, 20, 60));
-        SevenRing(s, x + 12, H / 2 - 2);
+        LONG tw = FontMeasure(Apxw.FontDisplay, t);
+        FontDrawGlow(s, Apxw.FontDisplay, W / 2 - tw / 2, H / 2 + 8, t, RGB(255, 255, 255), ARGB(90, 0, 20, 60));
+        SceneAeroComet(s, MakeRect(W / 2 - 110, H / 2 + 34, 220, 9), Ms());
+        break;
+    }
+    case EXIT_CLASSIC: {
+        SceneDrawBack(s, SCENE_CLASSIC, W, H, 0);
+        RECT b = MakeRect(W / 2 - 200, H / 2 - 80, 400, 160);
+        RECT in = SceneClassicPanel(s, b, Restart ? "Restarting ApexOS" : "Shutting Down ApexOS");
+        SceneHourglass(s, in.left + 24, in.top + 20, 3, Ms());
+        FontDraw(s, Apxw.FontUiBold, in.left + 80, in.top + 34, Restart ? "ApexOS is restarting." : "ApexOS is shutting down.", RGB(0, 0, 0));
+        FontDraw(s, Apxw.FontUi, in.left + 80, in.top + 54, "Please wait while your settings are saved.", RGB(0, 0, 0));
+        SceneClassicBlocks(s, MakeRect(in.left + 80, in.bottom - 40, in.right - in.left - 100, 22), Ms(), RGB(16, 40, 120));
         break;
     }
     case EXIT_XP: {                                           /* Kid's Toy: the toy box, packing up */
@@ -1230,17 +1253,6 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
         LONG tw = FontMeasure(Apxw.FontUiBold, t);
         FontDraw(s, Apxw.FontUiBold, W / 2 - tw / 2, c.top + 96, t, RGB(40, 70, 130));
         ToyBalls(s, W / 2, c.bottom - 40);
-        break;
-    }
-    default: {                                                /* the 9x screen: the logo on a sky */
-        GdiGradientRect(s, MakeRect(0, 0, W, H), RGB(0, 40, 140), RGB(70, 150, 225));
-        GdiSoftGlow(s, W / 5, H / 4, W / 4, ARGB(70, 255, 255, 255));
-        GdiSoftGlow(s, W * 3 / 4, H / 3, W / 5, ARGB(60, 255, 255, 255));
-        GdiSoftGlow(s, W / 2, H * 4 / 5, W / 3, ARGB(50, 255, 255, 255));
-        LONG y = H / 2 - 110;
-        GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(W / 2 - 48, y, 96, 96), 255);
-        CenterText(s, Apxw.FontDisplay, y + 140, "ApexOS", RGB(255, 255, 255));
-        CenterText(s, Apxw.FontUi, y + 176, Restart ? "ApexOS is restarting. Please wait..." : "ApexOS is shutting down. Please wait...", RGB(255, 255, 255));
         break;
     }
     }

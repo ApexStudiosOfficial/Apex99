@@ -137,4 +137,23 @@ NTSTATUS ApxwQueryModes(VIDEO_MODE_LIST *Out);
 NTSTATUS ApxwSetMode(ULONG Width, ULONG Height);
 NTSTATUS ApxwSetScale(ULONG Percent);             /* 100, 125, 150, 200: recreates the back buffers */   /* switches the display and recreates the back buffers */
 
+
+VOID     ApxwPreviewSplash(ULONG Style, ULONG Ms);                   /* apxinit.c: a boot screen, shown for a while */
+/* scenes.c (Milestone 39): the boot, login and shutdown screens' looks */
+enum { SCENE_AERO, SCENE_FLUENT, SCENE_METRO, SCENE_METRO10, SCENE_CLASSIC };
+PSURFACE SceneBack(ULONG Kind, LONG W, LONG H, ULONG Key);            /* drawn once for the size, kept */
+VOID     SceneDrawBack(PSURFACE s, ULONG Kind, LONG W, LONG H, ULONG Key);
+VOID     SceneAeroSphere(PSURFACE s, LONG cx, LONG cy, LONG r, PAPXIMAGE Mark, ULONG Alpha, ULONG Pulse);
+VOID     SceneAeroComet(PSURFACE s, RECT Track, ULONG Ms);
+VOID     SceneFluentTracer(PSURFACE s, LONG cx, LONG cy, LONG Size, ULONG Ms, ULONG Color, BOOLEAN Track);
+VOID     SceneMetroMarquee(PSURFACE s, LONG cx, LONG cy, ULONG Ms, ULONG Color);
+VOID     SceneMetro10Beam(PSURFACE s, LONG cx, LONG cy, LONG Width, ULONG Ms);
+VOID     SceneBevel(PSURFACE s, RECT r, BOOLEAN Raised);
+RECT     SceneClassicPanel(PSURFACE s, RECT r, PCSTR Title);
+VOID     SceneHourglass(PSURFACE s, LONG x, LONG y, LONG P, ULONG Ms);
+VOID     SceneClassicBlocks(PSURFACE s, RECT Bar, ULONG Ms, ULONG Color);
+VOID     SceneClassicStripe(PSURFACE s, RECT R, ULONG Ms);
+VOID     ScenePixelText(PSURFACE s, PAPXFONT F, LONG x, LONG y, PCSTR Text, LONG Scale, ULONG Color, ULONG Shadow);
+LONG     ScenePixelWidth(PAPXFONT F, PCSTR Text, LONG Scale);
+VOID     ScenePixelImage(PSURFACE s, PAPXIMAGE Img, LONG x, LONG y, LONG Cells, LONG Block);
 #endif
