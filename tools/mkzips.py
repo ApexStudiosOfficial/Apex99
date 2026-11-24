@@ -11,7 +11,7 @@ groups = {
 }
 for name, files in groups.items():
     p = os.path.join(out, name)
-    with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in files:
             if os.path.exists(f): z.write(f, os.path.basename(f))
     print('mkzips: %s (%d files, %d MB)' % (name, len(files), os.path.getsize(p) >> 20))
