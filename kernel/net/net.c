@@ -339,6 +339,54 @@ NTSTATUS NetPing(ULONG Address, USHORT Sequence, ULONG TimeoutMs, PULONG RoundTr
 /* ================================================================ UDP */
 #define UDP_HANDLERS 12
 static struct { USHORT Port; VOID (*Handler)(ULONG Src, USHORT SrcPort, PUCHAR Data, ULONG Length); } UdpPorts[UDP_HANDLERS];
+/* px64's datagram sockets: a handler with a context each */
+#define UDP_EX 128
+static struct { USHORT Port; NET_UDP_HANDLER_EX Handler; PVOID Context; } UdpEx[UDP_EX];
+static USHORT UdpNextPort = 50000;
+
+static BOOLEAN UdpPortUsed(USHORT Port)
+{
+    if (Port == 68 || Port == 53053) return TRUE;
+    for (int i = 0; i < UDP_HANDLERS; i++) if (UdpPorts[i].Port == Port) return TRUE;
+    for (int i = 0; i < UDP_EX; i++) if (UdpEx[i].Port == Port) return TRUE;
+    return FALSE;
+}
+
+NTSTATUS NetUdpBindEx(PUSHORT Port, BOOLEAN AskFirewall, NET_UDP_HANDLER_EX Handler, PVOID Context)
+{
+    ExAcquireFastMutex(&NetLock);
+    USHORT p = *Port;
+    if (!p) {
+        for (int tries = 0; tries < 15000 && !p; tries++) {
+            USHORT c = UdpNextPort;
+            UdpNextPort = UdpNextPort >= 64999 ? 50000 : UdpNextPort + 1;
+            if (!UdpPortUsed(c)) p = c;
+        }
+    } else if (UdpPortUsed(p)) { ExReleaseFastMutex(&NetLock); return STATUS_ADDRESS_ALREADY_EXISTS; }
+    NTSTATUS st = STATUS_INSUFFICIENT_RESOURCES;
+    for (int i = 0; p && i < UDP_EX; i++)
+        if (!UdpEx[i].Port) { UdpEx[i].Handler = Handler; UdpEx[i].Context = Context; UdpEx[i].Port = p; st = STATUS_SUCCESS; break; }
+    ExReleaseFastMutex(&NetLock);
+    if (NT_SUCCESS(st)) { *Port = p; if (AskFirewall) NetFwListening(17, p); }
+    return st;
+}
+
+NTSTATUS NetUdpSendEx(ULONG Dst, USHORT SrcPort, USHORT DstPort, PVOID Data, ULONG Length)
+{
+    ExAcquireFastMutex(&NetLock);
+    NTSTATUS st = NetUdpSend(Dst, SrcPort, DstPort, Data, Length);
+    ExReleaseFastMutex(&NetLock);
+    NetSignal();
+    return st;
+}
+
+/* after it returns, the handler won't be called again (input is handled with NetLock held) */
+VOID NetUdpUnbindEx(USHORT Port)
+{
+    ExAcquireFastMutex(&NetLock);
+    for (int i = 0; i < UDP_EX; i++) if (UdpEx[i].Port == Port) { UdpEx[i].Port = 0; UdpEx[i].Handler = NULL; }
+    ExReleaseFastMutex(&NetLock);
+}
 
 NTSTATUS NetUdpSend(ULONG Dst, USHORT SrcPort, USHORT DstPort, PVOID Data, ULONG Length)
 {
@@ -392,6 +440,8 @@ VOID NetUdpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
     if (!NetFwAllowUdp(Src, dport)) return;
     for (int i = 0; i < UDP_HANDLERS; i++)
         if (UdpPorts[i].Port == dport) { UdpPorts[i].Handler(Src, GET16(p), p + 8, len - 8); return; }
+    for (int i = 0; i < UDP_EX; i++)
+        if (UdpEx[i].Port == dport && UdpEx[i].Handler) { UdpEx[i].Handler(UdpEx[i].Context, Src, GET16(p), p + 8, len - 8); return; }
 }
 
 /* ================================================================ DHCP */

@@ -11,6 +11,7 @@
  *   px64mem.c   the address space: mappings (VMAs), page faults, brk, shared memory objects
  *   px64file.c  file descriptors: files, folders, the console, pipes, /dev, POSIX paths, symlinks
  *   px64net.c   Unix domain sockets (with SCM_RIGHTS) and epoll
+ *   px64inet.c  TCP and UDP over IPv4 (the kernel's network stack)
  *   px64sig.c   wait queues, signals (delivery, sigreturn, kill)
  *   px64win.c   windows on the desktop (apexwin/hostwin.c), for Wine's display driver
  *   px64sys.c   the system call table
@@ -36,7 +37,7 @@ enum {
     L_EDESTADDRREQ = 89, L_EMSGSIZE = 90, L_EPROTOTYPE = 91, L_ENOPROTOOPT = 92, L_EPROTONOSUPPORT = 93,
     L_EOPNOTSUPP = 95, L_EAFNOSUPPORT = 97, L_EADDRINUSE = 98, L_EADDRNOTAVAIL = 99, L_ECONNRESET = 104,
     L_EISCONN = 106, L_ENOTCONN = 107, L_ETIMEDOUT = 110, L_ECONNREFUSED = 111, L_EALREADY = 114,
-    L_EINPROGRESS = 115,
+    L_EINPROGRESS = 115, L_ENETUNREACH = 101, L_ECONNABORTED = 103, L_EHOSTUNREACH = 113,
 };
 
 /* the registers at a system call (and what it returns to): the tail is an iretq frame */
@@ -63,7 +64,7 @@ ULONGLONG P64Deadline(LONGLONG TimeoutNs);                        /* < 0: none (
 /* ---------------------------------------------------------------- files */
 #define P64_MAX_FD 1024
 enum { P64F_CONSOLE = 1, P64F_FILE, P64F_DIR, P64F_NULL, P64F_ZERO, P64F_RANDOM, P64F_PIPE, P64F_SOCKET,
-       P64F_EPOLL, P64F_SHM, P64F_EVENT };
+       P64F_EPOLL, P64F_SHM, P64F_EVENT, P64F_INET };
 
 typedef struct _P64_PIPE {
     LONG Refs;
@@ -84,6 +85,7 @@ typedef struct _P64_SHM {
 } P64_SHM;
 
 typedef struct _P64_SOCK P64_SOCK;
+typedef struct _P64_INET P64_INET;
 typedef struct _P64_EPOLL P64_EPOLL;
 
 typedef struct _P64_FILE {
@@ -106,6 +108,7 @@ typedef struct _P64_FILE {
     P64_PIPE *Pipe;
     BOOLEAN PipeWrite;
     P64_SOCK *Sock;                 /* P64F_SOCKET */
+    P64_INET *Inet;                 /* P64F_INET */
     P64_EPOLL *Ep;                  /* P64F_EPOLL */
     P64_SHM *Shm;                   /* P64F_SHM */
     ULONGLONG Count;                /* P64F_EVENT */
@@ -245,6 +248,16 @@ ULONG     P64EpollPoll(P64_EPOLL *E, ULONG Events);
 P64_WQ   *P64EpollWq(P64_EPOLL *E);
 VOID      P64EpollRelease(P64_EPOLL *E);
 VOID      P64EpollForget(PP64_FILE F);           /* F is going: it leaves every epoll set */
+
+/* px64inet.c */
+LONG      P64InetSocket(ULONG Type, ULONG Proto);
+LONGLONG  P64InetSyscall(PP64_FILE F, ULONG Nr, ULONGLONG *A);   /* a socket call on an AF_INET socket */
+ULONG     P64InetPoll(P64_INET *S, ULONG Events);
+P64_WQ   *P64InetWq(P64_INET *S);
+LONG      P64InetRw(PP64_FILE F, PVOID Buf, ULONG Len, BOOLEAN Write);
+LONG      P64InetPending(P64_INET *S);
+VOID      P64InetRelease(P64_INET *S);
+ULONG     P64EtcText(CHAR Kind, PCHAR Out, ULONG Size);   /* /etc/resolv.conf ('v'), /etc/hosts ('h') */
 
 /* px64sig.c */
 LONG      P64SendSignal(PP64_PROCESS P, PP64_THREAD T, LONG Sig, P64_SIGINFO *Info);   /* T NULL: any thread of P */

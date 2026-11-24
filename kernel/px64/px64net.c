@@ -1,5 +1,6 @@
 /*
- * px64net.c - 64-bit Linux programs: Unix domain sockets and epoll (Milestone 39)
+ * px64net.c - 64-bit Linux programs: Unix domain sockets and epoll (Milestone 39); AF_INET
+ * sockets are px64inet.c's
  *
  * AF_UNIX sockets, stream, datagram and seqpacket: socketpair, bind/listen/accept/connect by
  * path (relative to the working folder, as Wine's "socket" is) or in the abstract namespace,
@@ -283,9 +284,9 @@ static VOID PutNameK(PCSTR Name, ULONGLONG Addr, ULONGLONG LenPtr)
 static LONG Socket(ULONG Domain, ULONG Type, ULONG Proto)
 {
     NetInit();
-    UNREFERENCED_PARAMETER(Proto);
     ULONG t = Type & 0xF;
-    if (Domain != 1) return -L_EAFNOSUPPORT;                /* AF_UNIX only, for now */
+    if (Domain == 2) return P64InetSocket(Type, Proto);     /* AF_INET: px64inet.c */
+    if (Domain != 1) return -L_EAFNOSUPPORT;                /* not AF_INET6, AF_NETLINK... */
     if (t != SOCK_STREAM && t != SOCK_DGRAM && t != SOCK_SEQPACKET) return -L_EPROTOTYPE;
     P64_SOCK *s = NewSock((UCHAR)t);
     if (!s) return -L_ENOMEM;
@@ -950,6 +951,15 @@ LONGLONG P64NetSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled)
 {
     *Handled = TRUE;
     NetInit();
+    switch (Nr) {
+    case 49: case 50: case 42: case 43: case 288: case 46: case 47: case 44: case 45: case 307: case 299:
+    case 48: case 51: case 52: case 54: case 55: {
+        PP64_FILE f = P64FdGet((LONG)A[0]);                 /* an AF_INET socket: px64inet.c */
+        if (f && f->Type == P64F_INET) { LONGLONG r = P64InetSyscall(f, Nr, A); P64FileRelease(f); return r; }
+        if (f) P64FileRelease(f);
+        break;
+    }
+    }
     switch (Nr) {
     case 41: return Socket((ULONG)A[0], (ULONG)A[1], (ULONG)A[2]);
     case 53: return Socketpair((ULONG)A[0], (ULONG)A[1], (PLONG)A[3]);

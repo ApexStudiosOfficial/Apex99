@@ -181,7 +181,8 @@ static BOOLEAN MapPath(PCSTR N, PWCHAR Dos, ULONG Chars)
 }
 
 /* Special: 0 a file, 'R' the root, 'n' /dev/null, 'z' /dev/zero, 'r' /dev/urandom, 'e'
-   /proc/self/exe, 'c' /dev/tty, 'p' /proc, /dev and /proc/self themselves, 'f' /proc/self/fd/N */
+   /proc/self/exe, 'c' /dev/tty, 'p' /proc, /dev and /proc/self themselves, 'f' /proc/self/fd/N,
+   'v' /etc/resolv.conf and 'h' /etc/hosts (px64inet.c makes them) */
 static LONG TranslateNorm(PCSTR n, PWCHAR Dos, ULONG Chars, PCHAR Special)
 {
     *Special = 0;
@@ -198,6 +199,8 @@ static LONG TranslateNorm(PCSTR n, PWCHAR Dos, ULONG Chars, PCHAR Special)
         return -L_ENOENT;
     }
     if (!strcmp(n, "/dev")) { *Special = 'p'; return 0; }
+    if (!strcmp(n, "/etc/resolv.conf")) { *Special = 'v'; return 0; }    /* made from the network's settings */
+    if (!strcmp(n, "/etc/hosts")) { *Special = 'h'; return 0; }
     return MapPath(n, Dos, Chars) ? 0 : -L_ENOENT;
 }
 
@@ -306,6 +309,7 @@ VOID P64FileRelease(PP64_FILE F)
         if (InterlockedDecrement(&p->Refs) == 0) { ExFreePool(p->Buf); ExFreePool(p); }
     }
     if (F->Sock) P64SockRelease(F->Sock);
+    if (F->Inet) P64InetRelease(F->Inet);
     if (F->Ep) P64EpollRelease(F->Ep);
     if (F->Shm) P64ShmRelease(F->Shm);
     if (F->EvWq) { P64WqWake(F->EvWq); ExFreePool(F->EvWq); }
@@ -416,6 +420,17 @@ static LONG OpenPath(PP64_PROCESS P, LONG DirFd, PCSTR Path, ULONG Flags, PP64_F
     case 'c': f = P64NewFile(P64F_CONSOLE); break;
     case 'R': case 'p': f = P64NewFile(P64F_DIR); break;
     case 'e': return -L_EACCES;
+    case 'v': case 'h': {                                   /* /etc/resolv.conf, /etc/hosts: a memory file */
+        if ((Flags & O_ACCMODE) != 0) return -L_EACCES;
+        CHAR text[512];
+        ULONG n = P64EtcText(special, text, sizeof(text));
+        f = P64NewFile(P64F_SHM);
+        if (!f) return -L_ENOMEM;
+        f->Shm = P64ShmCreate();
+        if (!f->Shm) { P64FileRelease(f); return -L_ENOMEM; }
+        P64ShmRw(f->Shm, text, n, 0, TRUE);
+        break;
+    }
     case 'f': {                                             /* /proc/self/fd/N: that file again */
         PP64_FILE o = P64FdGet(FdFromProcPath(norm));
         if (!o) return -L_ENOENT;
@@ -618,6 +633,7 @@ LONG P64ReadFile(PP64_FILE F, PVOID Buf, ULONGLONG Len, LONGLONG Off, BOOLEAN Us
     case P64F_DIR: return -L_EISDIR;
     case P64F_PIPE: return F->PipeWrite ? -L_EBADF : PipeRead(F, Buf, (ULONG)Len);
     case P64F_SOCKET: return P64SockRw(F, Buf, (ULONG)Len, FALSE);
+    case P64F_INET: return P64InetRw(F, Buf, (ULONG)Len, FALSE);
     case P64F_EVENT: return EventRw(F, Buf, Len, FALSE);
     }
     return -L_EINVAL;
@@ -650,6 +666,7 @@ static LONG WriteFile(PP64_PROCESS P, PP64_FILE F, const VOID *Buf, ULONGLONG Le
     case P64F_NULL: case P64F_ZERO: case P64F_RANDOM: return (LONG)Len;
     case P64F_PIPE: return F->PipeWrite ? PipeWrite(F, Buf, (ULONG)Len) : -L_EBADF;
     case P64F_SOCKET: return P64SockRw(F, (PVOID)Buf, (ULONG)Len, TRUE);
+    case P64F_INET: return P64InetRw(F, (PVOID)Buf, (ULONG)Len, TRUE);
     case P64F_EVENT: return EventRw(F, (PULONGLONG)Buf, Len, TRUE);
     }
     return -L_EBADF;
@@ -799,6 +816,7 @@ static LONG StatHandle(HANDLE H, PCSTR Unix, CHAR Kind, L_STAT *s)
         return 0;
     }
     if (Kind == 'e') { s->st_mode = 0100755; s->st_size = 1; return 0; }
+    if (Kind == 'v' || Kind == 'h') { CHAR t[512]; s->st_mode = 0100444; s->st_size = P64EtcText(Kind, t, sizeof(t)); return 0; }
     if (Kind == 's') { s->st_mode = 0140700; return 0; }
     FILE_STANDARD_INFORMATION si;
     NTSTATUS st = ZwQueryInformationFile(H, &si, sizeof(si), FileStandardInformation);
@@ -824,7 +842,7 @@ static LONG StatFile(PP64_FILE f, L_STAT *s)
     if (f->Handle) r = StatHandle(f->Handle, f->Unix, 0, s);
     else if (f->Type == P64F_DIR) r = StatHandle(NULL, f->Unix[0] ? f->Unix : "/", 'R', s);
     else if (f->Type == P64F_PIPE) { r = StatHandle(NULL, "", 'n', s); s->st_mode = 0010600; s->st_rdev = 0; }
-    else if (f->Type == P64F_SOCKET) { r = StatHandle(NULL, "", 's', s); }
+    else if (f->Type == P64F_SOCKET || f->Type == P64F_INET) { r = StatHandle(NULL, "", 's', s); }
     else if (f->Type == P64F_SHM) { r = StatHandle(NULL, "", 'n', s); s->st_mode = 0100700; s->st_rdev = 0; s->st_size = (LONGLONG)f->Shm->Size; s->st_blocks = (s->st_size + 511) / 512; }
     else if (f->Type == P64F_EPOLL || f->Type == P64F_EVENT) { r = StatHandle(NULL, "", 'n', s); s->st_mode = 0600; s->st_rdev = 0; }
     else r = StatHandle(NULL, "", f->Type == P64F_CONSOLE ? 'c' : 'n', s);
@@ -957,7 +975,7 @@ static LONG Readlink(PP64_PROCESS P, LONG DirFd, PCSTR Path, PCHAR Buf, ULONGLON
         PP64_FILE f = P64FdGet(FdFromProcPath(norm));
         if (!f) return -L_ENOENT;
         if (f->Unix[0]) strncpy(target, f->Unix, sizeof(target) - 1);
-        else _snprintf(target, sizeof(target), "%s:[%llu]", f->Type == P64F_PIPE ? "pipe" : f->Type == P64F_SOCKET ? "socket" : "anon_inode",
+        else _snprintf(target, sizeof(target), "%s:[%llu]", f->Type == P64F_PIPE ? "pipe" : (f->Type == P64F_SOCKET || f->Type == P64F_INET) ? "socket" : "anon_inode",
                        0x100000000ull | ((ULONG_PTR)f >> 4));
         P64FileRelease(f);
     } else if (special || kind != 'l') return -L_EINVAL;
@@ -1091,6 +1109,7 @@ ULONG P64PollFile(PP64_FILE f, ULONG Events)
         break;
     }
     case P64F_SOCKET: r = P64SockPoll(f->Sock, Events); break;
+    case P64F_INET: r = P64InetPoll(f->Inet, Events); break;
     case P64F_EPOLL: r = P64EpollPoll(f->Ep, Events); break;
     case P64F_EVENT: if (f->Count) r |= POLLIN | POLLRDNORM; if (f->Count < ~0ull - 1) r |= POLLOUT | POLLWRNORM; break;
     default: r = POLLIN | POLLOUT | POLLRDNORM | POLLWRNORM;
@@ -1103,6 +1122,7 @@ P64_WQ *P64FileWq(PP64_FILE F)
     switch (F->Type) {
     case P64F_PIPE: return &F->Pipe->Wq;
     case P64F_SOCKET: return P64SockWq(F->Sock);
+    case P64F_INET: return P64InetWq(F->Inet);
     case P64F_EPOLL: return P64EpollWq(F->Ep);
     case P64F_EVENT: return F->EvWq;
     }
@@ -1241,7 +1261,7 @@ LONGLONG P64FileSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled)
         if (A[2] > 1024 || !P64UserRange((ULONG_PTR)iov, A[2] * 16, FALSE)) return -L_EFAULT;
         PP64_FILE f = P64FdGet((LONG)A[0]);
         if (!f) return -L_EBADF;
-        BOOLEAN stream = f->Type == P64F_PIPE || f->Type == P64F_SOCKET;
+        BOOLEAN stream = f->Type == P64F_PIPE || f->Type == P64F_SOCKET || f->Type == P64F_INET;
         ULONGLONG total = 0;
         for (ULONGLONG i = 0; i < A[2]; i++) total += iov[i * 2 + 1];
         /* a pipe or socket gets the pieces in one go (so a message isn't split) */
@@ -1307,7 +1327,7 @@ LONGLONG P64FileSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled)
             }
             r = (A[2] > 2 || base + (LONGLONG)A[1] < 0) ? -L_EINVAL : (f->Pos = base + (LONGLONG)A[1]);
         } else if (f->Type == P64F_DIR) { if (A[2] == 0) f->DirPos = (ULONG)A[1]; r = f->DirPos; }
-        else if (f->Type == P64F_PIPE || f->Type == P64F_SOCKET) r = -L_ESPIPE;
+        else if (f->Type == P64F_PIPE || f->Type == P64F_SOCKET || f->Type == P64F_INET) r = -L_ESPIPE;
         else r = 0;
         P64FileRelease(f);
         return r;
@@ -1403,6 +1423,7 @@ LONGLONG P64FileSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled)
             LONG n = 0;
             if (f->Type == P64F_PIPE) n = (LONG)f->Pipe->Count;
             else if (f->Type == P64F_SOCKET) n = P64SockPending(f->Sock);
+            else if (f->Type == P64F_INET) n = P64InetPending(f->Inet);
             *(PLONG)A[2] = n;
             r = 0;
         } else if (A[1] == 0x5451 || A[1] == 0x5450) {                        /* FIOCLEX, FIONCLEX */

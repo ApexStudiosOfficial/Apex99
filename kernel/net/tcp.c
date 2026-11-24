@@ -45,6 +45,8 @@ typedef struct _NET_SOCKET {
     LONG Srtt;
     KEVENT Event;                    /* something changed: data, room, state */
     struct _NET_LISTENER *Listener;  /* a connection coming in, until it's accepted */
+    NET_TCP_NOTIFY Notify;           /* called (NetLock held) whenever Event is set */
+    PVOID NotifyContext;
 } NET_SOCKET;
 
 /* a port that takes connections: the ones that finished the handshake wait in a queue */
@@ -56,6 +58,8 @@ typedef struct _NET_LISTENER {
     ULONG Count;
     BOOLEAN Closed;
     KEVENT Event;
+    NET_TCP_NOTIFY Notify;
+    PVOID NotifyContext;
 } NET_LISTENER;
 static LIST_ENTRY Listeners;
 
@@ -64,6 +68,15 @@ BOOLEAN NetTrace;
 static USHORT NextPort;
 
 static ULONG Free(NET_SOCKET *s) { return s->RcvLen >= BUF_SIZE ? 0 : BUF_SIZE - s->RcvLen; }
+
+/* something changed on the socket: waiters wake, and whoever asked is told (px64's sockets) */
+static VOID Signal(NET_SOCKET *s)
+{
+    KeSetEvent(&s->Event, 0, FALSE);
+    if (s->Notify) s->Notify(s->NotifyContext);
+}
+
+static VOID SignalListener(struct _NET_LISTENER *l);
 
 /* some peers (and v86's NAT) send past the window and never retransmit: keep what they send */
 static VOID GrowReceive(NET_SOCKET *s, ULONG Need)
@@ -177,7 +190,7 @@ static VOID Fail(NET_SOCKET *s, NTSTATUS Error)
     if (!s->Error) s->Error = Error;
     s->State = TCP_CLOSED;
     s->RtoAt = 0;
-    KeSetEvent(&s->Event, 0, FALSE);
+    Signal(s);
 }
 
 /* ------------------------------------------------------------ receiving segments */
@@ -263,7 +276,7 @@ VOID NetTcpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
         s->AppClosed = FALSE;
         s->Deadline = 0;
         l->Queue[l->Count++] = s;
-        KeSetEvent(&l->Event, 0, FALSE);
+        SignalListener(l);
         /* data may come with the ACK: go on as an open connection */
     }
 
@@ -293,7 +306,7 @@ VOID NetTcpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
         s->Retries = 0;
         s->State = TCP_ESTABLISHED;
         SendAck(s);
-        KeSetEvent(&s->Event, 0, FALSE);
+        Signal(s);
         Output(s);
         return;
     }
@@ -321,10 +334,10 @@ VOID NetTcpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
             }
             s->Rto = (ULONG)MIN(MAX((LONG)RTO_MIN, s->Srtt * 3), (LONG)RTO_MAX);
             s->RtoAt = s->SndUna == s->SndNxt ? 0 : KeQueryTickCount() + s->Rto;
-            KeSetEvent(&s->Event, 0, FALSE);
+            Signal(s);
             if (s->FinSent && ack == s->SndNxt) {
                 if (s->State == TCP_FIN_WAIT_1) s->State = TCP_FIN_WAIT_2;
-                else if (s->State == TCP_LAST_ACK) { s->State = TCP_CLOSED; KeSetEvent(&s->Event, 0, FALSE); return; }
+                else if (s->State == TCP_LAST_ACK) { s->State = TCP_CLOSED; Signal(s); return; }
             }
         }
         if ((LONG)(ack - s->SndUna) >= 0) s->SndWnd = wnd;
@@ -338,7 +351,7 @@ VOID NetTcpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
             for (ULONG i = 0; i < take; i++) s->RcvBuf[(s->RcvHead + s->RcvLen + i) % s->RcvCap] = data[i];
             s->RcvLen += take;
             s->RcvNxt += take;
-            if (take) KeSetEvent(&s->Event, 0, FALSE);
+            if (take) Signal(s);
             if (take < len) flags &= ~F_FIN;                         /* the FIN comes again with the rest */
         } else flags &= ~F_FIN;
         ackNow = TRUE;
@@ -352,7 +365,7 @@ VOID NetTcpInput(ULONG Src, ULONG Dst, PUCHAR p, ULONG n)
             s->State = TCP_TIME_WAIT;
             s->Deadline = KeQueryTickCount() + 2000;
         }
-        KeSetEvent(&s->Event, 0, FALSE);
+        Signal(s);
     } else if ((flags & F_FIN) && s->PeerFin) ackNow = TRUE;
     if (ackNow) SendAck(s);
     Output(s);
@@ -428,6 +441,12 @@ VOID NetTcpInitialize(VOID)
     NextPort = (USHORT)(49152 + NetRandom() % 16000);
 }
 
+static VOID SignalListener(NET_LISTENER *l)
+{
+    KeSetEvent(&l->Event, 0, FALSE);
+    if (l->Notify) l->Notify(l->NotifyContext);
+}
+
 /* ------------------------------------------------------------ the socket calls */
 static NTSTATUS Wait(NET_SOCKET *s, ULONGLONG Until)
 {
@@ -438,7 +457,8 @@ static NTSTATUS Wait(NET_SOCKET *s, ULONGLONG Until)
     return STATUS_SUCCESS;
 }
 
-NTSTATUS NetTcpConnect(ULONG Address, USHORT Port, ULONG TimeoutMs, PNET_SOCKET *Socket)
+/* the SYN goes out; NetTcpStatus says how it went (px64's non-blocking connect) */
+NTSTATUS NetTcpConnectStart(ULONG Address, USHORT Port, PNET_SOCKET *Socket)
 {
     *Socket = NULL;
     if (!NetCfg.Configured && !NetIsLocal(Address)) return STATUS_NETWORK_UNREACHABLE;
@@ -460,12 +480,33 @@ NTSTATUS NetTcpConnect(ULONG Address, USHORT Port, ULONG TimeoutMs, PNET_SOCKET 
     s->SentAt = KeQueryTickCount();
     Segment(s, s->Iss, F_SYN, NULL, 0);
     ArmTimer(s);
+    ExReleaseFastMutex(&NetLock);
+    NetSignal();
+    *Socket = s;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS NetTcpStatus(PNET_SOCKET s)
+{
+    ExAcquireFastMutex(&NetLock);
+    NTSTATUS st = s->State == TCP_SYN_SENT ? STATUS_PENDING
+                : s->Error ? s->Error
+                : s->State == TCP_CLOSED && !s->PeerFin ? STATUS_CONNECTION_RESET : STATUS_SUCCESS;
+    ExReleaseFastMutex(&NetLock);
+    return st;
+}
+
+NTSTATUS NetTcpConnect(ULONG Address, USHORT Port, ULONG TimeoutMs, PNET_SOCKET *Socket)
+{
+    NET_SOCKET *s;
+    NTSTATUS st = NetTcpConnectStart(Address, Port, &s);
+    *Socket = NULL;
+    if (!NT_SUCCESS(st)) return st;
     ULONGLONG until = KeQueryTickCount() + TimeoutMs;
-    NTSTATUS st = STATUS_SUCCESS;
+    ExAcquireFastMutex(&NetLock);
     while (s->State == TCP_SYN_SENT) {
         KeClearEvent(&s->Event);
         ExReleaseFastMutex(&NetLock);
-        NetSignal();
         st = Wait(s, until);
         ExAcquireFastMutex(&NetLock);
         if (st == STATUS_IO_TIMEOUT && s->State == TCP_SYN_SENT) break;
@@ -551,6 +592,7 @@ VOID NetTcpClose(PNET_SOCKET s)
 {
     if (!s) return;
     ExAcquireFastMutex(&NetLock);
+    s->Notify = NULL;
     s->AppClosed = TRUE;
     s->Deadline = KeQueryTickCount() + 30000;
     if (s->State == TCP_ESTABLISHED || s->State == TCP_CLOSE_WAIT) {
@@ -565,6 +607,7 @@ VOID NetTcpAbort(PNET_SOCKET s)
 {
     if (!s) return;
     ExAcquireFastMutex(&NetLock);
+    s->Notify = NULL;
     if (s->State != TCP_CLOSED) {
         Reset(s->RemoteIp, s->LocalPort, s->RemotePort, s->SndNxt, s->RcvNxt, TRUE);
         Fail(s, STATUS_CANCELLED);
@@ -573,7 +616,9 @@ VOID NetTcpAbort(PNET_SOCKET s)
 }
 
 /* ------------------------------------------------------------ servers */
-NTSTATUS NetTcpListen(USHORT Port, PNET_LISTENER *Listener)
+NTSTATUS NetTcpListen(USHORT Port, PNET_LISTENER *Listener) { return NetTcpListenEx(Port, TRUE, Listener); }
+
+NTSTATUS NetTcpListenEx(USHORT Port, BOOLEAN AskFirewall, PNET_LISTENER *Listener)
 {
     *Listener = NULL;
     ExAcquireFastMutex(&NetLock);
@@ -582,14 +627,24 @@ NTSTATUS NetTcpListen(USHORT Port, PNET_LISTENER *Listener)
             ExReleaseFastMutex(&NetLock);
             return STATUS_ADDRESS_ALREADY_EXISTS;
         }
+    if (!Port) {                                            /* any free port (px64's bind to port 0) */
+        for (ULONG tries = 0; tries < 16000 && !Port; tries++) {
+            USHORT p = NextPort;
+            NextPort = NextPort >= 65000 ? 49152 : NextPort + 1;
+            BOOLEAN used = FALSE;
+            for (PLIST_ENTRY e = Listeners.Flink; e != &Listeners; e = e->Flink)
+                if (CONTAINING_RECORD(e, NET_LISTENER, Link)->Port == p) used = TRUE;
+            if (!used) Port = p;
+        }
+    }
     NET_LISTENER *l = ExAllocatePoolZero(NonPagedPool, sizeof(NET_LISTENER), 'nsLN');
     if (!l) { ExReleaseFastMutex(&NetLock); return STATUS_INSUFFICIENT_RESOURCES; }
     l->Port = Port;
     KeInitializeEvent(&l->Event, NotificationEvent, FALSE);
     InsertTailList(&Listeners, &l->Link);
     ExReleaseFastMutex(&NetLock);
-    DbgPrint("Net: listening on TCP port %u\n", Port);
-    NetFwListening(6, Port);
+    if (AskFirewall) DbgPrint("Net: listening on TCP port %u\n", Port);
+    if (AskFirewall) NetFwListening(6, Port);
     *Listener = l;
     return STATUS_SUCCESS;
 }
@@ -625,6 +680,7 @@ VOID NetTcpStopListening(PNET_LISTENER l)
 {
     if (!l) return;
     ExAcquireFastMutex(&NetLock);
+    l->Notify = NULL;
     l->Closed = TRUE;
     for (ULONG i = 0; i < l->Count; i++) {
         NET_SOCKET *s = l->Queue[i];
@@ -637,8 +693,73 @@ VOID NetTcpStopListening(PNET_LISTENER l)
         NET_SOCKET *s = CONTAINING_RECORD(e, NET_SOCKET, Link);
         if (s->Listener == l) { s->Listener = NULL; s->State = TCP_CLOSED; }
     }
-    KeSetEvent(&l->Event, 0, FALSE);
+    SignalListener(l);
     /* the listener itself is kept (an Accept may still be waking up); it's small */
     RemoveEntryList(&l->Link);
     ExReleaseFastMutex(&NetLock);
 }
+
+/* ------------------------------------------------------------ for px64's sockets (Milestone 39) */
+VOID NetTcpSetNotify(PNET_SOCKET s, NET_TCP_NOTIFY Notify, PVOID Context)
+{
+    ExAcquireFastMutex(&NetLock);
+    s->NotifyContext = Context;
+    s->Notify = Notify;
+    ExReleaseFastMutex(&NetLock);
+}
+
+BOOLEAN NetTcpWritable(PNET_SOCKET s)
+{
+    return s->State != TCP_SYN_SENT && (s->Error || s->State == TCP_CLOSED || s->FinQueued || s->SndLen < BUF_SIZE);
+}
+
+/* what fits in the send buffer now, without waiting */
+NTSTATUS NetTcpSendSome(PNET_SOCKET s, const VOID *Data, ULONG Length, PULONG Sent)
+{
+    const UCHAR *d = Data;
+    *Sent = 0;
+    ExAcquireFastMutex(&NetLock);
+    NTSTATUS st = STATUS_SUCCESS;
+    if (s->Error || s->State == TCP_CLOSED || s->FinQueued) st = s->Error ? s->Error : STATUS_CONNECTION_RESET;
+    else if (s->State == TCP_SYN_SENT) st = STATUS_PENDING;
+    else {
+        ULONG n = MIN(BUF_SIZE - s->SndLen, Length);
+        for (ULONG i = 0; i < n; i++) s->SndBuf[(s->SndHead + s->SndLen + i) % BUF_SIZE] = d[i];
+        s->SndLen += n;
+        *Sent = n;
+        if (n) Output(s);
+    }
+    ExReleaseFastMutex(&NetLock);
+    NetSignal();
+    return st;
+}
+
+/* shutdown(SHUT_WR): a FIN after what's queued; receiving goes on */
+VOID NetTcpShutdownSend(PNET_SOCKET s)
+{
+    ExAcquireFastMutex(&NetLock);
+    if (s->State == TCP_ESTABLISHED || s->State == TCP_CLOSE_WAIT) { s->FinQueued = TRUE; Output(s); }
+    ExReleaseFastMutex(&NetLock);
+    NetSignal();
+}
+
+ULONG NetTcpPending(PNET_SOCKET s) { return s->RcvLen; }
+
+VOID NetTcpEndpoints(PNET_SOCKET s, PULONG LocalIp, PUSHORT LocalPort, PULONG RemoteIp, PUSHORT RemotePort)
+{
+    if (LocalIp) *LocalIp = NetSourceFor(s->RemoteIp);
+    if (LocalPort) *LocalPort = s->LocalPort;
+    if (RemoteIp) *RemoteIp = s->RemoteIp;
+    if (RemotePort) *RemotePort = s->RemotePort;
+}
+
+VOID NetTcpListenerSetNotify(PNET_LISTENER l, NET_TCP_NOTIFY Notify, PVOID Context)
+{
+    ExAcquireFastMutex(&NetLock);
+    l->NotifyContext = Context;
+    l->Notify = Notify;
+    ExReleaseFastMutex(&NetLock);
+}
+
+BOOLEAN NetTcpAcceptReady(PNET_LISTENER l) { return l->Count != 0 || l->Closed; }
+USHORT NetTcpListenerPort(PNET_LISTENER l) { return l->Port; }

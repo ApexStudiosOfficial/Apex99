@@ -175,9 +175,30 @@ VOID     NetTcpAbort(PNET_SOCKET Socket);     /* reset, from another thread too:
 /* servers: connections coming in to a port (Apex Server's services) */
 typedef struct _NET_LISTENER *PNET_LISTENER;
 NTSTATUS NetTcpListen(USHORT Port, PNET_LISTENER *Listener);
+NTSTATUS NetTcpListenEx(USHORT Port, BOOLEAN AskFirewall, PNET_LISTENER *Listener);   /* AskFirewall: the prompt for a port with no rule */
 /* the next connection (STATUS_IO_TIMEOUT when none came); RemoteAddress may be NULL */
 NTSTATUS NetTcpAccept(PNET_LISTENER Listener, ULONG TimeoutMs, PNET_SOCKET *Socket, PULONG RemoteAddress);
 VOID     NetTcpStopListening(PNET_LISTENER Listener);
+
+/* px64's sockets (Milestone 39): without waiting; Notify runs on the network's thread with its
+   lock held whenever something changes - wake someone and return */
+typedef VOID (*NET_TCP_NOTIFY)(PVOID Context);
+NTSTATUS NetTcpConnectStart(ULONG Address, USHORT Port, PNET_SOCKET *Socket);
+NTSTATUS NetTcpStatus(PNET_SOCKET Socket);   /* STATUS_PENDING: still connecting; STATUS_SUCCESS: open */
+VOID     NetTcpSetNotify(PNET_SOCKET Socket, NET_TCP_NOTIFY Notify, PVOID Context);
+BOOLEAN  NetTcpWritable(PNET_SOCKET Socket);
+NTSTATUS NetTcpSendSome(PNET_SOCKET Socket, const VOID *Data, ULONG Length, PULONG Sent);
+VOID     NetTcpShutdownSend(PNET_SOCKET Socket);
+ULONG    NetTcpPending(PNET_SOCKET Socket);
+VOID     NetTcpEndpoints(PNET_SOCKET Socket, PULONG LocalIp, PUSHORT LocalPort, PULONG RemoteIp, PUSHORT RemotePort);
+VOID     NetTcpListenerSetNotify(PNET_LISTENER Listener, NET_TCP_NOTIFY Notify, PVOID Context);
+BOOLEAN  NetTcpAcceptReady(PNET_LISTENER Listener);
+USHORT   NetTcpListenerPort(PNET_LISTENER Listener);   /* Listen with port 0 picks one */
+/* UDP with a context, for px64's datagram sockets; Port 0 picks a free one */
+typedef VOID (*NET_UDP_HANDLER_EX)(PVOID Context, ULONG Source, USHORT SourcePort, PUCHAR Data, ULONG Length);
+NTSTATUS NetUdpBindEx(PUSHORT Port, BOOLEAN AskFirewall, NET_UDP_HANDLER_EX Handler, PVOID Context);
+VOID     NetUdpUnbindEx(USHORT Port);
+NTSTATUS NetUdpSendEx(ULONG Destination, USHORT SourcePort, USHORT DestinationPort, PVOID Data, ULONG Length);   /* takes the lock */
 
 /* ------------------------------------------------------------ TLS (BearSSL) over TCP */
 typedef struct _NET_TLS *PNET_TLS;
