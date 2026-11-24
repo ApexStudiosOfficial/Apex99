@@ -80,6 +80,7 @@ static CMD_SESSION *S;                  /* the tab being shown (and, while a com
 #define AskPath (S->AskPath_)
 #define AskPattern (S->AskPattern_)
 static BOOLEAN CaretOn = TRUE;
+static RECT CaretAt;                    /* where Paint put the cursor: the blink redraws only that */
 static ULONGLONG LastBlink;
 static LONG Adv16, LineH, Ascent;
 static int ScrollDrag;                  /* 1 while dragging the thumb */
@@ -2044,12 +2045,14 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             DrawRow(s, t, r, live + a, b - a, fg);
         }
         /* the cursor: a thick underline, like the console's */
-        if (ShIsActive(w) && CaretOn && !w->ModalChild) {
+        CaretAt = (RECT){ 0, 0, 0, 0 };
+        if (ShIsActive(w) && !w->ModalChild) {
             LONG r = row + (LONG)(caretChars / (ULONG)cols) - first, col = (LONG)(caretChars % (ULONG)cols);
             if (r >= 0 && r < vis) {
                 LONG x = t.left + PAD + ((col * Adv16 + 8) >> 4);
                 LONG y = t.top + PAD + r * LineH;
-                GdiFillRect(s, MakeRect(x, y + LineH - 4, (Adv16 + 8) >> 4, 3), fg);
+                CaretAt = MakeRect(x, y + LineH - 4, (Adv16 + 8) >> 4, 3);
+                if (CaretOn) GdiFillRect(s, CaretAt, fg);
             }
         }
         GdiSetClip(s, &clip);
@@ -2320,7 +2323,10 @@ static VOID Tick(PSHWINDOW w)
     if (now - LastBlink < 530 || w->Minimized || !ShIsActive(w)) return;
     LastBlink = now;
     CaretOn = !CaretOn;
-    ShInvalidate(ShClientRect(w));
+    /* the cursor's own few pixels, not the whole console (that was every half second) */
+    RECT c = ShClientRect(w), x;
+    if (!RectEmpty(&CaretAt) && IntersectRect(&x, &CaretAt, &c)) ShInvalidate(InflateRectR(CaretAt, 1));
+    else ShInvalidate(c);
 }
 
 static VOID Banner(VOID)

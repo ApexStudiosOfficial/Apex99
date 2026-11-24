@@ -165,7 +165,14 @@ SH_ICONS ShIcons;
 static LONG W, H;
 static BOOLEAN CursorVisible;
 static CURSOR_KIND CursorKind;
-static RECT Dirty;
+static RECT Dirty;                  /* everything waiting to be drawn, as one rectangle */
+/* ...and as a few separate ones, so a menu at one end of the screen and the clock at the other
+   don't redraw everything between them: Flush draws these one by one */
+#define DIRTY_MAX 8
+static RECT DirtyList[DIRTY_MAX];
+static int DirtyN;
+static VOID ClearDirty(VOID) { Dirty = (RECT){ 0, 0, 0, 0 }; DirtyN = 0; }
+static VOID SlowFrame(PCSTR What, RECT R, ULONGLONG Start);
 static HIT Hot, Pressed;
 static int GadgetDrag;
 static PAPXIMAGE FamilyArrow[STYLE_COUNT];          /* each family's pointer (Milestone 27); Aero's is ARROW.AIM */
@@ -835,7 +842,7 @@ static BOOLEAN InstallWallpaper(PSURFACE wp, BOOLEAN Animate)
         GdiFreeSurface(before);
     }
     PresentRect(MakeRect(0, 0, W, H));
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
     if (oldWp) GdiFreeSurface(oldWp);
     if (oldBlur) GdiFreeSurface(oldBlur);
     return TRUE;
@@ -975,7 +982,11 @@ int ShOpenWindows(PSHWINDOW *Out, int Max)
 
 static VOID ToggleMenu(BOOLEAN Open);
 static RECT MenuRect(VOID);
-VOID ShProgramsChanged(VOID) { ShSaveSettings(); }
+/* a program was started (its count for the Start menu went up): saved a moment later, not while it
+   opens - writing settings.ini on the spot made every program and menu wait for the disk */
+static ULONGLONG SettingsDueAt;
+VOID ShProgramsChanged(VOID) { if (!SettingsDueAt) SettingsDueAt = KeQueryTickCount() + 3000; }
+static VOID FlushSettings(VOID) { if (SettingsDueAt) { SettingsDueAt = 0; ShSaveSettings(); } }
 
 VOID ShCloseStartMenu(VOID) { ToggleMenu(FALSE); }
 VOID ShInvalidateStartMenu(VOID) { if (MenuOpen) ShInvalidate(InflateRectR(MenuRect(), 12)); }
@@ -1370,7 +1381,37 @@ static RECT TaskButtonRect(PSHWINDOW w)
     return ItemRect(ItemOfWindow(w));
 }
 
-VOID ShInvalidate(RECT r) { UnionRect(&Dirty, &r); }
+static LONGLONG RectArea(RECT r) { return RectEmpty(&r) ? 0 : (LONGLONG)(r.right - r.left) * (r.bottom - r.top); }
+
+VOID ShInvalidate(RECT r)
+{
+    RECT full = { 0, 0, W, H };
+    if (W && H && !IntersectRect(&r, &r, &full)) return;
+    if (RectEmpty(&r)) return;
+    UnionRect(&Dirty, &r);
+    /* into the list: merged with a rectangle it touches (or nearly), else one of its own */
+    RECT near = InflateRectR(r, 16), x;
+    for (int i = 0; i < DirtyN; i++)
+        if (IntersectRect(&x, &near, &DirtyList[i])) {
+            UnionRect(&r, &DirtyList[i]);
+            DirtyList[i] = DirtyList[--DirtyN];
+            near = InflateRectR(r, 16);
+            i = -1;                                 /* what it grew into may touch others now */
+        }
+    if (DirtyN == DIRTY_MAX) {                      /* full: into the one it grows least */
+        int best = 0;
+        LONGLONG grow = -1;
+        for (int i = 0; i < DirtyN; i++) {
+            RECT u = DirtyList[i];
+            UnionRect(&u, &r);
+            LONGLONG g = RectArea(u) - RectArea(DirtyList[i]);
+            if (grow < 0 || g < grow) { grow = g; best = i; }
+        }
+        UnionRect(&DirtyList[best], &r);
+        return;
+    }
+    DirtyList[DirtyN++] = r;
+}
 
 static VOID BringToFront(PSHWINDOW w);
 VOID ShSetFullScreen(PSHWINDOW w, BOOLEAN On)
@@ -2127,19 +2168,55 @@ static VOID DrawTaskbar(PSURFACE s)
 static VOID BlendScaled(PSURFACE s, RECT Dst, const ULONG *Img, LONG iw, LONG ih, ULONG Alpha, RECT Clip);
 static ULONGLONG MenuOpenedAt;
 static PSURFACE MenuSurf;
-static ULONG MenuAnimMs(VOID) { return ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO ? 220 : 160; }
+static ULONG MenuSlowMo = 1;                    /* Shift held as it opened: slow motion, as for windows */
+static ULONG MenuAnimMs(VOID) { return (ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO ? 220 : 160) * MenuSlowMo; }
 static BOOLEAN MenuAnimating(VOID)
 {
     if (!MenuOpen || !ShAnimations || ShStyle == STYLE_CLASSIC) return FALSE;
     return KeQueryTickCount() - MenuOpenedAt < MenuAnimMs();
 }
 static BOOLEAN MenuSlides(VOID) { return ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO; }
-/* what changes while it moves: the menu, and down to the taskbar when it slides */
+/* what changes while it moves: the menu and its shadow, never the taskbar. The picture that
+   grows or slides holds the scene behind the menu too, so taking in a strip of the taskbar
+   drew a shrunken copy of the taskbar's buttons over the real ones while the menu opened. */
 static RECT MenuAnimArea(VOID)
 {
-    RECT m = InflateRectR(MenuRect(), 12);
-    if (MenuSlides()) { if (ShTaskbar.Top) m.top = TbY() + TbH(); else m.bottom = TbY(); }
+    RECT m = InflateRectR(MenuRect(), 12), full = { 0, 0, W, H };
+    if (ShTaskbar.Top) m.top = MAX(m.top, TbY() + TbH()); else m.bottom = MIN(m.bottom, TbY());
+    IntersectRect(&m, &m, &full);
     return m;
+}
+
+/* the opening menu's picture, made once each time it opens (the menu over the scene behind it),
+   and the scene behind on its own, so each frame of the animation is a copy and a blend */
+static PULONG MenuImg, MenuBehind;
+static ULONG MenuImgCap;
+static RECT MenuImgRect;
+static ULONGLONG MenuImgFor;
+
+static ULONG MenuEase(VOID)
+{
+    ULONG t = (ULONG)((KeQueryTickCount() - MenuOpenedAt) * 256 / MenuAnimMs());
+    if (t > 256) t = 256;
+    return 256 - (256 - t) * (256 - t) / 256;                   /* quick, then settling */
+}
+
+static VOID MenuBlendFrame(PSURFACE s, RECT Clip)
+{
+    RECT b = MenuImgRect;
+    LONG bw = b.right - b.left, bh = b.bottom - b.top;
+    ULONG e = MenuEase();
+    RECT dst;
+    if (MenuSlides()) {
+        LONG off = (LONG)((256 - e) * 48 / 256);
+        if (ShTaskbar.Top) off = -off;
+        dst = MakeRect(b.left, b.top + off, bw, bh);
+    } else {
+        /* grows from the orb's corner: 94% to 100% */
+        LONG sw = bw * (240 + (LONG)e * 16 / 256) / 256, sh = bh * (240 + (LONG)e * 16 / 256) / 256;
+        dst = ShTaskbar.Top ? MakeRect(b.left, b.top, sw, sh) : MakeRect(b.left, b.bottom - sh, sw, sh);
+    }
+    BlendScaled(s, dst, MenuImg, bw, bh, e, Clip);
 }
 
 static VOID DrawStartMenu(PSURFACE s)
@@ -2151,38 +2228,65 @@ static VOID DrawStartMenu(PSURFACE s)
         if (IntersectRect(&c, &s->Clip, &b)) SmPaint(s, m, hot, pressed);
         return;
     }
-    RECT area = MenuAnimArea();
-    if (!IntersectRect(&c, &s->Clip, &area)) return;
-    if (MenuSurf && (MenuSurf->Width != W || MenuSurf->Height != H)) { GdiFreeSurface(MenuSurf); MenuSurf = NULL; }
-    if (!MenuSurf) MenuSurf = GdiCreateSurface(W, H);
-    if (!MenuSurf) { SmPaint(s, m, hot, pressed); return; }
-    /* the scene behind, then the finished menu over it */
-    GdiCopySurface(MenuSurf, s, b);
-    GdiSetClip(MenuSurf, &b);
-    SmPaint(MenuSurf, m, hot, pressed);
-    GdiSetClip(MenuSurf, NULL);
-    ULONG t = (ULONG)((KeQueryTickCount() - MenuOpenedAt) * 256 / MenuAnimMs());
-    if (t > 256) t = 256;
-    ULONG e = 256 - (256 - t) * (256 - t) / 256;               /* quick, then settling */
-    PULONG img = MenuSurf->Bits + b.top * MenuSurf->Stride + b.left;
+    b = MenuAnimArea();
+    if (!IntersectRect(&c, &s->Clip, &b)) return;
     LONG bw = b.right - b.left, bh = b.bottom - b.top;
-    /* BlendScaled wants the picture's rows packed */
-    static PULONG packed;
-    static ULONG packedSize;
-    if (packedSize < (ULONG)(bw * bh)) { if (packed) ExFreePool(packed); packed = ExAllocatePoolWithTag(NonPagedPool, bw * bh * 4, 'mnSA'); packedSize = packed ? bw * bh : 0; }
-    if (!packed) { SmPaint(s, m, hot, pressed); return; }
-    for (LONG y = 0; y < bh; y++) memcpy(packed + y * bw, img + y * MenuSurf->Stride, bw * 4);
-    RECT dst = b;
-    if (MenuSlides()) {
-        LONG off = (LONG)((256 - e) * 48 / 256);
-        if (ShTaskbar.Top) off = -off;
-        dst = MakeRect(b.left, b.top + off, bw, bh);
-    } else {
-        /* grows from the orb's corner: 94% to 100% */
-        LONG sw = bw * (240 + (LONG)e * 16 / 256) / 256, sh = bh * (240 + (LONG)e * 16 / 256) / 256;
-        dst = ShTaskbar.Top ? MakeRect(b.left, b.top, sw, sh) : MakeRect(b.left, b.bottom - sh, sw, sh);
+    if (MenuImgFor != MenuOpenedAt || memcmp(&MenuImgRect, &b, sizeof(b))) {
+        /* the scene behind is all drawn only when the whole area is: else just this frame, the slow way */
+        BOOLEAN whole = s->Clip.left <= b.left && s->Clip.top <= b.top && s->Clip.right >= b.right && s->Clip.bottom >= b.bottom;
+        if (MenuSurf && (MenuSurf->Width != W || MenuSurf->Height != H)) { GdiFreeSurface(MenuSurf); MenuSurf = NULL; }
+        if (!MenuSurf) MenuSurf = GdiCreateSurface(W, H);
+        if (MenuImgCap < (ULONG)(bw * bh)) {
+            if (MenuImg) ExFreePool(MenuImg);
+            if (MenuBehind) ExFreePool(MenuBehind);
+            MenuImg = ExAllocatePoolWithTag(NonPagedPool, bw * bh * 4, 'mnSA');
+            MenuBehind = ExAllocatePoolWithTag(NonPagedPool, bw * bh * 4, 'mnSA');
+            MenuImgCap = MenuImg && MenuBehind ? bw * bh : 0;
+            MenuImgFor = 0;
+        }
+        if (!MenuSurf || !MenuImgCap) { SmPaint(s, m, hot, pressed); return; }
+        /* the menu on its own, with how see-through each pixel is: drawn once on black and once on
+           white, the difference is what shows through (its shadow, its rounded corners). Only the
+           menu then grows or slides - not a copy of whatever was behind it. */
+        GdiSetClip(MenuSurf, &b);
+        GdiFillRect(MenuSurf, b, RGB(0, 0, 0));
+        SmPaint(MenuSurf, m, hot, pressed);
+        for (LONG y = 0; y < bh; y++) memcpy(MenuImg + y * bw, MenuSurf->Bits + (b.top + y) * MenuSurf->Stride + b.left, bw * 4);
+        GdiFillRect(MenuSurf, b, RGB(255, 255, 255));
+        SmPaint(MenuSurf, m, hot, pressed);
+        GdiSetClip(MenuSurf, NULL);
+        for (LONG y = 0; y < bh; y++) {
+            PULONG k = MenuImg + y * bw;
+            const ULONG *wt = MenuSurf->Bits + (b.top + y) * MenuSurf->Stride + b.left;
+            for (LONG x = 0; x < bw; x++) {
+                ULONG kp = k[x], wp = wt[x];
+                LONG through = ((LONG)GetR(wp) - (LONG)GetR(kp) + (LONG)GetG(wp) - (LONG)GetG(kp) + (LONG)GetB(wp) - (LONG)GetB(kp)) / 3;
+                ULONG a = (ULONG)(255 - CLAMP(through, 0, 255));
+                ULONG r = MIN(GetR(kp), a), g = MIN(GetG(kp), a), bl = MIN(GetB(kp), a);   /* premultiplied */
+                k[x] = (a << 24) | (r << 16) | (g << 8) | bl;
+            }
+            memcpy(MenuBehind + y * bw, s->Bits + (b.top + y) * s->Stride + b.left, bw * 4);
+        }
+        MenuImgRect = b;
+        MenuImgFor = whole ? MenuOpenedAt : 0;
     }
-    BlendScaled(s, dst, packed, bw, bh, e, c);
+    MenuBlendFrame(s, c);
+}
+
+/* a frame of the opening menu without drawing the scene again: FALSE = draw it the usual way */
+static BOOLEAN MenuAnimFast(VOID)
+{
+    RECT area = MenuAnimArea(), x;
+    if (MenuImgFor != MenuOpenedAt || memcmp(&MenuImgRect, &area, sizeof(area)) || IntersectRect(&x, &Dirty, &area)) return FALSE;
+    LONG bw = area.right - area.left;
+    PSURFACE s = Apxw.Back;
+    for (LONG y = area.top; y < area.bottom; y++)
+        memcpy(s->Bits + y * s->Stride + area.left, MenuBehind + (y - area.top) * bw, bw * 4);
+    GdiSetClip(s, &area);
+    MenuBlendFrame(s, area);
+    GdiSetClip(s, NULL);
+    PresentRect(area);
+    return TRUE;
 }
 
 static RECT MenuBounds(RECT R) { return (RECT){ R.left - 6, R.top - 6, R.right + 9, R.bottom + 9 }; }
@@ -2241,33 +2345,74 @@ static VOID DrawMenu(PSURFACE s, const SH_MENU_ITEM *Items, ULONG Count, RECT R,
 #define POPUP_FADE_MS 140
 static ULONGLONG PopupShownAt;
 static BOOLEAN PopupFading(VOID) { return PopupOpen && PopupShownAt && KeQueryTickCount() - PopupShownAt < POPUP_FADE_MS; }
+/* the menu fading in, made once: what's under it and the menu itself, blended frame by frame */
+static PULONG PopUnder, PopOver;
+static ULONG PopCap;
+static RECT PopImgRect;
+static ULONGLONG PopImgFor;
+
+static VOID PopupBlend(PSURFACE s, RECT Clip)
+{
+    RECT fb;
+    if (!IntersectRect(&fb, &Clip, &PopImgRect)) return;
+    ULONG a = (ULONG)((KeQueryTickCount() - PopupShownAt) * 255 / POPUP_FADE_MS), ia;
+    if (a > 255) a = 255;
+    ia = 255 - a;
+    LONG iw = PopImgRect.right - PopImgRect.left;
+    for (LONG y = fb.top; y < fb.bottom; y++) {
+        PULONG d = s->Bits + y * s->Stride + fb.left;
+        const ULONG *m = PopOver + (y - PopImgRect.top) * iw + (fb.left - PopImgRect.left);
+        const ULONG *u = PopUnder + (y - PopImgRect.top) * iw + (fb.left - PopImgRect.left);
+        for (LONG x = 0; x < fb.right - fb.left; x++) {
+            ULONG mm = m[x], o = u[x];
+            ULONG rb = ((mm & 0xFF00FF) * a + (o & 0xFF00FF) * ia) >> 8 & 0xFF00FF;
+            ULONG g = ((mm & 0x00FF00) * a + (o & 0x00FF00) * ia) >> 8 & 0x00FF00;
+            d[x] = 0xFF000000 | rb | g;
+        }
+    }
+}
+
 static VOID DrawPopup(PSURFACE s)
 {
     if (!PopupOpen) return;
-    RECT fb, b = PopupBounds();
-    PULONG under = NULL;
-    ULONG a = 255;
+    RECT fb, b = PopupBounds(), full = { 0, 0, W, H };
+    IntersectRect(&b, &b, &full);
     if (PopupFading() && IntersectRect(&fb, &s->Clip, &b)) {
-        a = (ULONG)((KeQueryTickCount() - PopupShownAt) * 255 / POPUP_FADE_MS);
-        under = ExAllocatePoolWithTag(NonPagedPool, (fb.right - fb.left) * (fb.bottom - fb.top) * 4, 'edaF');
-        if (under) for (LONG y = fb.top; y < fb.bottom; y++) memcpy(under + (y - fb.top) * (fb.right - fb.left), s->Bits + y * s->Stride + fb.left, (fb.right - fb.left) * 4);
-    }
-    DrawMenu(s, PopupItems, PopupCount, PopupRect, PopupHot, SubOpen ? SubParent : -1);
-    if (under) {
-        ULONG ia = 255 - a;
-        LONG w = fb.right - fb.left;
-        for (LONG y = fb.top; y < fb.bottom; y++) {
-            PULONG d = s->Bits + y * s->Stride + fb.left, u = under + (y - fb.top) * w;
-            for (LONG x = 0; x < w; x++) {
-                ULONG m = d[x], o = u[x];
-                ULONG rb = ((m & 0xFF00FF) * a + (o & 0xFF00FF) * ia) >> 8 & 0xFF00FF;
-                ULONG g = ((m & 0x00FF00) * a + (o & 0x00FF00) * ia) >> 8 & 0x00FF00;
-                d[x] = 0xFF000000 | rb | g;
+        if (PopImgFor != PopupShownAt || memcmp(&PopImgRect, &b, sizeof(b))) {
+            BOOLEAN whole = s->Clip.left <= b.left && s->Clip.top <= b.top && s->Clip.right >= b.right && s->Clip.bottom >= b.bottom;
+            LONG bw = b.right - b.left, bh = b.bottom - b.top;
+            if (PopCap < (ULONG)(bw * bh)) {
+                if (PopUnder) ExFreePool(PopUnder);
+                if (PopOver) ExFreePool(PopOver);
+                PopUnder = ExAllocatePoolWithTag(NonPagedPool, bw * bh * 4, 'edaF');
+                PopOver = ExAllocatePoolWithTag(NonPagedPool, bw * bh * 4, 'edaF');
+                PopCap = PopUnder && PopOver ? bw * bh : 0;
             }
+            if (!whole || !PopCap) {                        /* only part of it here: no fading this time */
+                DrawMenu(s, PopupItems, PopupCount, PopupRect, PopupHot, SubOpen ? SubParent : -1);
+                if (SubOpen) DrawMenu(s, SubItems, SubCount, SubRect, SubHot, -1);
+                return;
+            }
+            for (LONG y = 0; y < bh; y++) memcpy(PopUnder + y * bw, s->Bits + (b.top + y) * s->Stride + b.left, bw * 4);
+            DrawMenu(s, PopupItems, PopupCount, PopupRect, PopupHot, SubOpen ? SubParent : -1);
+            for (LONG y = 0; y < bh; y++) memcpy(PopOver + y * bw, s->Bits + (b.top + y) * s->Stride + b.left, bw * 4);
+            PopImgRect = b;
+            PopImgFor = PopupShownAt;
         }
-        ExFreePool(under);
-    }
+        PopupBlend(s, fb);
+    } else DrawMenu(s, PopupItems, PopupCount, PopupRect, PopupHot, SubOpen ? SubParent : -1);
     if (SubOpen) DrawMenu(s, SubItems, SubCount, SubRect, SubHot, -1);
+}
+
+/* a frame of the fading menu without drawing what's under it again: FALSE = the usual way */
+static BOOLEAN PopupFadeFast(VOID)
+{
+    RECT b = PopupBounds(), full = { 0, 0, W, H }, x;
+    IntersectRect(&b, &b, &full);
+    if (SubOpen || PopImgFor != PopupShownAt || memcmp(&PopImgRect, &b, sizeof(b)) || IntersectRect(&x, &Dirty, &b)) return FALSE;
+    PopupBlend(Apxw.Back, b);
+    PresentRect(b);
+    return TRUE;
 }
 
 /* the volume slider that pops up from the speaker */
@@ -2438,7 +2583,7 @@ static VOID AnimStart(PSHWINDOW w, int Kind)
     RECT full = { 0, 0, W, H }, redo = AnimExtent(w);
     if (BackStale) { BackStale = FALSE; redo = full; }
     if (!RectEmpty(&Dirty)) UnionRect(&redo, &Dirty);
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
     RenderRegion(redo);
     GdiCopySurface(AnimBack, Apxw.Back, full);
     Anim.Kind = Kind;
@@ -2630,11 +2775,28 @@ static VOID RenderRegion(RECT r)
 
 BOOLEAN ShGamePresentFull(PSHWINDOW w);
 
+/* the debugger hears about a frame that took long, so a stutter can be traced (a few a minute at most) */
+static VOID SlowFrame(PCSTR What, RECT R, ULONGLONG Start)
+{
+    if (!Start) return;
+    static ULONGLONG lastSaid;
+    static ULONG quiet;
+    ULONGLONG now = KeQueryTickCount(), ms = now - Start;
+    if (ms < 60) return;
+    if (now - lastSaid < 10000) { quiet++; return; }
+    DbgPrint("Shell: slow: %s took %u ms (%dx%d at %d,%d)%s\n", What, (ULONG)ms, R.right - R.left, R.bottom - R.top, R.left, R.top,
+             quiet ? " and others" : "");
+    lastSaid = now;
+    quiet = 0;
+}
+
 static VOID Flush(VOID)
 {
     if (RectEmpty(&Dirty)) return;
-    RECT r = Dirty;
-    Dirty.left = Dirty.top = Dirty.right = Dirty.bottom = 0;
+    RECT r = Dirty, parts[DIRTY_MAX];
+    int n = DirtyN;
+    memcpy(parts, DirtyList, sizeof(parts));
+    ClearDirty();
     /* a full-screen game: its frame goes straight to the screen (one pass, not two). The back
        buffer is left behind, so only when nothing reads it: no drawn pointer, no menu or prompt. */
     if (FullWin && IsVisible(FullWin) && !LogonActive && !UacBack && !PopupOpen && (HwCursor || !CursorVisible) &&
@@ -2642,9 +2804,18 @@ static VOID Flush(VOID)
         BackStale = TRUE;
         return;
     }
-    if (BackStale) { BackStale = FALSE; r = (RECT){ 0, 0, W, H }; }             /* bring the back buffer up to date */
-    RenderRegion(r);
-    PresentRect(r);
+    if (BackStale) { BackStale = FALSE; r = (RECT){ 0, 0, W, H }; n = 0; }      /* bring the back buffer up to date */
+    ULONGLONG t0 = KeQueryTickCount();
+    LONGLONG sum = 0;
+    for (int i = 0; i < n; i++) sum += RectArea(parts[i]);
+    if (n > 1 && sum * 4 < RectArea(r) * 3) {      /* apart: each on its own */
+        for (int i = 0; i < n; i++) RenderRegion(parts[i]);
+        for (int i = 0; i < n; i++) PresentRect(parts[i]);
+    } else {
+        RenderRegion(r);
+        PresentRect(r);
+    }
+    SlowFrame("a frame", r, t0);
 }
 
 /* ------------------------------------------------------------ popup menus */
@@ -2751,7 +2922,7 @@ static VOID ToggleMenu(BOOLEAN Open)
 {
     if (MenuOpen == Open) return;
     MenuOpen = Open;
-    if (Open) { SmOpened(); MenuOpenedAt = KeQueryTickCount(); }
+    if (Open) { SmOpened(); MenuOpenedAt = KeQueryTickCount(); MenuSlowMo = ShiftDown ? 10 : 1; }
     ShInvalidate(Open ? MenuAnimArea() : InflateRectR(MenuRect(), 12));
     ShInvalidate(OrbRect());
 }
@@ -2809,6 +2980,7 @@ static BOOLEAN CloseAllForExit(VOID)
         PSHWINDOW w = Windows[i];
         if (w->Open && w->QueryClose && !w->QueryClose(w)) return FALSE;
     }
+    FlushSettings();
     return TRUE;
 }
 
@@ -4713,7 +4885,7 @@ static VOID ScreenChanged(VOID)
     for (int i = 0; i < WinCount; i++) FitWindowToScreen(Windows[i], wa);
     ShMouseX = MIN(ShMouseX, W - 1);
     ShMouseY = MIN(ShMouseY, H - 1);
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
     InstallWallpaper(CurrentWallpaper(), FALSE);
 }
 
@@ -4793,7 +4965,7 @@ VOID ShSleep(VOID) { ToggleMenu(FALSE); EnterSleep(); }
 static VOID StopScreenSaver(VOID)
 {
     SaverRunning = 0;
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
     RenderRegion(MakeRect(0, 0, W, H));
     CursorVisible = TRUE;
     HwCursorSync();
@@ -4808,6 +4980,7 @@ static ULONG DefSaverKind, DefSaverWait;
 
 static VOID BeginLogon(ULONG Mode)
 {
+    FlushSettings();                                /* the account leaving keeps its counts */
     ClosePopup();
     ToggleMenu(FALSE);
     ToggleVolume(FALSE);
@@ -4857,7 +5030,7 @@ static VOID LogonMessage(PCSTR Text, ULONG Ms)
     LogonSetMessage(Text);
     RenderRegion(MakeRect(0, 0, W, H));
     PresentRect(MakeRect(0, 0, W, H));
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
     KeSleepMs(Ms);
 }
 
@@ -4871,7 +5044,7 @@ static VOID LogonSpin(ULONG Ms)
         PresentRect(r);
         KeSleepMs(30);
     } while (ShTicks() < end);
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
 }
 
 /* From the Welcome screen to the desktop, like Windows 7: the background melts into the
@@ -4897,7 +5070,7 @@ static VOID RevealDesktop(PSURFACE From)
     }
     if (fade) GdiFreeSurface(fade);
     PresentRect(MakeRect(0, 0, W, H));
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
 }
 
 VOID ShLogonFinished(int Account)
@@ -5421,7 +5594,7 @@ VOID DesktopThread(PVOID Context)
     if (!ShSetupMode) ShRunStartupPrograms();         /* installed services: Apex Guest Additions */
 
     RenderRegion(MakeRect(0, 0, W, H));
-    Dirty = (RECT){ 0, 0, 0, 0 };
+    ClearDirty();
     PSURFACE fade = GdiCreateSurface(W, H);
     if (!ShSetupMode) ShPlaySound(SND_STARTUP);           /* not in Setup or First Boot: like Windows, the sound is for the desktop */
     if (fade) {
@@ -5468,6 +5641,7 @@ VOID DesktopThread(PVOID Context)
         KeWaitForMultipleObjects(objs[2] ? 3 : 2, objs, WaitAny, UserRequest, KernelMode, FALSE, &timeout, NULL);
 
         BOOLEAN input = FALSE;
+        ULONGLONG inputStart = KeQueryTickCount();
         if (kirp && KeReadStateEvent(&kev)) {
             ULONG n = (ULONG)kirp->IoStatus.Information / sizeof(KEYBOARD_INPUT_DATA);
             IoFreeIrp(kirp);
@@ -5499,6 +5673,7 @@ VOID DesktopThread(PVOID Context)
             }
             else for (ULONG i = 0; i < n; i++) HandleMouse(&mbuf[i]);
         }
+        if (input) SlowFrame("a click or key (and what it opened)", MakeRect(ShMouseX, ShMouseY, 0, 0), inputStart);
         ULONGLONG tick = KeQueryTickCount();
         if (input || !LastInput) LastInput = tick;
         if (SaverRunning) {
@@ -5534,7 +5709,8 @@ VOID DesktopThread(PVOID Context)
         {
             static BOOLEAN wasAnimating;
             BOOLEAN animating = MenuAnimating();
-            if (animating || wasAnimating) { ShInvalidate(MenuAnimArea()); if (animating) ShWantFrames(); }   /* once more at the end */
+            if (animating) { if (!MenuAnimFast()) ShInvalidate(MenuAnimArea()); ShWantFrames(); }
+            else if (wasAnimating) ShInvalidate(InflateRectR(MenuRect(), 12));    /* once more at the end: the menu itself */
             wasAnimating = animating;
         }
         ShGameDesktopTick();
@@ -5544,8 +5720,8 @@ VOID DesktopThread(PVOID Context)
         if (NetFlyOpen && NfChanged()) InvalidateNetFly();
         else if (!NetFlyOpen && WlanGeneration != SeenWlanGen) { SeenWlanGen = WlanGeneration; ShInvalidate(NetTrayRect()); }
         if (PopupShownAt) {                             /* the menu fading in: once more after it ends, at full strength */
-            ShInvalidate(PopupBounds());
-            if (!PopupFading()) PopupShownAt = 0; else ShWantFrames();
+            if (PopupFading()) { if (!PopupFadeFast()) ShInvalidate(PopupBounds()); ShWantFrames(); }
+            else { ShInvalidate(PopupBounds()); PopupShownAt = 0; }
         }
         for (int i = 0; i < WinCount; i++)
             if (Windows[i]->Open && Windows[i]->Tick) Windows[i]->Tick(Windows[i]);
@@ -5558,6 +5734,7 @@ VOID DesktopThread(PVOID Context)
         if (!ShSetupMode) UpdateAutoHide();
 
         ULONGLONG now = KeQueryTickCount();
+        if (SettingsDueAt && now >= SettingsDueAt && !input) FlushSettings();
         if (Balloon.Open && now > Balloon.Until) CloseBalloon();
         if (now - lastSecond >= 1000) {
             lastSecond = now;
