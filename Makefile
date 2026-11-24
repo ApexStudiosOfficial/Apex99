@@ -396,8 +396,12 @@ $(B)/APEXKRNL.SYM: $(B)/APEXKRNL.EXE tools/mksym.py
 PX64_RT := $(if $(filter x86-64,$(ARCH)),$(B)/px64/sysroot/lib/libc.so)
 $(B)/px64/sysroot/lib/libc.so: tools/mkpx64rt.sh
 	sh tools/mkpx64rt.sh $(B)
+# and FreeType, which Wine's win32u draws all text with
+PX64_FT := $(if $(filter x86-64,$(ARCH)),$(B)/px64/sysroot/lib/libfreetype.so.6)
+$(B)/px64/sysroot/lib/libfreetype.so.6: tools/mkfreetype.sh $(B)/px64/sysroot/lib/libc.so
+	sh tools/mkfreetype.sh $(B)
 
-$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
@@ -410,7 +414,7 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B
 	cp $(B)/hostsetup/Setup-Linux $(B)/iso/Setup-Linux
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' > $(B)/iso/README.TXT
 	$(call DISC_BOOT_EXTRAS,$(B)/iso)
-	$(if $(PX64_RT),mkdir -p $(B)/iso/APEX/PX64/lib && cp $(PX64_RT) $(B)/iso/APEX/PX64/lib/ld-musl-x86_64.so.1)
+	$(if $(PX64_RT),mkdir -p $(B)/iso/APEX/PX64/lib && cp $(PX64_RT) $(B)/iso/APEX/PX64/lib/ld-musl-x86_64.so.1 && cp $(PX64_FT) $(B)/iso/APEX/PX64/lib/libfreetype.so.6)
 	$(PY) tools/chkbootarea.py $(B)/iso
 	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN --efi BOOT/EFIBOOT.IMG
 

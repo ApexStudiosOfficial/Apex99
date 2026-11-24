@@ -49,6 +49,14 @@ PP64_MM P64MmCreate(VOID)
 PP64_MM P64CurrentMm(VOID) { PP64_PROCESS p = P64CurrentProcess(); return p ? p->Mm : NULL; }
 
 static BOOLEAN SharedVma(P64_VMA *v) { return v->File && (v->Flags & MAP_SHARED) && v->File->Type == P64F_SHM; }
+/* MAP_PRIVATE over a memory object: its pages are shown as they are (so what other processes
+   write there shows, as Linux's page cache does - Wine maps its session memory this way) until
+   this process writes to one, which then gets a copy of its own */
+static BOOLEAN PrivateShm(P64_VMA *v) { return v->File && !(v->Flags & MAP_SHARED) && v->File->Type == P64F_SHM; }
+static PVOID ObjectPage(P64_VMA *v, ULONGLONG Page, BOOLEAN Create)
+{
+    return P64ShmPage(v->File->Shm, (v->Offset + (Page - v->Start)) / PG, Create);
+}
 
 /* ------------------------------------------------------------ the VMA list */
 static LONG FindVma(PP64_MM P, ULONGLONG A)
@@ -78,7 +86,16 @@ static BOOLEAN Reserve(PP64_MM P, ULONG Extra)
 static VOID FreePages(PP64_MM P, P64_VMA *V, ULONGLONG A, ULONGLONG E)
 {
     if (SharedVma(V)) MmRangeOp64(A, E, MM_RANGE_UNMAP, 0);  /* the object's pages stay its own */
-    else P->Pages -= MmRangeOp64(A, E, MM_RANGE_FREE, 0);
+    else if (PrivateShm(V)) {
+        for (ULONGLONG a = A & ~(PG - 1); a < E; a += PG) {  /* the object's pages stay, copies go */
+            BOOLEAN w;
+            PVOID pg = MmQueryPage64(a, &w);
+            if (!pg) continue;
+            BOOLEAN own = pg != ObjectPage(V, a, FALSE);
+            MmUnmapPage64(a);
+            if (own) { MiFreePages(pg, 1); P->Pages--; }
+        }
+    } else P->Pages -= MmRangeOp64(A, E, MM_RANGE_FREE, 0);
 }
 
 /* takes [A, E) out of every VMA (splitting them), freeing its pages */
@@ -229,6 +246,12 @@ LONG P64Mprotect(ULONGLONG Addr, ULONGLONG Len, ULONG Prot)
         P64_VMA *v = &P->Vma[i];
         v->Prot = Prot;
         MmRangeOp64(v->Start, v->End, MM_RANGE_PROTECT, PageFlags(Prot));    /* no access: kept, but not ring 3's */
+        if (PrivateShm(v) && (Prot & P64_PROT_WRITE))       /* the object's own pages stay read-only */
+            for (ULONGLONG pa = v->Start; pa < v->End; pa += PG) {
+                BOOLEAN w;
+                PVOID pg = MmQueryPage64(pa, &w);
+                if (pg && pg == ObjectPage(v, pa, FALSE)) MmProtectPage64(pa, PageFlags(Prot) & ~MM_PAGE_WRITE);
+            }
         a = v->End;
     }
 out:
@@ -315,13 +338,29 @@ static BOOLEAN FaultIn(PP64_MM P, ULONGLONG Address, BOOLEAN Write)
     if (!v->Prot || (Write && !(v->Prot & P64_PROT_WRITE))) return FALSE;
     ULONGLONG page = Address & ~(PG - 1);
     BOOLEAN w;
-    if (MmQueryPage64(page, &w)) {                          /* already there (another thread did it) */
-        if (Write && !w) MmProtectPage64(page, PageFlags(v->Prot));
+    PVOID have = MmQueryPage64(page, &w);
+    if (have) {                                             /* already there (another thread did it) */
+        if (Write && !w) {
+            if (PrivateShm(v) && have == ObjectPage(v, page, FALSE)) {    /* the first write: a copy */
+                PUCHAR copy = MiAllocatePages(1);
+                if (!copy) return FALSE;
+                memcpy(copy, have, PG);
+                MmUnmapPage64(page);
+                if (!MmMapPage64(page, copy, PageFlags(v->Prot))) { MiFreePages(copy, 1); return FALSE; }
+                P->Pages++;
+                return TRUE;
+            }
+            MmProtectPage64(page, PageFlags(v->Prot));
+        }
         return TRUE;
     }
     if (SharedVma(v)) {
-        PVOID sp = P64ShmPage(v->File->Shm, (v->Offset + (page - v->Start)) / PG, TRUE);
+        PVOID sp = ObjectPage(v, page, TRUE);
         return sp && MmMapPage64(page, sp, PageFlags(v->Prot));
+    }
+    if (PrivateShm(v) && !Write) {
+        PVOID sp = ObjectPage(v, page, TRUE);
+        return sp && MmMapPage64(page, sp, PageFlags(v->Prot) & ~MM_PAGE_WRITE);
     }
     PUCHAR pg = MiAllocatePages(1);
     if (!pg) return FALSE;

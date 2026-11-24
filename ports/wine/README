@@ -1,0 +1,19 @@
+Wine for ApexOS (Milestone 39, docs/STEAM.md)
+
+apexos.patch     against Wine 11.22 (gitlab.winehq.org/wine/wine, tag wine-11.22):
+                 - ntdll and wineserver spawn processes instead of forking (px64 has no fork);
+                   wineserver "daemonizes" with px64's call 1000
+                 - dlls/wineapex.drv: the display driver - each Windows top-level window is an
+                   ApexOS host window (apexwin/hostwin.c, px64 calls 1100-1107); input comes back
+                   on a thread per process
+                 After applying it: perl tools/make_makefiles (adds the driver to configure.ac,
+                 runs autoconf).
+apexwine.c       the launcher at the top of a Wine tree (APEXWINE.EXE)
+
+Building: a host Wine build (for the PE DLLs and the build tools; PE cross compiler llvm-mingw),
+then the Unix side with tools/px64cc.sh as CC:
+    ../wine-src/configure --host=x86_64-linux-musl --enable-win64 --with-wine-tools=<host build>
+        CC=<ApexOS>/tools/px64cc.sh FREETYPE_CFLAGS=-I<sysroot>/include/freetype2
+        FREETYPE_LIBS=-lfreetype --without-x --without-wayland ... (see docs/STEAM.md)
+    make LDFLAGS='-Wl,-rpath,$$ORIGIN' <the unixlibs> loader/wine server/wineserver
+then tools/mkwinetree.sh. The prefix needs HKCU\Software\Wine\Drivers "Graphics"="apex".

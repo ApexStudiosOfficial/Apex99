@@ -66,7 +66,15 @@ musl, Wine and wineserver builds for ApexOS use `-mno-red-zone` (Windows x64 cod
   Windows programs' shared stacks stay below MM_SHARED_END.
 - Wine's Unix side is built with ports/wine/apexos.patch: posix_spawn instead of fork (px64 has no
   fork), and wineserver "daemonizes" with px64's call 1000 (the parent's waitpid sees it end).
-- Next: winapex.drv (stage 4), then FreeType, AF_INET sockets for ws2_32 (stage 5).
+- Stage 4 has started: wineapex.drv, Wine's display driver for ApexOS (ports/wine/apexos.patch),
+  puts each Windows top-level window in an ApexOS host window (apexwin/hostwin.c: frameless shell
+  windows the program places and draws, with px64 calls 1100-1107 for creating, placing, showing,
+  drawing and input). Wine's Notepad runs on the ApexOS desktop: its window, menus, typing and the
+  mouse work, and text is drawn by FreeType 2.13.3 (ext/freetype, tools/mkfreetype.sh, shipped as
+  \SystemRoot\PX64\lib\libfreetype.so.6) with Wine's own fonts.
+- Known: explorer.exe sometimes faults at start (a NULL read; not found yet); no mouse cursor
+  shapes, clipboard, window icons or ApexOS-drawn frames yet; Wine draws its own title bars.
+- Next: the explorer fault, then AF_INET sockets for ws2_32 (stage 5).
 - Size: Wine's DLLs are about 250 MB stripped, so Wine will ship on its own disc/zip, not in the
   edition ISOs. A prefix made by wineboot is about 230 MB.
 

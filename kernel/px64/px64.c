@@ -743,6 +743,7 @@ static VOID P64ThreadFinal(ULONG_PTR Ctx)
     else DbgPrint("px64: [%u] %s ended (exit code %d)\n", P->Pid, P->Name, (st >> 8) & 0xFF);
     /* its files go while it's still the current process (closing a socket may need it) */
     P64FileFreeAll(P);
+    P64WinProcessEnded(P->Pid);
     KeGetCurrentThread()->Px64Thread = NULL;
     PP64_THREAD vp = P->VforkParent;
     P->VforkParent = NULL;

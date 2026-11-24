@@ -791,7 +791,13 @@ static LONG StatHandle(HANDLE H, PCSTR Unix, CHAR Kind, L_STAT *s)
     s->st_dev = 0x800 | (Unix[0] == '/' && Unix[1] ? (UCHAR)Unix[1] : 0);
     s->st_ino = PathIno(Unix);
     if (Kind == 'R' || Kind == 'p') { s->st_mode = 0040700; s->st_nlink = 2; return 0; }
-    if (Kind == 'n' || Kind == 'z' || Kind == 'r' || Kind == 'c') { s->st_mode = 0020666; s->st_rdev = 0x103; return 0; }
+    if (Kind == 'n' || Kind == 'z' || Kind == 'r' || Kind == 'c') {
+        /* the real device numbers: /dev/null 1,3, /dev/zero 1,5, /dev/urandom 1,9, the console a pty (136,0) -
+           Wine turns its debug output off when standard error is /dev/null */
+        s->st_mode = 0020666;
+        s->st_rdev = Kind == 'n' ? 0x103 : Kind == 'z' ? 0x105 : Kind == 'r' ? 0x109 : 0x8800;
+        return 0;
+    }
     if (Kind == 'e') { s->st_mode = 0100755; s->st_size = 1; return 0; }
     if (Kind == 's') { s->st_mode = 0140700; return 0; }
     FILE_STANDARD_INFORMATION si;

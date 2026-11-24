@@ -1413,8 +1413,8 @@ VOID ShOpenWindow(PSHWINDOW w)
 {
     BOOLEAN wasClosed = !w->Open, wasMin = w->Open && w->Minimized;
     if (wasClosed) DbgPrint("Shell: open \"%s\"\n", w->Title);
-    if (wasClosed && !w->Dialog) ShPlaySound(SND_OPEN);
-    else if (wasMin) ShPlaySound(SND_RESTORE);
+    if (wasClosed && !w->Dialog && !w->Quiet) ShPlaySound(SND_OPEN);
+    else if (wasMin && !w->Quiet) ShPlaySound(SND_RESTORE);
     DesktopFocused = FALSE;
     w->Open = TRUE;
     w->Minimized = FALSE;
@@ -1423,13 +1423,13 @@ VOID ShOpenWindow(PSHWINDOW w)
     BringToFront(w);
     ShInvalidateWindow(w);
     InvalidateTaskbar();
-    if ((wasClosed || wasMin) && IsVisible(w)) AnimStart(w, wasMin ? ANIM_RESTORE : ANIM_OPEN);
+    if ((wasClosed || wasMin) && IsVisible(w) && !w->Quiet) AnimStart(w, wasMin ? ANIM_RESTORE : ANIM_OPEN);
 }
 
 VOID ShCloseWindow(PSHWINDOW w)
 {
-    BOOLEAN anim = IsVisible(w) && AnimCapture(w);
-    if (w->Open && !w->Dialog) ShPlaySound(SND_CLOSE);
+    BOOLEAN anim = !w->Quiet && IsVisible(w) && AnimCapture(w);
+    if (w->Open && !w->Dialog && !w->Quiet) ShPlaySound(SND_CLOSE);
     w->Open = FALSE;
     w->Minimized = FALSE;
     w->Elevated = FALSE;
@@ -4413,6 +4413,7 @@ static VOID EndDrag(VOID)
 }
 
 BOOLEAN W32ShellMouse(PMOUSE_INPUT_DATA m, LONG X, LONG Y, BOOLEAN Free);   /* w32: Windows programs' windows */
+BOOLEAN HwShellMouse(PMOUSE_INPUT_DATA m, LONG X, LONG Y, BOOLEAN Free);    /* hostwin.c: 64-bit Linux programs' (Wine's) */
 #ifdef __x86_64__
 BOOLEAN WowShellMouse(PMOUSE_INPUT_DATA m, LONG X, LONG Y, BOOLEAN Free);   /* and 32-bit ones' (WoW64) */
 #else
@@ -4465,7 +4466,7 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
     if (LogonActive) { LogonMouse(ShMouseX, ShMouseY, (m->ButtonFlags & MOUSE_LEFT_BUTTON_DOWN) != 0); return; }
     if (ShSwitcherActive() && (m->ButtonFlags & MOUSE_LEFT_BUTTON_DOWN)) { ShSwitcherClick(ShMouseX, ShMouseY); return; }
     BOOLEAN free = !UacBack && !LogonActive && DragMode == DRAG_NONE && !MenuOpen && !PopupOpen && !VolOpen;
-    if (W32ShellMouse(m, ShMouseX, ShMouseY, free) || WowShellMouse(m, ShMouseX, ShMouseY, free)) return;
+    if (W32ShellMouse(m, ShMouseX, ShMouseY, free) || WowShellMouse(m, ShMouseX, ShMouseY, free) || HwShellMouse(m, ShMouseX, ShMouseY, free)) return;
     if (gfree && ShGameMouse(m, ShMouseX, ShMouseY, rdx, rdy, gtop, TRUE)) return;
     if (DragMode != DRAG_NONE) UpdateDrag();
 
@@ -5278,6 +5279,7 @@ VOID DesktopThread(PVOID Context)
     NetworkInitialize();
     AppWizInitialize();
     ShGameInitialize();
+    HostInitialize();
     AudStreamInitialize();
     DisplayInitialize();
     TaskbarPropsInitialize();
@@ -5536,6 +5538,7 @@ VOID DesktopThread(PVOID Context)
             wasAnimating = animating;
         }
         ShGameDesktopTick();
+        HostDesktopTick();
         ShVdTick(ShSetupMode || LogonActive || DragMode != DRAG_NONE || MenuOpen || PopupOpen || FullWin != NULL);
         if (!ShSetupMode && !LogonActive) { PreviewTick(); SnapLayoutTick(); ShGadgetsTick(); }
         if (NetFlyOpen && NfChanged()) InvalidateNetFly();

@@ -223,6 +223,7 @@ VOID P64SystemCall(PP64_REGS R)
     LONGLONG r = P64FileSyscall(nr, a, &handled);
     if (!handled) r = P64NetSyscall(nr, a, &handled);
     if (!handled) r = P64SigSyscall(nr, a, &handled);
+    if (!handled && nr >= 1100 && nr < 1200) r = P64WinSyscall(nr, a, &handled);
     if (!handled) switch (nr) {
     case 9: r = P64Mmap(a[0], a[1], (ULONG)a[2], (ULONG)a[3], (LONG)a[4], a[5]); break;
     case 10: r = P64Mprotect(a[0], a[1], (ULONG)a[2]); break;

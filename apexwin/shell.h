@@ -56,6 +56,7 @@ struct _SHWINDOW {
     CHAR ElevTitle[96];
     UCHAR SnapL, SnapT, SnapR, SnapB;   /* a snap layout's zone, in twelfths of the work area (SnapR 0: a half by Aero Snap) (Milestone 27) */
     BOOLEAN NoDarkFilter;       /* draws itself (games, pictures, Windows programs): dark mode leaves it alone */
+    BOOLEAN Quiet;              /* opens and closes without a sound or an animation (host windows' menus, tooltips) */
 #ifdef APEX_WOW64
     ULONG WowShadow;            /* WoW64: the 64-bit kernel's copy of this window (apexwin/wow64.c) */
 #endif
@@ -330,6 +331,8 @@ VOID ShClosePopupMenu(VOID);
 PSHWINDOW ShWindowAtPoint(LONG X, LONG Y, BOOLEAN *InClient);   /* the window under a point, if any */
 BOOLEAN ShWindowBlocked(PSHWINDOW w);           /* an open dialog blocks it */
 VOID ShWakeDesktop(VOID);                       /* gamewin.c: run the desktop loop now */
+VOID HostDesktopTick(VOID);                     /* hostwin.c */
+VOID HostInitialize(VOID);
 VOID ShApplyTheme(ULONG Index, BOOLEAN Animate);
 VOID ShApplyGlass(ULONG Intensity, BOOLEAN Transparency);
 NTSTATUS ShSaveSettings(VOID);

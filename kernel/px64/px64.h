@@ -12,6 +12,7 @@
  *   px64file.c  file descriptors: files, folders, the console, pipes, /dev, POSIX paths, symlinks
  *   px64net.c   Unix domain sockets (with SCM_RIGHTS) and epoll
  *   px64sig.c   wait queues, signals (delivery, sigreturn, kill)
+ *   px64win.c   windows on the desktop (apexwin/hostwin.c), for Wine's display driver
  *   px64sys.c   the system call table
  */
 #pragma once
@@ -255,6 +256,10 @@ BOOLEAN   P64FaultSignal(PP64_REGS R, ULONG Vector, ULONGLONG ErrorCode, ULONGLO
 BOOLEAN   P64SignalPending(PP64_THREAD T);
 VOID      P64WakeThread(PP64_THREAD T);
 LONGLONG  P64SigSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled);
+
+/* px64win.c */
+LONGLONG  P64WinSyscall(ULONG Nr, ULONGLONG *A, PBOOLEAN Handled);
+VOID      P64WinProcessEnded(ULONG Pid);
 
 /* px64sys.c */
 VOID      P64SystemCall(PP64_REGS R);
