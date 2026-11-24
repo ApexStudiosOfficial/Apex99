@@ -376,8 +376,8 @@ static VOID KiDispatchException(PKTRAP_FRAME Tf)
         0xC0000090, 0x80000002, 0, 0xC00002B5,
     };
 #ifdef __x86_64__
-    if (Tf->Vector < 20 && codes[Tf->Vector] >= 0xC0000000 && Tf->Vector != 8 && KiPx64FaultHandler &&
-        KeGetCurrentThread()->Px64Thread && (Tf->Vector == 14 || !KiIsKernelCode(Tf->Rip)) &&
+    if (Tf->Vector < 20 && (codes[Tf->Vector] >= 0xC0000000 || ((Tf->Vector == 1 || Tf->Vector == 3) && (Tf->SegCs & 3) == 3)) &&
+        Tf->Vector != 8 && KiPx64FaultHandler && KeGetCurrentThread()->Px64Thread && (Tf->Vector == 14 || !KiIsKernelCode(Tf->Rip)) &&
         KiPx64FaultHandler(Tf, codes[Tf->Vector], Tf->Vector == 14 ? __readcr2() : Tf->Rip))
         return;
     if (Tf->Vector < 20 && codes[Tf->Vector] >= 0xC0000000 && Tf->Vector != 8 && Tf->SegCs == 0x18 && KiWowFaultHandler &&

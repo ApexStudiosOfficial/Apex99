@@ -72,7 +72,7 @@ SCP_CPP    := $(wildcard apexwin/spacecadet/*.cpp) $(wildcard apexwin/spacecadet
 SCP_HDR    := $(wildcard apexwin/spacecadet/*.h) $(wildcard apexwin/spacecadet/port/*.h)
 KERNEL_OBJ := $(patsubst %.c,$(B)/obj/%.o,$(KERNEL_C)) $(patsubst %.asm,$(B)/obj/%.o,$(KERNEL_ASM)) \
               $(patsubst %.cpp,$(B)/obj/%.o,$(SCP_CPP))
-KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h boot/inc/arc.h apexwin/apxwin.h drivers/input/inpclass.h drivers/usb/usb.h fs/fsrtl.h fs/upcase.h $(wildcard apexwin/*.h) apexwin/w32/w32.h
+KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h kernel/px64/px64.h boot/inc/arc.h apexwin/apxwin.h drivers/input/inpclass.h drivers/usb/usb.h fs/fsrtl.h fs/upcase.h $(wildcard apexwin/*.h) apexwin/w32/w32.h
 
 BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/SYSTEM32/LOGO.AIM,APEX/SYSTEM32/LOGOBLK.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
 
@@ -391,7 +391,13 @@ WOW_DLL := $(if $(WOW_KOBJ),$(B)/wow/W32WOW.DLL)
 $(B)/APEXKRNL.SYM: $(B)/APEXKRNL.EXE tools/mksym.py
 	$(PY) tools/mksym.py $(B)/apexkrnl.sym $(B)/APEXKRNL.EXE $@
 
-$(B)/ApexOS-Full-$(ARCH).iso: $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+# px64's runtime (Milestone 39): musl's dynamic linker, which is its libc, as /lib/ld-musl-x86_64.so.1
+# (\SystemRoot\PX64\lib) for 64-bit Linux programs such as Wine's Unix side
+PX64_RT := $(if $(filter x86-64,$(ARCH)),$(B)/px64/sysroot/lib/libc.so)
+$(B)/px64/sysroot/lib/libc.so: tools/mkpx64rt.sh
+	sh tools/mkpx64rt.sh $(B)
+
+$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
@@ -404,6 +410,7 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DL
 	cp $(B)/hostsetup/Setup-Linux $(B)/iso/Setup-Linux
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' > $(B)/iso/README.TXT
 	$(call DISC_BOOT_EXTRAS,$(B)/iso)
+	$(if $(PX64_RT),mkdir -p $(B)/iso/APEX/PX64/lib && cp $(PX64_RT) $(B)/iso/APEX/PX64/lib/ld-musl-x86_64.so.1)
 	$(PY) tools/chkbootarea.py $(B)/iso
 	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN --efi BOOT/EFIBOOT.IMG
 

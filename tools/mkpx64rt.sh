@@ -43,4 +43,5 @@ rm -f $SYSROOT/lib/libgcc.a $SYSROOT/lib/libgcc_s.a $SYSROOT/lib/libunwind.a
 llvm-ar rcs $SYSROOT/lib/libunwind.a $B/px64/unwind/*.o
 llvm-ar rcs $SYSROOT/lib/libgcc.a $B/px64/crt/*.o $B/px64/unwind/*.o
 llvm-ar rcs $SYSROOT/lib/libgcc_s.a
+llvm-ar rcs $SYSROOT/lib/libgcc_eh.a      # static links ask for it; libgcc.a has the unwinder already
 touch $SYSROOT/lib/libc.a

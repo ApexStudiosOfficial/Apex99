@@ -50,17 +50,33 @@ musl, Wine and wineserver builds for ApexOS use `-mno-red-zone` (Windows x64 cod
 
 ## Status
 
-- Stage 0 and 1 done (Milestone 39 work in progress): px64 runs a static musl program in ring 3 with
-  threads, a 64 GB reservation, pipes and files (tested in QEMU).
-- Wine 11.22's Unix side builds for px64: `tools/px64cc.sh` as CC, `--host=x86_64-linux-musl`,
-  `--with-wine-tools=<a host Wine build>`; ntdll.so, win32u.so, wineserver and the loader link.
-- Next for px64 (in this order): FHS paths (/lib, /usr, /bin, /etc under C:\ApexOS\px64), signals
-  with SA_SIGINFO/ucontext/sigaltstack/rt_sigreturn and tgkill, AF_UNIX sockets with SCM_RIGHTS
-  and socketpair, epoll, shared file mappings and memfd (wineserver's shared memory), fork (copying
-  the space) + execve + wait4, then AF_INET for ws2_32.
-- Wine is run without wine-preloader; wineserver is started by ApexOS (`-f -p`) so Wine needn't fork
-  it.
-- Size: Wine's DLLs are hundreds of MB, so Wine will ship on its own disc/zip, not in the edition ISOs.
+- Stages 0-3 work (Milestone 39 in progress): Wine 11.22 runs `cmd /c echo` on ApexOS x86-64 -
+  wineserver, wineboot, services, winedevice, plugplay, svchost and cmd all start, talk to each
+  other and end cleanly (QEMU, about 40 s under TCG).
+- px64 now has: processes made by clone(CLONE_VM | CLONE_VFORK) + execve (musl's posix_spawn) and
+  wait4 with zombies and SIGCHLD; signals (delivery after system calls and at clock ticks, faults
+  as SIGSEGV/SIGILL/SIGFPE/SIGBUS/SIGTRAP with a ucontext, sigaltstack, rt_sigreturn, SA_RESTART,
+  kill/tgkill between processes); wait queues under every blocking call; AF_UNIX sockets with
+  SCM_RIGHTS, socketpair, bind/listen/accept/connect; epoll; poll/select on everything;
+  memfd_create objects shared between processes by MAP_SHARED; eventfd; PROT_NONE that keeps
+  page contents; symbolic links (files holding "!<symlink>" and the target); names with
+  characters Windows can't store kept as U+F000+c; /lib, /usr, /bin, /etc under
+  \SystemRoot\PX64 (the disc carries musl's ld-musl-x86_64.so.1 there); /proc/self/fd.
+- Each space's last 2 MB below 2 GB is now its own (Wine's KUSER_SHARED_DATA is at 0x7FFE0000);
+  Windows programs' shared stacks stay below MM_SHARED_END.
+- Wine's Unix side is built with ports/wine/apexos.patch: posix_spawn instead of fork (px64 has no
+  fork), and wineserver "daemonizes" with px64's call 1000 (the parent's waitpid sees it end).
+- Next: winapex.drv (stage 4), then FreeType, AF_INET sockets for ws2_32 (stage 5).
+- Size: Wine's DLLs are about 250 MB stripped, so Wine will ship on its own disc/zip, not in the
+  edition ISOs. A prefix made by wineboot is about 230 MB.
+
+## Trying it
+
+    tools/mkwinetree.sh OUT/wine ~/wine-inst/usr/local ~/wine-px64      # the tree, APEXWINE.EXE on top
+    (a prefix from `wine wineboot` on the host, as OUT/wine/prefix, .update-timestamp "disable")
+    mkdir -p OUT/ApexOS/Temp; tools/mkfat32.py data.img 1024 OUT WINEDATA
+    boot the x86-64 disc with data.img as the first hard disk (C:), then Run:
+    C:\wine\APEXWINE.EXE cmd /c echo hello        (standard output goes to the debug log)
 
 ## Building Wine
 

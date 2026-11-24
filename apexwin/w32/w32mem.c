@@ -51,7 +51,7 @@ static VOID VmLeave(VOID)
 
 #define LOW_LIMIT   0x00010000u
 #define DYN_START   0x20000000u              /* where allocations without an address go (images sit lower) */
-#define TOP_START   0x7FFE0000u
+#define TOP_START   MM_SHARED_END            /* the last page table's worth is each space's own */
 
 static VOID VmInit(VOID)
 {

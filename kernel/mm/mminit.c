@@ -237,6 +237,7 @@ VOID MmFreeContiguousMemory(PVOID Base, SIZE_T NumberOfBytes)
    stacks live there, so the kernel code they run (and the threads that wake them) can
    always reach what's on those stacks. */
 #define SHARED_PDE      (MM_SHARED_BASE >> PDE_SHIFT)
+#define TOP_PDE         (USER_PDES - 1)    /* MM_SHARED_END up: per space again */
 #ifdef __x86_64__
 /* Milestone 39: a 64-bit space also has the big part of the address space, 4 GB up to 128 TB
    (MM_HIGH_BASE - MM_HIGH_LIMIT), for the NT personality's programs (kernel/nt): the first PDPT's
@@ -258,6 +259,7 @@ static VOID MiLoadSpace(PMM_SPACE S)
 {
     if (!S || S == MiLoadedSpace) return;
     memcpy(MiPageDirectory, S->Pde, SHARED_PDE * sizeof(PDE_T));
+    MiPageDirectory[TOP_PDE] = S->Pde[TOP_PDE];
 #ifdef __x86_64__
     if (S->High || MiLoadedSpace->High) {
         memcpy(MiPdptLow + HIGH_PDPT_FIRST, S->Pdpt0 + HIGH_PDPT_FIRST, (512 - HIGH_PDPT_FIRST) * 8);
@@ -281,8 +283,8 @@ VOID MmDeleteSpace(PMM_SPACE S)
     ULONG f = KiDisableInterrupts();
     if (MiLoadedSpace == S) MiLoadSpace(&MiDefaultSpace);
     KiRestoreInterrupts(f);
-    for (ULONG i = 0; i < SHARED_PDE; i++)
-        if (S->Pde[i] & PDE_PRESENT) MiFreePages(MI_VA(S->Pde[i] & ~0xFFFu), 1);
+    for (ULONG i = 0; i < USER_PDES; i++)
+        if ((i < SHARED_PDE || i == TOP_PDE) && (S->Pde[i] & PDE_PRESENT)) MiFreePages(MI_VA(S->Pde[i] & ~0xFFFu), 1);
 #ifdef __x86_64__
     if (S->High) MiFreeHighTables(S);
 #endif
@@ -316,7 +318,7 @@ static PDE_T *MiUserPageTable(ULONG Va, BOOLEAN Create)
     if (!pt) return NULL;
     memset(pt, 0, PAGE_SIZE);
     MiPageDirectory[i] = MI_PA(pt) | PDE_PRESENT | PDE_WRITE | PDE_USER;    /* ring 3 still needs it in the PTE too */
-    if (i >= SHARED_PDE) MiSharedPde[i - SHARED_PDE] = MiPageDirectory[i];
+    if (i >= SHARED_PDE && i != TOP_PDE) MiSharedPde[i - SHARED_PDE] = MiPageDirectory[i];
     else MiLoadedSpace->Pde[i] = MiPageDirectory[i];
     return pt;
 }
@@ -586,8 +588,8 @@ ULONG MmRangeOp64(ULONGLONG A, ULONGLONG E, ULONG Op, ULONG Flags)
             for (; va < end; va += PAGE_SIZE) {
                 ULONGLONG *pte = &pt[(va >> 12) & 511];
                 if (!(*pte & PTE_PRESENT)) continue;
-                if (Op == MM_RANGE_FREE) {
-                    MiFreePages(MI_VA((ULONG)(*pte & 0x7FFFF000ull)), 1);
+                if (Op == MM_RANGE_FREE || Op == MM_RANGE_UNMAP) {
+                    if (Op == MM_RANGE_FREE) MiFreePages(MI_VA((ULONG)(*pte & 0x7FFFF000ull)), 1);
                     *pte = 0;
                 } else {
                     *pte = (*pte & ~(ULONGLONG)(PTE_WRITE | PDE_PCD | PDE_USER)) | ((Flags & MM_PAGE_WRITE) ? PTE_WRITE : 0) |

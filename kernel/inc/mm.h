@@ -38,7 +38,12 @@ VOID     MmFreeContiguousMemory(PVOID Base, SIZE_T NumberOfBytes);
 /* the low 2 GB, in 4 KB pages, for Windows programs (apexwin/w32): Va is page aligned and
    below MM_USER_LIMIT; Page is a page from MiAllocatePages, which the mapping then uses */
 #define MM_USER_LIMIT       0x80000000u
-#define MM_SHARED_BASE      0x70000000u     /* from here up the low 2 GB is the same in every space */
+#define MM_SHARED_BASE      0x70000000u     /* from here up the low 2 GB is the same in every space... */
+#ifdef __x86_64__
+#define MM_SHARED_END       0x7FE00000u     /* ...except the last page table's worth, each space's own */
+#else                                       /* (px64 has Wine's KUSER_SHARED_DATA at 0x7FFE0000 there) */
+#define MM_SHARED_END       0x7FC00000u
+#endif
 BOOLEAN  MmMapUserPage(ULONG Va, PVOID Page);
 PVOID    MmUnmapUserPage(ULONG Va);                 /* the page that was there (to free), or NULL */
 PVOID    MmUserPageAddress(ULONG Va);               /* the kernel address of the page behind Va, or NULL */
@@ -65,6 +70,7 @@ BOOLEAN  MmProtectPage64(ULONGLONG Va, ULONG Flags);
 VOID     MmEnableWriteProtect(VOID);
 #define MM_RANGE_FREE       0
 #define MM_RANGE_PROTECT    1
+#define MM_RANGE_UNMAP      2           /* unmapped, but the pages aren't freed (shared memory objects') */
 ULONG    MmRangeOp64(ULONGLONG Start, ULONGLONG End, ULONG Op, ULONG Flags);   /* skips missing tables */
 #endif
 
