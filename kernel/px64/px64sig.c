@@ -337,6 +337,13 @@ BOOLEAN P64FaultSignal(PP64_REGS R, ULONG Vector, ULONGLONG ErrorCode, ULONGLONG
     case 1: sig = SIGTRAP; code = 2; addr = R->Rip; break; /* TRAP_TRACE */
     case 17: sig = SIGBUS; code = 1; addr = Address; break;
     }
+    if (Vector == 14 && Address < 0x10000 && P64UserRange(R->Rip, 16, FALSE)) {
+        /* a NULL pointer: what was running, for finding why */
+        PUCHAR c = (PUCHAR)R->Rip;
+        DbgPrint("px64: [%u] %s (tid %d): NULL access %llx at %llx: %02x %02x %02x %02x %02x %02x %02x %02x | rax %llx rbx %llx rcx %llx rdx %llx rsi %llx rdi %llx rsp %llx rbp %llx r8 %llx r9 %llx r12 %llx r13 %llx r14 %llx r15 %llx\n",
+                 P->Pid, P->Name, t->Tid, Address, R->Rip, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+                 R->Rax, R->Rbx, R->Rcx, R->Rdx, R->Rsi, R->Rdi, R->Rsp, R->Rbp, R->R8, R->R9, R->R12, R->R13, R->R14, R->R15);
+    }
     P64_SIGACTION act = P->Sig[sig];
     if (act.Handler == SIG_DFL || act.Handler == SIG_IGN || (t->SigMask & P64_SIG(sig))) {
         DbgPrint("px64: [%u] %s: fault (vector %u, error %llx) at %llx (address %llx), rsp %llx - ending it\n",
