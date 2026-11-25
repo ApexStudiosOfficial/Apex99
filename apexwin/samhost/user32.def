@@ -1,0 +1,6 @@
+LIBRARY user32.dll
+EXPORTS
+PeekMessageA@20
+TranslateMessage@4
+DispatchMessageA@4
+MessageBoxA@16

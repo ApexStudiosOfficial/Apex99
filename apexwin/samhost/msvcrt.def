@@ -1,0 +1,27 @@
+LIBRARY msvcrt.dll
+EXPORTS
+fopen
+fread
+fwrite
+fclose
+fseek
+ftell
+malloc
+free
+realloc
+memcpy
+memset
+memcmp
+memmove
+strlen
+strcpy
+strcat
+strncpy
+strchr
+strrchr
+_stricmp
+sprintf
+_snprintf
+_vsnprintf
+atoi
+ferror

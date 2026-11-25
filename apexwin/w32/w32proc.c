@@ -1812,6 +1812,23 @@ NTSTATUS WowStartNative(PCWSTR Path, PCWSTR CommandLine, PCWSTR Directory, BOOLE
 static NTSTATUS StartProcessIn(PCWSTR Path, PCWSTR CommandLine, PCWSTR Directory, BOOLEAN Elevated, PULONG Pid, BOOLEAN ShowErrors);
 NTSTATUS W32StartProcess(PCWSTR Path, PCWSTR CommandLine, PCWSTR Directory, BOOLEAN Elevated, PULONG Pid, BOOLEAN ShowErrors)
 {
+    /* msttsl.exe (the Microsoft Text-to-Speech Engine 4.0, Sam, Mike and Mary): ApexOS installs the
+       voices itself, with SAMHOST.EXE (apexwin/samhost), rather than running its Windows Setup */
+    {
+        PCWSTR leaf = wcsrchr(Path, L'\\');
+        leaf = leaf ? leaf + 1 : Path;
+        if (!_wcsicmp(leaf, L"msttsl.exe") && wcslen(Path) < 200) {
+            static WCHAR cmd[260];
+            static const WCHAR host[] = L"C:\\ApexOS\\SYSTEM32\\SAMHOST.EXE";
+            ULONG n = 0;
+            for (PCWSTR q = L"\"C:\\ApexOS\\SYSTEM32\\SAMHOST.EXE\" /install \""; *q; q++) cmd[n++] = *q;
+            for (PCWSTR q = Path; *q; q++) cmd[n++] = *q;
+            cmd[n++] = L'"';
+            cmd[n] = 0;
+            HANDLE h;
+            if (NT_SUCCESS(ZwOpenFile(&h, host, 0))) { ZwClose(h); return W32StartProcess(host, cmd, NULL, Elevated, Pid, ShowErrors); }
+        }
+    }
     /* the new program's memory is a space of its own, so the caller's strings come along in the pool */
     if (!W32Ready) W32Initialize();
     PWCHAR path = W32DupPoolW(Path), cl = CommandLine ? W32DupPoolW(CommandLine) : NULL, dir = Directory ? W32DupPoolW(Directory) : NULL;

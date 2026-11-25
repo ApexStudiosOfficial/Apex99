@@ -401,7 +401,7 @@ PX64_FT := $(if $(filter x86-64,$(ARCH)),$(B)/px64/sysroot/lib/libfreetype.so.6)
 $(B)/px64/sysroot/lib/libfreetype.so.6: tools/mkfreetype.sh $(B)/px64/sysroot/lib/libc.so
 	sh tools/mkfreetype.sh $(B)
 
-$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/SAMHOST.EXE $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
@@ -409,6 +409,7 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SE
 	cp $(B)/APEXKRNL.SYM $(B)/iso/APEX/SYSTEM32/APEXKRNL.SYM
 	$(if $(WOW_DLL),cp $(WOW_DLL) $(B)/iso/APEX/SYSTEM32/W32WOW.DLL)
 	cp $(B)/SPEECH.DLL $(B)/iso/APEX/SYSTEM32/SPEECH.DLL
+	cp $(B)/SAMHOST.EXE $(B)/iso/APEX/SYSTEM32/SAMHOST.EXE
 	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
 	cp $(B)/hostsetup/SETUP-WINDOWS.EXE $(B)/iso/SETUP-WINDOWS.EXE
 	cp $(B)/hostsetup/Setup-Linux $(B)/iso/Setup-Linux
@@ -459,6 +460,18 @@ $(B)/office/disc/$(1): $(patsubst %.c,$(B)/pobj/%.o,$(2)) $(B)/sdk/APEXOS.DLL
 	    --section-alignment 0x1000 --file-alignment 0x200 -nostdlib -o $$@ $$(filter %.o,$$^) $(B)/sdk/APEXOS.DLL
 	@echo "$(1): $$$$(stat -c %s $$@) bytes"
 endef
+
+# SAMHOST.EXE: the Microsoft voices from the user's msttsl.exe (apexwin/samhost; a 32-bit Windows
+# program on both architectures, with libmspack for msttsl.exe's cabinet)
+SAMHOST_SRC := apexwin/samhost/samhost.c $(addprefix ext/libmspack/,cabd.c lzxd.c mszipd.c qtmd.c system.c)
+SAMHOST_CF   = --target=i686-pc-windows-msvc -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -O2 \
+               -nostdinc -isystem $(PX_SYSROOT)/include -isystem $(shell clang -print-resource-dir)/include -Iext/libmspack -w -D_WIN32
+$(B)/SAMHOST.EXE: $(SAMHOST_SRC) $(wildcard ext/libmspack/*.h) apexwin/samhost/mspackio.h $(wildcard apexwin/samhost/*.def) $(PX_LIBC)
+	@mkdir -p $(B)/samhost
+	for d in kernel32 user32 ole32 advapi32 msvcrt; do llvm-dlltool -m i386 -k -d apexwin/samhost/$$d.def -l $(B)/samhost/$$d.lib || exit 1; done
+	for f in $(SAMHOST_SRC); do clang $(SAMHOST_CF) $$(case $$f in ext/*) echo -include apexwin/samhost/mspackio.h;; esac) \
+	    -c $$f -o $(B)/samhost/$$(basename $$f .c).obj || exit 1; done
+	lld-link /nologo /subsystem:windows /entry:Start /nodefaultlib /machine:x86 /out:$@ $(B)/samhost/*.obj $(B)/samhost/*.lib
 
 # the voices (Milestone 38): Flite, its English and Kal, out of the kernel into SYSTEM32\SPEECH.DLL
 # (apexwin/narrator/speechdll.c), which the speech service loads when something first speaks

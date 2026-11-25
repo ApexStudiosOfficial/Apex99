@@ -5,6 +5,7 @@
 ;  _local_unwind2     runs a frame's __finally blocks down to a try level
 ;  _global_unwind2    unwinds the frames above one (RtlUnwind)
 ;  _setjmp/_setjmp3/longjmp
+;  _EH_prolog        the frame setup of Visual C++ 6 functions with C++ exception handling
 ;  _chkstk/_alloca_probe
 ;  _ftol/_ftol2       a double on the FPU stack to an integer, truncated
 ;  _CIsin and friends math with the operands on the FPU stack
@@ -24,6 +25,7 @@ global msvcrt__local_unwind2
 global msvcrt__global_unwind2
 global msvcrt__abnormal_termination
 global msvcrt__setjmp
+global msvcrt__EH_prolog
 global msvcrt__setjmp3
 global msvcrt_longjmp
 global msvcrt__chkstk
@@ -309,6 +311,21 @@ msvcrt__abnormal_termination:
         ret
 
 ; jmp_buf: ebp, ebx, edi, esi, esp, eip, registration, try level, cookie, unwind func, data
+; _EH_prolog: eax = the function's frame handler. Pushes a C++ registration record
+; (-1 state, handler, next = fs:0) under the return address, links it in, and makes
+; ebp point at it + 0x0C, where the caller's ebp is kept, as Visual C++ 6 code expects
+msvcrt__EH_prolog:
+        push    -1
+        push    eax
+        mov     eax, [fs:0]
+        push    eax
+        mov     eax, [esp + 12]
+        mov     [fs:0], esp
+        mov     [esp + 12], ebp
+        lea     ebp, [esp + 12]
+        push    eax
+        ret
+
 msvcrt__setjmp3:
 msvcrt__setjmp:
         mov     edx, [esp + 4]

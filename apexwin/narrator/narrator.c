@@ -8,6 +8,11 @@
  * each speaker an "owner" whose waiting speech can be thrown away (purged) without touching
  * anyone else's. The default voice and speed are Control Panel -> Speech (C:\ApexOS\SPEECH.INI).
  *
+ * Microsoft Sam, Mike and Mary (the SAPI 4 engine in msttsl.exe, which the user brings; running
+ * msttsl.exe on ApexOS installs them in C:\ApexOS\SPEECH\MSTTS) speak through SAMHOST.EXE, a 32-bit
+ * Windows program that hosts the engine: each piece of text goes to it in a file, and its sound
+ * comes back in another (apexwin/samhost).
+ *
  * Narrator (Win+Ctrl+Enter) reads out the window that comes to the front, menus, the taskbar,
  * message boxes and notifications, and echoes typing. Ctrl stops it.
  */
@@ -46,7 +51,13 @@ static short *NfSpeak(int Slot, int Speed, int Pitch, const char *Text, int *Sam
 {
     return Engine.Speak ? Engine.Speak(Slot, Speed, Pitch, Text, Samples, SampleRate) : NULL;
 }
-static void NfFree(short *P) { if (Engine.Free && P) Engine.Free(P); }
+/* the Microsoft voices' sound (from SAMHOST.EXE) is the pool's, not SPEECH.DLL's */
+static short *MsBufs[8];
+static void NfFree(short *P)
+{
+    for (int i = 0; i < 8; i++) if (P && MsBufs[i] == P) { MsBufs[i] = NULL; ExFreePool(P); return; }
+    if (Engine.Free && P) Engine.Free(P);
+}
 
 /* ------------------------------------------------------------ the voices */
 typedef struct { PCSTR Name, Gender, Age, Language, Vendor, Id, File; } VOICE_DEF;
@@ -55,10 +66,17 @@ static const VOICE_DEF Defs[] = {
     { "ApexOS Rick",  "Male",   "Adult", "409", "ApexOS (Flite, CMU)", "Rick",  "RMS.VOX" },
     { "ApexOS Sally", "Female", "Adult", "409", "ApexOS (Flite, CMU)", "Sally", "SLT.VOX" },
     { "ApexOS Alan",  "Male",   "Adult", "809", "ApexOS (Flite, CMU)", "Alan",  "AWB.VOX" },
+    /* the Microsoft voices, when msttsl.exe has been installed (File: the mode SAMHOST.EXE picks) */
+    { "Microsoft Sam",  "Male",   "Adult", "409", "Microsoft (msttsl.exe)", "MSSam",  "*Sam" },
+    { "Microsoft Mike", "Male",   "Adult", "409", "Microsoft (msttsl.exe)", "MSMike", "*Mike" },
+    { "Microsoft Mary", "Female", "Adult", "409", "Microsoft (msttsl.exe)", "MSMary", "*Mary" },
 };
+#define MSTTS_DIR L"C:\\ApexOS\\SPEECH\\MSTTS"
+static BOOLEAN IsMs(int Def) { return Defs[Def].File && Defs[Def].File[0] == '*'; }
 static int Present[ARRAYSIZE(Defs)];        /* the def of each listed voice */
 static ULONG PresentCount;
 static BOOLEAN Listed;
+static ULONG ListedTick;
 static ULONG DefaultVoice;
 static LONG DefaultRate;                    /* SAPI's -10..10 */
 
@@ -81,10 +99,25 @@ static VOID LoadSettings(VOID)
 
 static VOID ListVoices(VOID)
 {
-    if (Listed) return;
+    /* looked at again now and then: the Microsoft voices come when msttsl.exe is installed */
+    ULONG now = (ULONG)KeQueryTickCount();
+    if (Listed && now - ListedTick < 5000) return;
+    ListedTick = now;
+    if (Listed) {
+        HANDLE h;
+        BOOLEAN ms = NT_SUCCESS(ZwOpenFile(&h, MSTTS_DIR L"\\msttssyn.dll", 0));
+        if (ms) ZwClose(h);
+        if (!ms || IsMs(Present[PresentCount - 1])) return;   /* nothing new (they never go away while running) */
+        for (ULONG i = 0; i < ARRAYSIZE(Defs); i++) if (IsMs((int)i) && PresentCount < ARRAYSIZE(Present)) Present[PresentCount++] = (int)i;
+        return;
+    }
     Listed = TRUE;
     for (ULONG i = 0; i < ARRAYSIZE(Defs); i++) {
-        if (Defs[i].File) {
+        if (IsMs((int)i)) {
+            HANDLE h;
+            if (!NT_SUCCESS(ZwOpenFile(&h, MSTTS_DIR L"\\msttssyn.dll", 0))) continue;
+            ZwClose(h);
+        } else if (Defs[i].File) {
             WCHAR p[96];
             HANDLE h;
             CHAR a[96];
@@ -139,6 +172,57 @@ static int SpeedOf(LONG Rate)
 static FAST_MUTEX SynthLock;
 static BOOLEAN SynthReady, VoiceOk;
 
+NTSTATUS W32StartProcess(PCWSTR Path, PCWSTR CommandLine, PCWSTR Directory, BOOLEAN Elevated, PULONG Pid, BOOLEAN ShowErrors);
+static volatile BOOLEAN StopCurrent;
+
+/* a Microsoft voice: the text to SAMHOST.EXE in a file, the sound back in another (SynthLock held) */
+static short *MsSpeak(int Def, int Speed, int Pitch, PCSTR Text, int *N, int *Rate)
+{
+    static ULONG serial;
+    WCHAR in[96], out[96], cmd[300];
+    CHAR a[300];
+    ULONG k = ++serial % 1000;
+    _snprintf(a, sizeof(a), "C:\\ApexOS\\SPEECH\\MSTTS\\SAY%u.TXT", k);
+    for (ULONG i = 0; (in[i] = (UCHAR)a[i]) != 0; i++) { }
+    _snprintf(a, sizeof(a), "C:\\ApexOS\\SPEECH\\MSTTS\\SAY%u.PCM", k);
+    for (ULONG i = 0; (out[i] = (UCHAR)a[i]) != 0; i++) { }
+    ZwDeleteFile(out);
+    if (!NT_SUCCESS(IoWriteWholeFile(in, (PVOID)Text, (ULONG)strlen(Text)))) return NULL;
+    _snprintf(a, sizeof(a), "\"C:\\ApexOS\\SYSTEM32\\SAMHOST.EXE\" /speak %s %d %d C:\\ApexOS\\SPEECH\\MSTTS\\SAY%u.TXT C:\\ApexOS\\SPEECH\\MSTTS\\SAY%u.PCM",
+              Defs[Def].File + 1, Speed, Pitch, k, k);
+    for (ULONG i = 0; (cmd[i] = (UCHAR)a[i]) != 0; i++) { }
+    ULONG pid = 0;
+    NTSTATUS st = W32StartProcess(L"C:\\ApexOS\\SYSTEM32\\SAMHOST.EXE", cmd, MSTTS_DIR, FALSE, &pid, FALSE);
+    if (!NT_SUCCESS(st)) { DbgPrint("Speech: SAMHOST.EXE didn't start (%08x)\n", st); ZwDeleteFile(in); return NULL; }
+    /* the sound appears all at once (renamed into place); a long text can take a while */
+    PUCHAR d = NULL;
+    ULONG size = 0, waited = 0, limit = 8000 + (ULONG)strlen(Text) * 60;
+    for (; waited < limit && !StopCurrent; waited += 25) {
+        HANDLE h;
+        if (NT_SUCCESS(ZwOpenFile(&h, out, 0))) {
+            ZwClose(h);
+            if (NT_SUCCESS(IoReadWholeFile(out, (PVOID *)&d, &size))) break;
+        }
+        KeSleepMs(25);
+    }
+    ZwDeleteFile(in);
+    ZwDeleteFile(out);
+    if (!d) { if (!StopCurrent) DbgPrint("Speech: %s didn't answer\n", Defs[Def].Name); return NULL; }
+    short *s = NULL;
+    if (size >= 6) {
+        int i;
+        for (i = 0; i < 8 && MsBufs[i]; i++) { }
+        if (i < 8 && (s = ExAllocatePoolZero(NonPagedPool, size - 4, 'tsSM')) != NULL) {
+            memcpy(s, d + 4, size - 4);
+            MsBufs[i] = s;
+            *N = (int)((size - 4) / 2);
+            *Rate = (int)*(PULONG)d;
+        }
+    }
+    ExFreePool(d);
+    return s;
+}
+
 static short *Synth(ULONG Voice, int Speed, int Pitch, PCSTR Text, int *N, int *Rate)
 {
     ListVoices();
@@ -147,6 +231,11 @@ static short *Synth(ULONG Voice, int Speed, int Pitch, PCSTR Text, int *N, int *
     ExAcquireFastMutex(&SynthLock);
     VoiceOk = NfStart() != 0;
     int def = Present[Voice];
+    if (IsMs(def)) {
+        short *s = MsSpeak(def, Speed, Pitch, Text, N, Rate);
+        if (s) { ExReleaseFastMutex(&SynthLock); return s; }
+        def = 0;                                    /* Kal speaks instead */
+    }
     if (def && Defs[def].File) {
         CHAR p[96];
         _snprintf(p, sizeof(p), "\\SystemRoot\\SPEECH\\%s", Defs[def].File);
@@ -179,7 +268,6 @@ static KEVENT Wake;
 static FAST_MUTEX QLock;
 static BOOLEAN Started;
 static volatile ULONG CurrentJob;           /* being spoken */
-static volatile BOOLEAN StopCurrent;
 
 static BOOLEAN Start(VOID)
 {
