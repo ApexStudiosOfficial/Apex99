@@ -12,6 +12,7 @@
  */
 #pragma once
 #include "lv.h"
+#include "lvjson.h"
 #include "../../apexwin/http.h"
 
 static inline int SamAtoi(PCSTR s)
@@ -96,18 +97,6 @@ BOOLEAN ChatPoll(int *Purpose, BOOLEAN *Ok, PCHAR *Text);   /* Text: OfcStrDup'd
 PCSTR   ChatSystemPrompt(VOID);
 BOOLEAN ChatSave(PCWSTR Path);              /* .samchat: the same JSON as the Windows version's */
 BOOLEAN ChatLoad(PCWSTR Path, PCHAR Error, ULONG Size);
-/* a little JSON */
-typedef struct JVAL JVAL;
-enum { J_NULL, J_FALSE, J_TRUE, J_NUM, J_STR, J_ARR, J_OBJ };
-struct JVAL { UCHAR Type; PCHAR Str; LONG Num; ULONG Count; JVAL **Items; PCHAR *Keys; };
-JVAL   *JsonParse(PCSTR Text, ULONG Len);   /* free with JsonFree */
-VOID    JsonFree(JVAL *v);
-JVAL   *JsonGet(JVAL *Obj, PCSTR Key);
-PCSTR   JsonStr(JVAL *v);                   /* "" unless a string */
-VOID    JsonEscape(OFC_BUF *B, PCSTR Text);
-PCSTR   JsonNextObject(PCSTR Text, PCSTR End, PCSTR *ObjEnd);   /* the next complete {...} at the top level */
-VOID    Base64Encode(OFC_BUF *B, const UCHAR *Data, ULONG Len);
-ULONG   Base64Decode(PCSTR In, PUCHAR Out, ULONG Max);
 
 /* ------------------------------------------------------------ settings (sam.c) */
 typedef struct {

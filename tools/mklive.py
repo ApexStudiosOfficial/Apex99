@@ -155,6 +155,15 @@ def icon_sam():
     return im
 
 
+def icon_scenecraft():
+    """SceneCraft's own icon (assets/scenecraft/ICON.PNG, from its Windows version)"""
+    src = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'scenecraft', 'ICON.PNG')).convert('RGBA')
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    k = int(N * 0.94)
+    im.alpha_composite(src.resize((k, k), Image.LANCZOS), ((N - k) // 2, (N - k) // 2))
+    return im
+
+
 def save_icon(im, name, small):
     _finish_icon(im, 48, os.path.join(icons, name + '.AIM'))
     _finish_icon(im, 16, os.path.join(icons, small + '.AIM'))
@@ -170,6 +179,7 @@ save_icon(icon_writer(), 'WRITER', 'WRITER16')
 save_icon(icon_slides(), 'SLIDES', 'SLIDES16')
 save_icon(icon_filmedit(), 'FILMEDIT', 'FILMED16')
 save_icon(icon_sam(), 'SAM', 'SAM16')
+save_icon(icon_scenecraft(), 'SCENE', 'SCENE16')
 
 open(os.path.join(out, 'README.TXT'), 'w', newline='').write(
     'Apex Live\r\n'
@@ -184,5 +194,6 @@ open(os.path.join(out, 'README.TXT'), 'w', newline='').write(
     '  Apex Family Controls   time limits, game and film ratings, and more, for your children\r\n'
     '  Sam Assistant          a talking desktop assistant: Claude thinks, Microsoft Sam talks\r\n'
     '                         (needs your own Claude API key; for Sam, Mike and Mary, open\r\n'
-    '                         your msttsl.exe on ApexOS first)\r\n\r\n'
+    '                         your msttsl.exe on ApexOS first)\r\n'
+    '  SceneCraft             write screenplays: dialogue and scene beats, 79 skins\r\n\r\n'
     'To install: open this disc in Computer and double-click SETUP.EXE.\r\n')

@@ -11,7 +11,7 @@
 static SHWINDOW Win;
 #define TARGET SH_LIVE_FOLDER
 
-enum { IT_FILM, IT_SLIDES, IT_WRITER, IT_CHAT, IT_CHATSRV, IT_TOOLBAR, IT_FAMILY, IT_SAM, IT_COUNT };
+enum { IT_FILM, IT_SLIDES, IT_WRITER, IT_CHAT, IT_CHATSRV, IT_TOOLBAR, IT_FAMILY, IT_SAM, IT_SCENE, IT_COUNT };
 typedef struct {
     PCSTR Name, Text;
     PCSTR Exe, File, Icon, Small, Ext;
@@ -26,6 +26,7 @@ static ITEM Items[IT_COUNT] = {
     { "Apex Live Toolbar", "Search the web and more, right in Apex Thundershock" },
     { "Apex Family Controls", "Time limits, game and film ratings, and more, for your children's accounts", "family.exe", "FAMILY.EXE", "FAMILY.AIM", "FAMILY16.AIM", NULL },
     { "Sam Assistant", "A talking desktop assistant from another era: Claude thinks, Microsoft Sam (or ApexOS's voices) talks", "sam.exe", "SAM.EXE", "SAM.AIM", "SAM16.AIM", ".samchat" },
+    { "SceneCraft", "Write screenplays: dialogue and scene beats, laid out as a script, with 79 skins", "scenecraft.exe", "SCENE.EXE", "SCENE.AIM", "SCENE16.AIM", ".scene" },
 };
 
 enum { PG_WELCOME, PG_OPTIONS, PG_COPY, PG_DONE, PG_FAILED, PG_NOTHERE };
@@ -239,7 +240,7 @@ static NTSTATUS WriteLiveIni(VOID)
     BOOLEAN first = TRUE;
     for (int i = 0; i < IT_COUNT; i++) {
         if (!Items[i].Want) continue;
-        static PCSTR const part[IT_COUNT] = { "FilmEditor", "Slideshow", "JournalWriter", "Chat", "ChatServer", "Toolbar", "FamilyControls", "SamAssistant" };
+        static PCSTR const part[IT_COUNT] = { "FilmEditor", "Slideshow", "JournalWriter", "Chat", "ChatServer", "Toolbar", "FamilyControls", "SamAssistant", "SceneCraft" };
         n += _snprintf(t + n, sizeof(t) - n, "%s%s", first ? "" : ",", part[i]);
         first = FALSE;
     }
