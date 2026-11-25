@@ -95,7 +95,8 @@ typedef struct _APX_THEME {
     UCHAR Look;                 /* LOOK_*: a variation on its family's drawing */
     BOOLEAN Plus;               /* only once Apex Plus has installed its themes */
 } APX_THEME;
-enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE, LOOK_METRO10 };
+enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE, LOOK_METRO10,
+       LOOK_GLASSCORE, LOOK_MAC84, LOOK_MAC99 };   /* the last three: Apex Plus, Milestone 39 */
 extern ULONG ShLook;            /* the current theme's */
 
 /* theme families (style.c) */
@@ -105,7 +106,7 @@ extern ULONG ShStyle;           /* the current theme's family */
 extern BOOLEAN ShDark;
 
 #define SH_BUILTIN_THEMES 23     /* 14..20: Apex Plus's (Milestone 28); 21, 22: Metro 2015 (Milestone 29) */
-#define SH_THEME_COUNT 31       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
+#define SH_THEME_COUNT 40       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
 #define SH_DEFAULT_THEME 5      /* Fluent Dark */
 extern APX_THEME ShThemes[SH_THEME_COUNT];
 
@@ -1094,6 +1095,7 @@ VOID     ShSleep(VOID);                          /* Milestone 35: the screen off
 int      ShOpenWindows(PSHWINDOW *Out, int Max);
 /* style.c */
 BOOLEAN  StyOwnCaptionButtons(VOID);
+BOOLEAN  StyMacFrame(VOID);            /* Apex Plus 1984 and 1999: the close box on the left (Milestone 39) */
 ULONG    StyClassicFace(VOID);
 ULONG    StyClassicHot(VOID);
 

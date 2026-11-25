@@ -144,6 +144,25 @@ APX_THEME ShThemes[SH_THEME_COUNT] = {
       { 0, 120, 215 }, { 16, 16, 16 }, { 0, 120, 215 }, STYLE_METRO, FALSE, .Look = LOOK_METRO10 },
     { "Metro 2015 Dark", "Dark title bars edged in colour, a dark taskbar and tiles", L"\\SystemRoot\\WEB\\METRO15D.JPG", L"\\SystemRoot\\WEB\\THUMB23.AIM",
       { 0, 120, 215 }, { 16, 16, 16 }, { 0, 120, 215 }, STYLE_METRO, TRUE, .Look = LOOK_METRO10 },
+    /* Apex Plus, Milestone 39: the user's own backgrounds, and two Classics after the Macintosh's eras */
+#define PLUSWEB(f) SH_PLUS_FOLDER L"\\Themes\\" f
+    { "Technozen", "Clear bubbles over cool green light", PLUSWEB(L"TECHNO.JPG"), PLUSWEB(L"TECHNO.AIM"),
+      { 40, 170, 110 }, { 8, 52, 34 }, { 60, 190, 120 }, STYLE_AERO, FALSE, .Plus = TRUE },
+    { "DORFic", "Amber waves and hexagons of light", PLUSWEB(L"DORFIC.JPG"), PLUSWEB(L"DORFIC.AIM"),
+      { 230, 120, 20 }, { 70, 30, 4 }, { 245, 140, 20 }, STYLE_AERO, FALSE, .Plus = TRUE },
+    { "Dark Aero", "Smoky dark glass over deep water", PLUSWEB(L"DARKAERO.JPG"), PLUSWEB(L"DARKAERO.AIM"),
+      { 30, 52, 60 }, { 6, 12, 16 }, { 60, 150, 170 }, STYLE_AERO, TRUE, .Plus = TRUE },
+    { "Four Colors", "Ribbons of red, gold, violet and teal", PLUSWEB(L"FOURCOL.JPG"), PLUSWEB(L"FOURCOL.AIM"),
+      { 168, 60, 130 }, { 50, 14, 40 }, { 230, 110, 60 }, STYLE_AERO, FALSE, .Plus = TRUE },
+    { "Glass Core", "Pinstriped silver glass, blue gel buttons and soft blue curves", PLUSWEB(L"GLASSCOR.JPG"), PLUSWEB(L"GLASSCOR.AIM"),
+      { 190, 200, 216 }, { 70, 100, 160 }, { 40, 110, 210 }, STYLE_AERO, FALSE, .Look = LOOK_GLASSCORE, .Plus = TRUE },
+    { "Vectordelia", "Flat lime frames and a burst of colour", PLUSWEB(L"VECTOR.JPG"), PLUSWEB(L"VECTOR.AIM"),
+      { 112, 178, 26 }, { 44, 84, 6 }, { 112, 178, 26 }, STYLE_METRO, FALSE, .Plus = TRUE },
+    { "1984", "Black on white, striped title bars and a dithered grey desktop", NULL, PLUSWEB(L"MAC84.AIM"),
+      { 0, 0, 0 }, { 255, 255, 255 }, { 0, 0, 0 }, STYLE_CLASSIC, FALSE, .Look = LOOK_MAC84, .Plus = TRUE },
+    { "1999", "Platinum grey with ridged title bars on a violet desktop", NULL, PLUSWEB(L"MAC99.AIM"),
+      { 102, 102, 204 }, { 221, 221, 221 }, { 102, 102, 204 }, STYLE_CLASSIC, FALSE, .Background = 0xFF6666CC, .Look = LOOK_MAC99, .Plus = TRUE },
+#undef PLUSWEB
 };
 ULONG ShLook;
 
@@ -751,7 +770,7 @@ static VOID ShComputeColors(VOID)
         break;
     }
     case STYLE_CLASSIC:
-        ShColors.TitleBar = ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : RGB(0, 0, 128);
+        ShColors.TitleBar = ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(102, 102, 204) : RGB(0, 0, 128);
         ShColors.TitleBarInactive = RGB(128, 128, 128);
         ShColors.TitleText = RGB(255, 255, 255);
         ShColors.TitleTextInactive = RGB(212, 208, 200);
@@ -781,7 +800,20 @@ static PSURFACE ShLoadWallpaper(ULONG Index)
     PSURFACE wp = NULL;
     if (!ShThemes[Index].Wallpaper) {                            /* Classic: the plain teal desktop */
         wp = GdiCreateSurface(W, H);
-        if (wp) GdiFillRect(wp, MakeRect(0, 0, W, H), RGB(0, 128, 128));
+        if (!wp) return NULL;
+        const APX_THEME *t = &ShThemes[Index];
+        GdiFillRect(wp, MakeRect(0, 0, W, H), t->Background ? t->Background | 0xFF000000 : RGB(0, 128, 128));
+        if (t->Look == LOOK_MAC84 || t->Look == LOOK_80S)        /* 1984's 50% grey of black and white dots; the 80s' grey dots */
+            for (LONG y = 0; y < H; y++) {
+                PULONG row = wp->Bits + y * wp->Stride;
+                if (t->Look == LOOK_MAC84) for (LONG x = 0; x < W; x++) row[x] = ((x + y) & 1) ? 0xFFFFFFFF : 0xFF000000;
+                else for (LONG x = 0; x < W; x++) row[x] = ((x + y) & 1) ? 0xFFFFFFFF : 0xFFAAAAAA;
+            }
+        else if (t->Look == LOOK_MAC99)                           /* 1999's violet, with a faint woven texture */
+            for (LONG y = 0; y < H; y++) {
+                PULONG row = wp->Bits + y * wp->Stride;
+                for (LONG x = 0; x < W; x++) if (((x >> 1) + (y >> 1)) % 3 == 0) row[x] = 0xFF000000 | RGB(96, 96, 196);
+            }
         return wp;
     }
     if (NT_SUCCESS(IoReadWholeFile(ShThemes[Index].Wallpaper, &data, &size))) {
@@ -1949,11 +1981,11 @@ static VOID DrawWindow(PSURFACE s, PSHWINDOW w)
         return;
     }
     StyDrawShadow(s, w->Rect, w->Maximized, active);
-    StyDrawFrame(s, w, active, w->Dialog ? CloseRect(w).left : MinRect(w).left);
+    StyDrawFrame(s, w, active, StyMacFrame() && w->Dialog ? w->Rect.right - 8 : w->Dialog ? CloseRect(w).left : MinRect(w).left);
     BOOLEAN hc = Hot.Win == w && Hot.Part == HP_WIN_CLOSE, pc = Pressed.Win == w && Pressed.Part == HP_WIN_CLOSE;
     BOOLEAN hx = Hot.Win == w && Hot.Part == HP_WIN_MAX, px = Pressed.Win == w && Pressed.Part == HP_WIN_MAX;
     BOOLEAN hm = Hot.Win == w && Hot.Part == HP_WIN_MIN, pm = Pressed.Win == w && Pressed.Part == HP_WIN_MIN;
-    if (ShStyle == STYLE_AERO) {
+    if (ShStyle == STYLE_AERO && !StyOwnCaptionButtons()) {         /* Aqua, Glass Core and Liquid Glass draw their own */
         if (!w->Dialog) DrawCaptionButton(s, MinRect(w), 0, hm, pm, FALSE);
         if (!w->FixedSize && !w->Dialog) DrawCaptionButton(s, MaxRect(w), 1, hx, px, w->Maximized || w->Snapped);
         DrawCaptionButton(s, CloseRect(w), 2, hc, pc, FALSE);

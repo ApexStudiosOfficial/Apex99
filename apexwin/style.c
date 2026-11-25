@@ -23,15 +23,20 @@ const PCSTR ShStyleNames[STYLE_COUNT] = { "Aero", "Fluent", "Metro", "Kid's Toy"
    buttons, pinstripes) and Liquid Glass (clear glass that bends the light); Classic: Y2K
    (warm grey and a fading title bar) and 80s (white, black lines, no 3D); Kid's Toy: the three
    Cows (Plex's blue plastic, Slate's frosted silver over dark slate, Jade's smoke and black) */
-static BOOLEAN Eighties(VOID) { return ShStyle == STYLE_CLASSIC && ShLook == LOOK_80S; }
+static BOOLEAN Eighties(VOID) { return ShStyle == STYLE_CLASSIC && (ShLook == LOOK_80S || ShLook == LOOK_MAC84); }   /* flat: white, black lines */
+/* Apex Plus's Macintosh eras (Milestone 39): 1984 (black on white, striped title bars, the close box
+   on the left) and 1999 (Platinum: light grey, ridged title bars, soft bevels) */
+static BOOLEAN Mac84(VOID) { return ShStyle == STYLE_CLASSIC && ShLook == LOOK_MAC84; }
+static BOOLEAN Mac99(VOID) { return ShStyle == STYLE_CLASSIC && ShLook == LOOK_MAC99; }
+BOOLEAN StyMacFrame(VOID) { return Mac84() || Mac99(); }
 static BOOLEAN Cow(VOID) { return ShStyle == STYLE_LUNA && ShLook >= LOOK_PLEX && ShLook <= LOOK_JADE; }
 static BOOLEAN Liquid(VOID) { return ShStyle == STYLE_AERO && ShLook == LOOK_LIQUID; }
-static BOOLEAN Aqua(VOID) { return ShStyle == STYLE_AERO && ShLook == LOOK_AQUA; }
+static BOOLEAN Aqua(VOID) { return ShStyle == STYLE_AERO && (ShLook == LOOK_AQUA || ShLook == LOOK_GLASSCORE); }   /* Glass Core: the same gel and pinstripes, in silver */
 BOOLEAN StyOwnCaptionButtons(VOID) { return Liquid() || Aqua(); }
-ULONG StyClassicFace(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : ShLook == LOOK_80S ? RGB(255, 255, 255) : RGB(192, 192, 192); }
-static ULONG Face(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : ShLook == LOOK_80S ? RGB(255, 255, 255) : RGB(192, 192, 192); }
-ULONG StyClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : RGB(0, 0, 128); }
-static ULONG ClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : RGB(0, 0, 128); }
+ULONG StyClassicFace(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : (ShLook == LOOK_80S || ShLook == LOOK_MAC84) ? RGB(255, 255, 255) : ShLook == LOOK_MAC99 ? RGB(221, 221, 221) : RGB(192, 192, 192); }
+static ULONG Face(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : (ShLook == LOOK_80S || ShLook == LOOK_MAC84) ? RGB(255, 255, 255) : ShLook == LOOK_MAC99 ? RGB(221, 221, 221) : RGB(192, 192, 192); }
+ULONG StyClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(51, 51, 153) : RGB(0, 0, 128); }
+static ULONG ClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(51, 51, 153) : RGB(0, 0, 128); }
 static ULONG LunaHot(VOID) { return Cow() && ShLook != LOOK_PLEX ? (ShColors.Accent | 0xFF000000) : RGB(49, 106, 197); }
 static ULONG LiquidTint(BOOLEAN Active) { return ShSettings.Transparency ? (Active ? ARGB(46, 236, 242, 250) : ARGB(96, 226, 230, 238)) : ARGB(215, 236, 240, 246); }
 /* glass: Aero's, or Liquid Glass's */
@@ -89,7 +94,7 @@ static VOID Dither(PSURFACE s, RECT r)
     if (!IntersectRect(&c, &s->Clip, &r)) return;
     for (LONG y = c.top; y < c.bottom; y++) {
         PULONG row = s->Bits + y * s->Stride;
-        for (LONG x = c.left + ((c.left + y) & 1); x < c.right; x += 2) row[x] = ShLook == LOOK_80S ? 0xFF000000 : 0xFFFFFFFF;
+        for (LONG x = c.left + ((c.left + y) & 1); x < c.right; x += 2) row[x] = Eighties() ? 0xFF000000 : 0xFFFFFFFF;
     }
 }
 
@@ -104,6 +109,15 @@ static VOID SoftShadow(PSURFACE s, RECT r, LONG Radius, LONG Shadow, LONG Dy)
 VOID StyBevel(PSURFACE s, RECT r, BOOLEAN Raised)
 {
     if (Eighties()) { GdiRoundFrame(s, r, 0, RGB(0, 0, 0)); return; }
+    if (Mac99()) {                                          /* Platinum: a dark outline, white light above, soft grey below */
+        LONG w = r.right - r.left, h = r.bottom - r.top;
+        GdiRoundFrame(s, r, 0, Raised ? RGB(68, 68, 68) : RGB(119, 119, 119));
+        GdiFillRect(s, MakeRect(r.left + 1, r.top + 1, w - 2, 1), Raised ? RGB(255, 255, 255) : RGB(170, 170, 170));
+        GdiFillRect(s, MakeRect(r.left + 1, r.top + 1, 1, h - 2), Raised ? RGB(255, 255, 255) : RGB(170, 170, 170));
+        GdiFillRect(s, MakeRect(r.left + 2, r.bottom - 2, w - 3, 1), Raised ? RGB(170, 170, 170) : RGB(255, 255, 255));
+        GdiFillRect(s, MakeRect(r.right - 2, r.top + 2, 1, h - 3), Raised ? RGB(170, 170, 170) : RGB(255, 255, 255));
+        return;
+    }
     ULONG a = Raised ? RGB(255, 255, 255) : RGB(128, 128, 128), b = Raised ? RGB(0, 0, 0) : RGB(255, 255, 255);
     ULONG a2 = Raised ? RGB(223, 223, 223) : RGB(0, 0, 0), b2 = Raised ? RGB(128, 128, 128) : RGB(223, 223, 223);
     LONG w = r.right - r.left, h = r.bottom - r.top;
@@ -132,6 +146,11 @@ RECT StyCaptionRect(PSHWINDOW w, int Kind)
         return MakeRect(r.right - FRAME - 46 - 27 * slot, r.top + 1, 27, 21);
     case STYLE_LUNA: return MakeRect(r.right - 6 - 23 * (slot + 1) + 2, r.top + 5, 21, 21);
     case STYLE_CLASSIC:
+        if (StyMacFrame()) {                                 /* the close box on the left, zoom and collapse on the right */
+            if (Kind == 2) return MakeRect(r.left + 9, r.top + 6, 13, 13);
+            if (Kind == 1) return MakeRect(r.right - 9 - 13, r.top + 6, 13, 13);
+            return MakeRect(r.right - 9 - 13 - (w->FixedSize ? 0 : 19), r.top + 6, 13, 13);
+        }
         if (slot == 0) return MakeRect(r.right - 6 - 16, r.top + 7, 16, 14);
         return MakeRect(r.right - 6 - 16 - 2 - 16 * slot, r.top + 7, 16, 14);
     default:
@@ -220,6 +239,31 @@ VOID StyDrawCaptionButton(PSURFACE s, RECT r, int Kind, BOOLEAN Hot, BOOLEAN Pre
         return;
     }
     case STYLE_CLASSIC:
+        if (Mac84()) {                                       /* a plain white box in a gap of the stripes; pressed, a starburst */
+            GdiFillRect(s, InflateRectR(r, 2), RGB(255, 255, 255));
+            if (!Active) return;
+            GdiRoundFrame(s, r, 0, RGB(0, 0, 0));
+            if (Pressed) {
+                LONG cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+                GdiLine(s, cx, r.top + 2, cx, r.bottom - 3, RGB(0, 0, 0));
+                GdiLine(s, r.left + 2, cy, r.right - 3, cy, RGB(0, 0, 0));
+                GdiLine(s, r.left + 3, r.top + 3, r.right - 4, r.bottom - 4, RGB(0, 0, 0));
+                GdiLine(s, r.right - 4, r.top + 3, r.left + 3, r.bottom - 4, RGB(0, 0, 0));
+            } else if (Kind == 1) GdiRoundFrame(s, MakeRect(r.left, r.top, 8, 8), 0, RGB(0, 0, 0));          /* zoom: a box in the box */
+            else if (Kind == 0) GdiFillRect(s, MakeRect(r.left, (r.top + r.bottom) / 2 - 1, r.right - r.left, 2), RGB(0, 0, 0));   /* collapse */
+            return;
+        }
+        if (Mac99()) {                                       /* small square wells with a soft bevel */
+            GdiFillRect(s, InflateRectR(r, 2), Active ? RGB(221, 221, 221) : RGB(238, 238, 238));
+            if (!Active) return;
+            GdiFillRect(s, r, Pressed ? RGB(150, 150, 150) : (Hot ? RGB(238, 238, 238) : RGB(204, 204, 204)));
+            GdiRoundFrame(s, r, 0, RGB(68, 68, 68));
+            GdiFillRect(s, MakeRect(r.left + 1, r.top + 1, r.right - r.left - 2, 1), Pressed ? RGB(110, 110, 110) : RGB(255, 255, 255));
+            GdiFillRect(s, MakeRect(r.left + 1, r.top + 1, 1, r.bottom - r.top - 2), Pressed ? RGB(110, 110, 110) : RGB(255, 255, 255));
+            if (Kind == 1) GdiRoundFrame(s, MakeRect(r.left + 3, r.top + 3, 5, 5), 0, RGB(68, 68, 68));
+            else if (Kind == 0) GdiFillRect(s, MakeRect(r.left + 3, (r.top + r.bottom) / 2 - 1, r.right - r.left - 6, 2), RGB(68, 68, 68));
+            return;
+        }
         if (Eighties()) {                                    /* white boxes; pressed, they turn black */
             GdiFillRect(s, r, Pressed ? RGB(0, 0, 0) : RGB(255, 255, 255));
             GdiRoundFrame(s, r, 0, RGB(0, 0, 0));
@@ -383,6 +427,42 @@ VOID StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right)
         break;
     }
     case STYLE_CLASSIC: {
+        if (Mac84() || Mac99()) {
+            /* 1984: white, a black line and a hard shadow, the title bar striped with six black lines
+               and the title in a white gap in the middle. 1999 (Platinum): light grey with a dark line
+               and soft bevels, the title bar ridged in grey and white. Inactive, both go plain. */
+            BOOLEAN m84 = Mac84();
+            ULONG body = m84 ? RGB(255, 255, 255) : RGB(221, 221, 221);
+            GdiFillRect(s, MakeRect(r.left + 2, r.top + 2, r.right - r.left, r.bottom - r.top), m84 ? RGB(0, 0, 0) : ARGB(80, 0, 0, 0));
+            GdiFillRect(s, r, body);
+            GdiRoundFrame(s, r, 0, m84 ? RGB(0, 0, 0) : RGB(68, 68, 68));
+            if (!m84) {
+                GdiFillRect(s, MakeRect(r.left + 1, r.top + 1, r.right - r.left - 2, 1), RGB(255, 255, 255));
+                GdiFillRect(s, MakeRect(r.left + 1, r.top + 1, 1, r.bottom - r.top - 2), RGB(255, 255, 255));
+                GdiFillRect(s, MakeRect(r.right - 2, r.top + 1, 1, r.bottom - r.top - 2), RGB(170, 170, 170));
+                GdiFillRect(s, MakeRect(r.left + 1, r.bottom - 2, r.right - r.left - 2, 1), RGB(170, 170, 170));
+            }
+            RECT bar = { r.left + 1, r.top + 1, r.right - 1, r.top + 24 };
+            if (Active)
+                for (LONG y = bar.top + 4, k = 0; k < 6 && y < bar.bottom - 3; y += m84 ? 2 : 3, k++) {
+                    if (m84) GdiFillRect(s, MakeRect(bar.left + 3, y, bar.right - bar.left - 6, 1), RGB(0, 0, 0));
+                    else {
+                        GdiFillRect(s, MakeRect(bar.left + 5, y, bar.right - bar.left - 10, 1), RGB(255, 255, 255));
+                        GdiFillRect(s, MakeRect(bar.left + 5, y + 1, bar.right - bar.left - 10, 1), RGB(153, 153, 153));
+                    }
+                }
+            GdiFillRect(s, MakeRect(r.left + 1, bar.bottom, r.right - r.left - 2, 1), m84 ? RGB(0, 0, 0) : RGB(136, 136, 136));
+            font = Apxw.FontUiBold;
+            LONG tw = FontMeasure(font, ShTitle(w));
+            LONG tx = MAX(r.left + 32, (r.left + r.right) / 2 - tw / 2);
+            GdiFillRect(s, MakeRect(tx - 8, bar.top + 2, MIN(tw + 16, r.right - 32 - (tx - 8)), bar.bottom - bar.top - 3), body);   /* the gap for the title */
+            titleInk = Active ? RGB(0, 0, 0) : RGB(m84 ? 0 : 120, m84 ? 0 : 120, m84 ? 0 : 120);
+            center = TRUE;
+            noIcon = TRUE;
+            titleX = r.left + 32;
+            baseline = r.top + 18;
+            break;
+        }
         if (Eighties()) {
             /* the first windowing PCs: white, thick black lines, a solid title bar and the system font */
             GdiFillRect(s, r, RGB(255, 255, 255));
@@ -525,7 +605,12 @@ VOID StyDrawTaskbar(PSURFACE s, RECT tb, BOOLEAN Top)
     }
     case STYLE_CLASSIC:
         GdiFillRect(s, tb, Face());
-        if (Eighties()) { GdiFillRect(s, MakeRect(tb.left, edge, tb.right - tb.left, 2), RGB(0, 0, 0)); break; }
+        if (Eighties()) { GdiFillRect(s, MakeRect(tb.left, edge, tb.right - tb.left, Mac84() ? 1 : 2), RGB(0, 0, 0)); break; }
+        if (Mac99()) {
+            GdiFillRect(s, MakeRect(tb.left, edge, tb.right - tb.left, 1), RGB(68, 68, 68));
+            GdiFillRect(s, MakeRect(tb.left, Top ? edge - 1 : edge + 1, tb.right - tb.left, 1), RGB(255, 255, 255));
+            break;
+        }
         GdiFillRect(s, MakeRect(tb.left, edge, tb.right - tb.left, 1), Top ? RGB(0, 0, 0) : RGB(223, 223, 223));
         GdiFillRect(s, MakeRect(tb.left, Top ? edge - 1 : edge + 1, tb.right - tb.left, 1), Top ? RGB(128, 128, 128) : RGB(255, 255, 255));
         break;
@@ -882,7 +967,9 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
     case STYLE_CLASSIC:
         GdiFillRect(s, m, Face());
         StyBevel(s, m, TRUE);
-        if (Eighties()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 170));
+        if (Mac84()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 0));
+        else if (Mac99()) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(153, 153, 221), RGB(51, 51, 153));
+        else if (Eighties()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 170));
         else if (ShLook == LOOK_Y2K) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(58, 110, 165), RGB(10, 36, 106));
         else GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(16, 132, 208), RGB(0, 0, 128));
         GdiDrawImage(s, Logo(LG_CLASSIC), m.left + 6, m.bottom - 22, 255);

@@ -299,7 +299,14 @@ def supplied(name, fallback):
     return np.asarray(im.crop((l, t, l + W, t + H))).astype(np.float32) / 255
 
 
+def needed():
+    raise SystemExit('mkplus: a theme picture is missing from assets/plus')
+
+
 pictures = {'AQUA': aqua(), 'LIQUID': liquid(), 'PLEX': supplied('PLEX', plex), 'SLATE': supplied('SLATE', slate), 'JADE': supplied('JADE', jade)}
+# Milestone 39: the user's own backgrounds for the new themes
+for name in ('TECHNO', 'DORFIC', 'DARKAERO', 'FOURCOL', 'GLASSCOR', 'VECTOR'):
+    pictures[name] = supplied(name, needed)
 for name, img in pictures.items():
     save_jpg(img, name)
 
@@ -334,6 +341,17 @@ dots = np.zeros((120, 160, 3), np.float32)
 dots[:] = 0.67
 dots[(np.add.outer(np.arange(120), np.arange(160)) % 2) == 1] = 1.0
 thumb('EIGHTIES', dots, (0.0, 0.0, 0.67), frame=(1, 1, 1), rounded=False, outline=(0, 0, 0))
+# Milestone 39
+thumb('TECHNO', pictures['TECHNO'], (0.42, 0.80, 0.55), frame=(0.55, 0.86, 0.66), outline=(0.10, 0.40, 0.20))
+thumb('DORFIC', pictures['DORFIC'], (0.96, 0.55, 0.10), frame=(0.98, 0.70, 0.25), outline=(0.50, 0.22, 0.02))
+thumb('DARKAERO', pictures['DARKAERO'], (0.12, 0.20, 0.24), body=(0.16, 0.17, 0.19), frame=(0.18, 0.28, 0.32), outline=(0.30, 0.55, 0.60))
+thumb('FOURCOL', pictures['FOURCOL'], (0.66, 0.24, 0.50), frame=(0.85, 0.45, 0.30), outline=(0.35, 0.10, 0.30))
+thumb('GLASSCOR', pictures['GLASSCOR'], (0.88, 0.90, 0.94), frame=(0.80, 0.84, 0.90), outline=(0.40, 0.48, 0.60))
+thumb('VECTOR', pictures['VECTOR'], (0.44, 0.70, 0.10), frame=(0.44, 0.70, 0.10), rounded=False, outline=(0.20, 0.36, 0.04))
+check = np.zeros((120, 160, 3), np.float32)
+check[(np.add.outer(np.arange(120), np.arange(160)) % 2) == 1] = 1.0
+thumb('MAC84', check, (1, 1, 1), frame=(1, 1, 1), rounded=False, outline=(0, 0, 0))
+thumb('MAC99', (0.40, 0.40, 0.80), (0.87, 0.87, 0.87), frame=(0.87, 0.87, 0.87), rounded=False, outline=(0.27, 0.27, 0.27))
 
 # ---------------------------------------------------------------- the Metro 2015 sound scheme (Milestone 38)
 import mkschemes, shutil
@@ -348,10 +366,13 @@ open(os.path.join(out, 'README.TXT'), 'w', newline='\r\n').write('''Apex Plus
 More for ApexOS (Milestone 28 or newer). To install it, open this disc in Computer and
 double-click SETUP.EXE (you need to be an administrator).
 
-  Themes        Seven new themes, each in its family in Personalize:
-                  Aero        Helvetica Aqua Aero, Liquid Glass
-                  Classic     Classic Y2K, Classic 80s
+  Themes        Fifteen new themes, each in its family in Personalize:
+                  Aero        Helvetica Aqua Aero, Liquid Glass, Technozen, DORFic,
+                              Dark Aero, Four Colors, Glass Core
+                  Metro       Vectordelia
+                  Classic     Classic Y2K, Classic 80s, 1984, 1999
                   Kid's Toy   Cow Plex, Cow Slate, Cow Jade
+                and the Classic Y2K and Classic 80s boot screens
                 and the Metro 2015 sound scheme, for Metro 2015's look
 
   Games         Reversi, FreeCell, Hearts and War, in the Start menu's Games folder

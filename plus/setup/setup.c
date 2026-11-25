@@ -27,7 +27,7 @@ typedef struct {
     BOOLEAN Want;
 } ITEM;
 static ITEM Items[IT_COUNT] = {
-    { "Themes", "Helvetica Aqua Aero and Liquid Glass (Aero), Classic Y2K and Classic 80s (Classic), Cow Plex, Cow Slate and Cow Jade (Kid's Toy)" },
+    { "Themes", "Helvetica Aqua Aero, Liquid Glass, Technozen, DORFic, Dark Aero, Four Colors and Glass Core (Aero), Vectordelia (Metro), Classic Y2K, Classic 80s, 1984 and 1999 (Classic), Cow Plex, Cow Slate and Cow Jade (Kid's Toy)" },
     { "Reversi", "Turn the computer's pieces over by closing lines around them", "reversi.exe", "REVERSI.EXE", "REVERSI.AIM", "REVERS16.AIM" },
     { "FreeCell", "32,000 numbered games of the solitaire almost every deal of which can be won", "freecell.exe", "FREECELL.EXE", "FREECELL.AIM", "FREECE16.AIM" },
     { "Hearts", "Don't take the hearts or the queen of spades - unless you take them all", "hearts.exe", "HEARTS.EXE", "HEARTS.AIM", "HEARTS16.AIM" },
@@ -36,7 +36,11 @@ static ITEM Items[IT_COUNT] = {
     { "Apex Media Center", "Your pictures, music and videos on the big screen, run with the keyboard" },
 };
 static PCSTR const ThemeFiles[] = { "AQUA.JPG", "AQUA.AIM", "LIQUID.JPG", "LIQUID.AIM", "PLEX.JPG", "PLEX.AIM", "SLATE.JPG", "SLATE.AIM",
-                                    "JADE.JPG", "JADE.AIM", "Y2K.AIM", "EIGHTIES.AIM" };
+                                    "JADE.JPG", "JADE.AIM", "Y2K.AIM", "EIGHTIES.AIM",
+                                    /* Milestone 39 */
+                                    "TECHNO.JPG", "TECHNO.AIM", "DORFIC.JPG", "DORFIC.AIM", "DARKAERO.JPG", "DARKAERO.AIM",
+                                    "FOURCOL.JPG", "FOURCOL.AIM", "GLASSCOR.JPG", "GLASSCOR.AIM", "VECTOR.JPG", "VECTOR.AIM",
+                                    "MAC84.AIM", "MAC99.AIM" };
 
 static PCSTR const SoundFiles[] = { "STARTUP.WAV", "SHUTDOWN.WAV", "CRITICAL.WAV", "EXCLAIM.WAV", "ASTERISK.WAV", "QUESTION.WAV",
                                     "DING.WAV", "NOTIFY.WAV", "RECYCLE.WAV", "NAVIGATE.WAV", "MENU.WAV", "LOGON.WAV", "LOGOFF.WAV" };
@@ -68,7 +72,17 @@ static VOID Scan(VOID)
     for (int i = 0; i < IT_COUNT; i++) {
         ITEM *it = &Items[i];
         it->Have = HAVE_NO;
-        if (i == IT_THEMES) it->Have = ShPlusHas(PLUS_THEMES) ? HAVE_PLUS : HAVE_NO;
+        if (i == IT_THEMES) {
+            /* installed, and with every theme this disc has (an older Apex Plus: these get the new ones) */
+            BOOLEAN all = ShPlusHas(PLUS_THEMES);
+            for (ULONG f = 0; all && f < ARRAYSIZE(ThemeFiles); f++) {
+                WCHAR p[260], n[40];
+                RtlAnsiToUnicode(n, ARRAYSIZE(n), ThemeFiles[f]);
+                _snwprintf(p, ARRAYSIZE(p), L"%s\\Themes\\%s", TARGET, n);
+                all = Exists(p);
+            }
+            it->Have = all ? HAVE_PLUS : HAVE_NO;
+        }
         else if (i == IT_THEMECREATOR) it->Have = ShEditionHas(FEAT_ULTIMATE) ? HAVE_EDITION : ShPlusHas(PLUS_THEMECREATOR) ? HAVE_PLUS : HAVE_NO;
         else if (i == IT_MEDIACENTER) it->Have = ShEditionHas(FEAT_MEDIACENTER) ? HAVE_EDITION : ShPlusHas(PLUS_MEDIACENTER) ? HAVE_PLUS : HAVE_NO;
         else {
