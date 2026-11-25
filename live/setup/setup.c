@@ -11,7 +11,7 @@
 static SHWINDOW Win;
 #define TARGET SH_LIVE_FOLDER
 
-enum { IT_FILM, IT_SLIDES, IT_WRITER, IT_CHAT, IT_CHATSRV, IT_TOOLBAR, IT_FAMILY, IT_COUNT };
+enum { IT_FILM, IT_SLIDES, IT_WRITER, IT_CHAT, IT_CHATSRV, IT_TOOLBAR, IT_FAMILY, IT_SAM, IT_COUNT };
 typedef struct {
     PCSTR Name, Text;
     PCSTR Exe, File, Icon, Small, Ext;
@@ -25,6 +25,7 @@ static ITEM Items[IT_COUNT] = {
     { "Apex Chat Server", "A chat server of your own, for Apex Chat across networks", "chatserver.exe", "CHATSRV.EXE", "CHATSRV.AIM", "CHATSR16.AIM", NULL },
     { "Apex Live Toolbar", "Search the web and more, right in Apex Thundershock" },
     { "Apex Family Controls", "Time limits, game and film ratings, and more, for your children's accounts", "family.exe", "FAMILY.EXE", "FAMILY.AIM", "FAMILY16.AIM", NULL },
+    { "Sam Assistant", "A talking desktop assistant from another era: Claude thinks, Microsoft Sam (or ApexOS's voices) talks", "sam.exe", "SAM.EXE", "SAM.AIM", "SAM16.AIM", ".samchat" },
 };
 
 enum { PG_WELCOME, PG_OPTIONS, PG_COPY, PG_DONE, PG_FAILED, PG_NOTHERE };
@@ -71,7 +72,7 @@ static BOOLEAN AnyWanted(VOID) { for (int i = 0; i < IT_COUNT; i++) if (Items[i]
 static RECT Content(RECT c) { return (RECT){ c.left + 32, c.top + 92, c.right - 32, c.bottom - 60 }; }
 static RECT NextRect(RECT c) { return MakeRect(c.right - 124, c.bottom - 44, 108, 30); }
 static RECT BackRect(RECT c) { return MakeRect(c.right - 240, c.bottom - 44, 108, 30); }
-static RECT CheckRect(RECT c, int k) { RECT r = Content(c); return MakeRect(r.left, r.top + 30 + k * 44, r.right - r.left, 42); }
+static RECT CheckRect(RECT c, int k) { RECT r = Content(c); return MakeRect(r.left, r.top + 30 + k * 40, r.right - r.left, 39); }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
@@ -103,7 +104,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             CHAR t[96];
             _snprintf(t, sizeof(t), "%s%s", it->Name, it->Have && it->Want ? "  (installed)" : it->Have ? "  (will be removed)" : "");
             FontDraw(s, Apxw.FontUiBold, b.left + 56, b.top + 17, t, it->Have && !it->Want ? RGB(170, 60, 40) : head2);
-            FontDrawFit(s, Apxw.FontSmall, b.left + 56, b.top + 34, it->Text, RGB(100, 110, 122), b.right - b.left - 60);
+            FontDrawFit(s, Apxw.FontSmall, b.left + 56, b.top + 33, it->Text, RGB(100, 110, 122), b.right - b.left - 60);
         }
         break;
     case PG_COPY: {
@@ -238,7 +239,7 @@ static NTSTATUS WriteLiveIni(VOID)
     BOOLEAN first = TRUE;
     for (int i = 0; i < IT_COUNT; i++) {
         if (!Items[i].Want) continue;
-        static PCSTR const part[IT_COUNT] = { "FilmEditor", "Slideshow", "JournalWriter", "Chat", "ChatServer", "Toolbar", "FamilyControls" };
+        static PCSTR const part[IT_COUNT] = { "FilmEditor", "Slideshow", "JournalWriter", "Chat", "ChatServer", "Toolbar", "FamilyControls", "SamAssistant" };
         n += _snprintf(t + n, sizeof(t) - n, "%s%s", first ? "" : ",", part[i]);
         first = FALSE;
     }
@@ -397,7 +398,7 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         Win.Title = "Apex Live Setup";
         Win.Icon = small ? small : ShIcons.Setup;
         RECT wa = ShWorkArea();
-        LONG wh = MIN(600, wa.bottom - wa.top - 10);
+        LONG wh = MIN(660, wa.bottom - wa.top - 10);
         Win.Rect = MakeRect(wa.left + (wa.right - wa.left - 660) / 2, wa.top + (wa.bottom - wa.top - wh) / 2, 660, wh);
         Win.FixedSize = TRUE;
         Win.Paint = Paint;

@@ -139,6 +139,22 @@ def icon_filmedit():
     return im
 
 
+def icon_sam():
+    im = tile((60, 120, 230, 255), (14, 40, 120, 255))
+    d = ImageDraw.Draw(im)
+    # Sam's face: a little dark screen in a silver rim, lime eyes and a talking mouth
+    d.rounded_rectangle([9*s, 11*s, 39*s, 35*s], radius=4*s, fill=(220, 226, 236, 255))
+    d.rounded_rectangle([11*s, 13*s, 37*s, 33*s], radius=3*s, fill=(16, 22, 28, 255))
+    lime = (154, 223, 46, 255)
+    d.ellipse([16*s, 17.5*s, 20.5*s, 22*s], fill=lime)
+    d.ellipse([27.5*s, 17.5*s, 32*s, 22*s], fill=lime)
+    d.ellipse([19*s, 25*s, 29*s, 29.5*s], fill=lime)
+    # a speech wave beside him
+    for i, r in enumerate((3, 5.5)):
+        d.arc([(40 - r)*s, (23 - r)*s, (40 + r)*s, (23 + r)*s], 300, 60, fill=(255, 255, 255, 230), width=int(1.3*s))
+    return im
+
+
 def save_icon(im, name, small):
     _finish_icon(im, 48, os.path.join(icons, name + '.AIM'))
     _finish_icon(im, 16, os.path.join(icons, small + '.AIM'))
@@ -153,6 +169,7 @@ save_icon(icon_toolbar(), 'TOOLBAR', 'TOOLBA16')
 save_icon(icon_writer(), 'WRITER', 'WRITER16')
 save_icon(icon_slides(), 'SLIDES', 'SLIDES16')
 save_icon(icon_filmedit(), 'FILMEDIT', 'FILMED16')
+save_icon(icon_sam(), 'SAM', 'SAM16')
 
 open(os.path.join(out, 'README.TXT'), 'w', newline='').write(
     'Apex Live\r\n'
@@ -164,5 +181,8 @@ open(os.path.join(out, 'README.TXT'), 'w', newline='').write(
     '  Apex Chat              instant messages with the people on your network\r\n'
     '  Apex Chat Server       a chat server of your own, for Apex Chat\r\n'
     '  Apex Live Toolbar      search and more, right in Apex Thundershock\r\n'
-    '  Apex Family Controls   time limits, game and film ratings, and more, for your children\r\n\r\n'
+    '  Apex Family Controls   time limits, game and film ratings, and more, for your children\r\n'
+    '  Sam Assistant          a talking desktop assistant: Claude thinks, Microsoft Sam talks\r\n'
+    '                         (needs your own Claude API key; for Sam, Mike and Mary, open\r\n'
+    '                         your msttsl.exe on ApexOS first)\r\n\r\n'
     'To install: open this disc in Computer and double-click SETUP.EXE.\r\n')

@@ -703,7 +703,7 @@ $(B)/live/disc/$(1): $(patsubst %.c,$(B)/pobj/%.o,$(2)) $(B)/sdk/APEXOS.DLL
 	@echo "$(1): $$$$(stat -c %s $$@) bytes"
 endef
 $(B)/pobj/live/%.o: PCFLAGS += -Ilive/common
-$(B)/pobj/live/%.o: $(wildcard live/common/*.h)
+$(B)/pobj/live/%.o: $(wildcard live/common/*.h) $(wildcard live/*/*.h)
 LIVEDIR     := $(if $(filter x86-64,$(ARCH)),LIVE64,LIVE)
 LIVE_COMMON := $(wildcard live/common/*.c) $(OFFICE_COMMON)
 LIVE_PROGS  := $(filter-out common setup,$(notdir $(wildcard live/*)))

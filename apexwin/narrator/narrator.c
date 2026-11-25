@@ -196,7 +196,7 @@ static short *MsSpeak(int Def, int Speed, int Pitch, PCSTR Text, int *N, int *Ra
     if (!NT_SUCCESS(st)) { DbgPrint("Speech: SAMHOST.EXE didn't start (%08x)\n", st); ZwDeleteFile(in); return NULL; }
     /* the sound appears all at once (renamed into place); a long text can take a while */
     PUCHAR d = NULL;
-    ULONG size = 0, waited = 0, limit = 8000 + (ULONG)strlen(Text) * 60;
+    ULONG size = 0, waited = 0, limit = 20000 + (ULONG)strlen(Text) * 100;
     for (; waited < limit && !StopCurrent; waited += 25) {
         HANDLE h;
         if (NT_SUCCESS(ZwOpenFile(&h, out, 0))) {
