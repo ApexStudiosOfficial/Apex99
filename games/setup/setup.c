@@ -50,6 +50,15 @@ static const GFILE RaFiles[] = {
     { L"LICENSE.TXT", L"License.txt", TRUE },
     { L"README.TXT", L"Read me.txt", TRUE },
 };
+static const GFILE DosFiles[] = {
+    { L"DOSBOX.EXE", L"DOSBox.exe", FALSE },
+    { L"CORES\\DOSBOX.SO", L"cores\\dosbox_pure_libretro.so", FALSE },
+    { L"INFO\\DOSBOX.INF", L"info\\dosbox_pure_libretro.info", TRUE },
+    { L"DOSBOX.AIM", L"DOSBOX.AIM", TRUE },
+    { L"DOSBOX16.AIM", L"DOSBOX16.AIM", TRUE },
+    { L"LICENSE.TXT", L"License.txt", TRUE },
+    { L"README.TXT", L"Read me.txt", TRUE },
+};
 static const GFILE DoomFiles[] = {
     { L"UZDOOM.EXE", L"UZDoom.exe", FALSE },
     { L"UZDOOM.PK3", L"uzdoom.pk3", FALSE },
@@ -70,6 +79,9 @@ static GAME Games[] = {
     { "RetroArch", "Play games for the NES, SNES, Game Boy, Genesis and PlayStation (bring your own games).",
       "libretro", "1.22.2", L"RETROARC", L"RetroArch",
       { "RetroArch", "retroarch.exe", "RetroArch.exe", "RETROARC.AIM", "Play console games with emulators", NULL }, G(RaFiles) },
+    { "DOSBox", "Play games and run programs made for MS-DOS (bring your own; DOSBox Pure).",
+      "libretro", "1.0", L"DOSBOX", L"DOSBox",
+      { "DOSBox", "dosbox.exe", "DOSBox.exe", "DOSBOX.AIM", "Play MS-DOS games", NULL }, G(DosFiles) },
     { "UZDoom", "Doom, Heretic, Hexen and more (needs your own game files, such as DOOM.WAD).",
       "UZDoom", "5.1", L"UZDOOM", L"UZDoom",
       { "UZDoom", "uzdoom.exe", "UZDoom.exe", "UZDOOM.AIM", "Play Doom and the games made with its engine", ".wad" }, G(DoomFiles) },
@@ -452,7 +464,7 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         Win.Title = "Apex Games Setup";
         Win.Icon = small ? small : ShIcons.Setup;
         RECT wa = ShWorkArea();
-        Win.Rect = MakeRect(wa.left + (wa.right - wa.left - 620) / 2, wa.top + (wa.bottom - wa.top - 460) / 2, 620, 460);
+        Win.Rect = MakeRect(wa.left + (wa.right - wa.left - 620) / 2, wa.top + (wa.bottom - wa.top - 520) / 2, 620, 520);
         Win.FixedSize = TRUE;
         Win.Paint = Paint;
         Win.HitTest = HitTest;

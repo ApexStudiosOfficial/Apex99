@@ -4,6 +4,7 @@
 #include "apexos_common.h"
 
 apexos_state_t apexos;
+extern int apexos_dosbox;   /* platform_apexos.c */
 static void (*key_cb)(unsigned, bool, int, int);
 
 void apexos_set_key_callback(void (*cb)(unsigned, bool, int, int)) { key_cb = cb; }
@@ -12,7 +13,7 @@ int apexos_window(unsigned width, unsigned height)
 {
    if (apexos.win)
       return apexos.win;
-   apexos.win = ApexWinCreate("RetroArch", width ? width : 640, height ? height : 480, 0);
+   apexos.win = ApexWinCreate(apexos_dosbox ? "DOSBox" : "RetroArch", width ? width : 640, height ? height : 480, 0);
    if (!apexos.win)
       return 0;
    ApexWinGetSize(apexos.win, &apexos.width, &apexos.height);
@@ -25,7 +26,7 @@ int apexos_window(unsigned width, unsigned height)
          n--;
       if (n > 0)
       {
-         memcpy(path + n, "RETROA16.AIM", 13);
+         memcpy(path + n, apexos_dosbox ? "DOSBOX16.AIM" : "RETROA16.AIM", 13);
          ApexWinSetIcon(apexos.win, path);
       }
    }

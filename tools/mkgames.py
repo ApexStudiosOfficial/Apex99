@@ -122,6 +122,66 @@ Space = fast forward, Esc = quit.
 The emulators run on the processor alone; the PlayStation needs a fast computer.
 ''')
 
+# ---------------------------------------------------------------- DOSBox (RetroArch with DOSBox Pure)
+def icon_dos():
+    """DOSBox: a little monitor with a prompt on it (ApexOS's own drawing)"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    t = Image.new('L', (N, N), 0)
+    ImageDraw.Draw(t).rounded_rectangle([4*s, 6*s, 44*s, 36*s], radius=4*s, fill=255)
+    im = Image.alpha_composite(im, _shadow(t, N, (0, int(1.4*s)), int(1.8*s), 110))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 6*s, N, 36*s), (214, 208, 190, 255), (150, 144, 126, 255), t))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([8*s, 10*s, 40*s, 31*s], radius=2*s, fill=(12, 16, 40, 255))
+    g = (200, 200, 200, 255)
+    # "C:\>" in blocky strokes, then a cursor
+    w = max(1, int(1.6*s))
+    d.line([(14*s, 15*s), (11*s, 15*s), (11*s, 21*s), (14*s, 21*s)], fill=g, width=w)
+    d.rectangle([16*s, 16*s, 17*s, 17*s], fill=g); d.rectangle([16*s, 19.5*s, 17*s, 20.5*s], fill=g)
+    d.line([(19*s, 15*s), (23*s, 21*s)], fill=g, width=w)
+    d.line([(25*s, 15*s), (28*s, 18*s), (25*s, 21*s)], fill=g, width=w)
+    d.rectangle([30*s, 20*s, 34*s, 21.6*s], fill=(120, 230, 120, 255))
+    d.rectangle([18*s, 36*s, 30*s, 40*s], fill=(150, 144, 126, 255))
+    d.rounded_rectangle([12*s, 39*s, 36*s, 43*s], radius=1.5*s, fill=(180, 174, 156, 255))
+    return im
+
+
+db = os.path.join(out, 'DOSBOX')
+dx = os.path.join(cx, 'dosbox-pure')
+save_icon(icon_dos(), db, 'DOSBOX', 'DOSBOX16')
+os.makedirs(os.path.join(db, 'INFO'), exist_ok=True)
+shutil.copy(os.path.join(dx, 'dosbox_pure_libretro.info'), os.path.join(db, 'INFO', 'DOSBOX.INF'))
+text = ('DOSBox for ApexOS\n=================\n\nThis is DOSBox Pure (https://github.com/schellingb/dosbox-pure), by Bernhard Schelling,\n'
+        'built on DOSBox by the DOSBox Team, running in RetroArch by the libretro team. DOSBox Pure is\n'
+        'under the GNU General Public License version 2 (below), RetroArch under version 3 (below).\n'
+        'Their source, with the ApexOS changes, is in the ApexOS source under ext/cores/dosbox-pure,\n'
+        'ext/retroarch and games/retroarch.\n')
+text += '\n' + '=' * 78 + '\nDOSBox Pure\n' + '=' * 78 + '\n\n' + open(os.path.join(dx, 'LICENSE'), errors='replace').read()
+text += '\n' + '=' * 78 + '\nRetroArch\n' + '=' * 78 + '\n\n' + open(os.path.join(rx, 'COPYING'), errors='replace').read()
+open(os.path.join(db, 'LICENSE.TXT'), 'w', newline='\r\n').write(text)
+open(os.path.join(db, 'README.TXT'), 'w', newline='\r\n').write('''DOSBox for ApexOS
+=================
+
+DOSBox runs games and programs made for MS-DOS. It is DOSBox Pure, running in
+RetroArch; it comes with its own copy of RetroArch, so RetroArch doesn't need to be
+installed.
+
+No games come with it: use your own. Start DOSBox and pick a game from its start
+menu, or open one with it: a .zip of the game's folder (DOSBox reads it as a drive,
+without unpacking), a CD image (.iso, .cue), a floppy image (.img, .ima) or the
+game's .exe, .com or .bat. DOSBox finds the program to start and remembers your
+choice; Pause/F1 opens the RetroArch menu, where Quick Menu > Core Options holds
+DOSBox's settings (CPU speed, memory, sound cards, keyboard layout).
+
+Saves, settings and save states are kept in your user folder, under RetroArch.
+DOSBox's own saves of a game (what the game writes to its drive) go in
+RetroArch\\saves.
+
+Keys: the keyboard is the DOS computer's keyboard. F1 = RetroArch menu (when
+Game Focus is off; Scroll Lock switches it), Esc in DOSBox's start menu = quit.
+DOSBox emulates the processor alone; games from the early 1990s run well, later
+ones need a fast computer.
+''')
+
 # ---------------------------------------------------------------- UZDoom
 uz = os.path.join(out, 'UZDOOM')
 ux = os.environ.get('UZ_DIR', os.path.join(TOP, 'ext', 'uzdoom'))
@@ -168,6 +228,9 @@ Computer and double-click SETUP.EXE (you need to be an administrator).
 
   RetroArch    Play games for the NES, SNES, Game Boy (Color, Advance), Genesis /
                Master System and PlayStation, with your own game files.
+
+  DOSBox       Games and programs for MS-DOS, with your own copies of them (DOSBox Pure,
+               in its own copy of RetroArch).
 
   UZDoom       Doom, Heretic, Hexen and the games and mods made with their engine,
                with your own game files (such as DOOM.WAD).

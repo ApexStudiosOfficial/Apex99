@@ -243,6 +243,11 @@ static bool apexos_gfx_frame(void *data, const void *frame,
 
    title[0] = '\0';
    video_driver_get_window_title(title, sizeof(title));
+   {
+      extern int apexos_dosbox;
+      if (apexos_dosbox && title[0])
+         strlcpy(title, "DOSBox", sizeof(title));
+   }
    if (title[0])
       ApexWinSetTitle(apexos.win, title);
    ApexWinPresent(apexos.win, vid->back, ww, wh, ww);

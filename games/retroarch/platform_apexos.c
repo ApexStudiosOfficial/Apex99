@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <string/stdstring.h>
@@ -77,6 +78,44 @@ static void frontend_apexos_get_env(int *argc, char *argv[], void *data, void *p
 #ifndef IS_SALAMANDER
    dir_check_defaults("custom.ini");
 #endif
+}
+
+/* The DOSBox program Apex Games installs is this same program under the name
+   DOSBox.exe, next to cores/dosbox_pure_libretro.so: started under that name
+   without a core of its own (-L), it runs that core - with the file it was given,
+   or with none, which is DOSBox Pure's own start menu. */
+int apexos_dosbox;   /* started as DOSBox.exe: the window is DOSBox's */
+
+char **apexos_main_args(int *argc, char **argv)
+{
+   static char core[PATH_MAX];
+   static char *args[64];
+   char app[PATH_MAX];
+   const char *name;
+   int i, n;
+   ssize_t len = readlink("/proc/self/exe", app, sizeof(app) - 1);
+   if (len <= 0)
+      return argv;
+   app[len] = '\0';
+   name = strrchr(app, '/');
+   name = name ? name + 1 : app;
+   if (strcasecmp(name, "dosbox.exe") || *argc > 60)
+      return argv;
+   apexos_dosbox = 1;
+   for (i = 1; i < *argc; i++)
+      if (!strcmp(argv[i], "-L") || !strncmp(argv[i], "--libretro", 10) || !strcmp(argv[i], "--menu"))
+         return argv;
+   *(char *)name = '\0';
+   snprintf(core, sizeof(core), "%scores/dosbox_pure_libretro.so", app);
+   n = 0;
+   args[n++] = argv[0];
+   args[n++] = "-L";
+   args[n++] = core;
+   for (i = 1; i < *argc; i++)
+      args[n++] = argv[i];
+   args[n] = NULL;
+   *argc = n;
+   return args;
 }
 
 static void frontend_apexos_init(void *data) { }

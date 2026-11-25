@@ -7426,6 +7426,13 @@ int main(int argc, char *argv[])
    if (argc == 2 && winusb_bind_command(argv[1], &ret))
       return ret;
 #endif
+#ifdef __APEXOS__
+   {
+      /* started as DOSBox.exe (Apex Games' DOSBox): RetroArch with the DOSBox core */
+      extern char **apexos_main_args(int *argc, char **argv);
+      argv = apexos_main_args(&argc, argv);
+   }
+#endif
    return rarch_main(argc, argv, NULL);
 }
 #endif

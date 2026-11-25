@@ -10,6 +10,9 @@
  * What a plug-in may use: plain relocations (32, PC32, GLOB_DAT, JMP_SLOT,
  * RELATIVE) and symbols from the program or itself. No thread-local variables,
  * no DT_NEEDED libraries of its own.
+ *
+ * dl_iterate_phdr reports the plug-ins as well as the program, so a C++ plug-in's
+ * own unwinder (libunwind, looking for PT_GNU_EH_FRAME) can throw and catch.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +41,8 @@ typedef struct dlib {
     void (**fini_array)(void);
     size_t fini_count;
     void (*fini)(void);
+    Elf32_Phdr *phdr;
+    int phnum;
     int refs;
 } dlib;
 
@@ -223,13 +228,15 @@ void *dlopen(const char *path, int mode)
     for (int i = 0; i < eh->e_phnum; i++)
         if (ph[i].p_type == PT_LOAD && ph[i].p_offset + ph[i].p_filesz <= fsize)
             memcpy(base + ph[i].p_vaddr, file + ph[i].p_offset, ph[i].p_filesz);
-    free(file);
-
     dlib *l = calloc(1, sizeof(*l));
+    l->phdr = malloc(eh->e_phnum * sizeof(Elf32_Phdr));
+    memcpy(l->phdr, ph, eh->e_phnum * sizeof(Elf32_Phdr));
+    l->phnum = eh->e_phnum;
     l->path = strdup(path);
     l->base = base;
     l->size = size;
     l->refs = 1;
+    free(file);
     const Elf32_Rel *rel = NULL, *jmprel = NULL;
     size_t relsz = 0, jmprelsz = 0;
     void (*init)(void) = NULL, (**init_array)(void) = NULL;
@@ -266,6 +273,7 @@ void *dlopen(const char *path, int mode)
     return l;
 bad:
     munmap(base, size);
+    free(l->phdr);
     free(l->path);
     free(l);
     return NULL;
@@ -295,9 +303,35 @@ int dlclose(void *handle)
     for (dlib **pp = &libs; *pp; pp = &(*pp)->next)
         if (*pp == l) { *pp = l->next; break; }
     munmap(l->base, l->size);
+    free(l->phdr);
     free(l->path);
     free(l);
     return 0;
+}
+
+int dl_iterate_phdr(int (*cb)(struct dl_phdr_info *, size_t, void *), void *data)
+{
+    const Elf32_Ehdr *eh = &__ehdr_start;
+    const Elf32_Phdr *ph = (const Elf32_Phdr *)((const unsigned char *)eh + eh->e_phoff);
+    struct dl_phdr_info info;
+    memset(&info, 0, sizeof(info));
+    uintptr_t bias = (uintptr_t)eh;
+    for (int i = 0; i < eh->e_phnum; i++)
+        if (ph[i].p_type == PT_LOAD && ph[i].p_offset == 0) { bias = (uintptr_t)eh - ph[i].p_vaddr; break; }
+    info.dlpi_addr = bias;
+    info.dlpi_name = "";
+    info.dlpi_phdr = ph;
+    info.dlpi_phnum = eh->e_phnum;
+    int r = cb(&info, sizeof(info), data);
+    for (dlib *l = libs; l && !r; l = l->next) {
+        memset(&info, 0, sizeof(info));
+        info.dlpi_addr = (uintptr_t)l->base;
+        info.dlpi_name = l->path;
+        info.dlpi_phdr = l->phdr;
+        info.dlpi_phnum = l->phnum;
+        r = cb(&info, sizeof(info), data);
+    }
+    return r;
 }
 
 int dladdr(const void *addr, Dl_info *info)

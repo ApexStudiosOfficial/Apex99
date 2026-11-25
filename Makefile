@@ -610,15 +610,22 @@ $(eval $(call GPROGRAM,SETUP.EXE,$(wildcard games/setup/*.c) $(OFFICE_COMMON)))
 
 RA_CORES    := FCEUMM SNES9X GPGX MGBA PCSX
 GAMES_FILES := $(B)/games/disc/SETUP.EXE $(B)/games/disc/CCUBE/CCUBE.EXE $(B)/games/disc/RETROARC/RETROARC.EXE \
+               $(B)/games/disc/DOSBOX/DOSBOX.EXE \
                $(B)/games/cores.stamp $(B)/games/uzdoom.stamp
 $(B)/games/disc/RETROARC/RETROARC.EXE: $(B)/games/RETROARCH.EXE
 	@mkdir -p $(dir $@)
 	cp $< $@
+# DOSBox: RetroArch again, under a name that has it start the DOSBox Pure core
+$(B)/games/disc/DOSBOX/DOSBOX.EXE: $(B)/games/RETROARCH.EXE
+	@mkdir -p $(dir $@)
+	cp $< $@
 # the emulator cores (ext/cores), built by mkcores.sh, go in RETROARC\CORES
-$(B)/games/cores.stamp: tools/mkcores.sh tools/pxcc.sh $(PX_LIBC) $(PX_RT) $(shell find ext/cores -type f -not -path "ext/cores/info/*")
+$(B)/games/cores.stamp: tools/mkcores.sh tools/pxcc.sh $(PX_LIBC) $(PX_RT) $(PX_SYSROOT)/lib/libc++.a $(shell find ext/cores -type f -not -path "ext/cores/info/*")
 	tools/mkcores.sh $(B)
 	@mkdir -p $(B)/games/disc/RETROARC/CORES
 	for c in $(RA_CORES); do cp $(B)/games/cores/$$c.so $(B)/games/disc/RETROARC/CORES/$$c.SO; done
+	@mkdir -p $(B)/games/disc/DOSBOX/CORES
+	cp $(B)/games/cores/DOSBOX.so $(B)/games/disc/DOSBOX/CORES/DOSBOX.SO
 	@touch $@
 $(B)/games/disc/CCUBE/CCUBE.EXE: $(B)/games/CLASSICUBE.EXE
 	@mkdir -p $(dir $@)

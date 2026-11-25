@@ -11,7 +11,7 @@ mkdir -p "$B/cores" "$B/games/cores" "$B/cores/nogit"
 # the cores ask git for their version, which would be ApexOS's: they're told the upstream one instead
 printf '#!/bin/sh\nexit 1\n' > "$B/cores/nogit/git"; chmod +x "$B/cores/nogit/git"
 export PATH="$B/cores/nogit:$PATH"
-build() {   # name, output .so, disc name, make arguments...
+build() {   # name, output .so, disc name, make arguments... (PXCXX=1 before it: a C++ core)
     local name=$1 so=$2 out=$3; shift 3
     if [ -f "$B/games/cores/$out.so" ] && [ -z "$(find "$TOP/ext/cores/$name" -newer "$B/games/cores/$out.so" -print -quit)" ]; then return; fi
     rm -rf "$B/cores/$name"; cp -r "$TOP/ext/cores/$name" "$B/cores/$name"
@@ -24,6 +24,8 @@ build snes9x2005 snes9x2005_libretro.so SNES9X platform=linux-portable
 build genesis_plus_gx genesis_plus_gx_libretro.so GPGX -f Makefile.libretro platform=linux-portable 'GIT_VERSION=" 60bee4c"'
 build pcsx_rearmed pcsx_rearmed_libretro.so PCSX -f Makefile.libretro platform=linux-portable DYNAREC=0 HAVE_CHD=1 \
     NDRC_THREAD=0 HAVE_PHYSICAL_CDROM=0 GIT_VERSION=
+# DOSBox Pure is C++ (libc++, exceptions; PXCXX=1 makes its link take the C++ runtime in); the interpreter core only
+PXCXX=1 build dosbox-pure dosbox_pure_libretro.so DOSBOX platform=unix CPUFLAGS="-DDISABLE_DYNAREC=1 -DPAGESIZE=4096" STRIPCMD=true
 # mGBA builds with CMake
 if [ ! -f "$B/games/cores/MGBA.so" ] || [ -n "$(find "$TOP/ext/cores/mgba" -newer "$B/games/cores/MGBA.so" -print -quit)" ]; then
     echo "core: mgba"
