@@ -17,7 +17,7 @@
 
 static const CHAR KeyAlphabet[] = "BCDFGHJKMPQRTVWXY2346789";
 const PCSTR ShEditionNames[ED_COUNT] = { "Home", "Professional", "Workstation", "Server", "Media Center", "Ultimate", "Starter",
-                                         "Enterprise", "Business", "Embedded" };
+                                         "Enterprise", "Business", "Embedded", "Student", "Educator" };
 const PCSTR ShArchNames[2] = { "x86", "x86-64" };
 BOOLEAN ShServerDisc;                         /* the ApexOS Server disc (its \\APEX\\SERVER.INI) */
 #ifdef __x86_64__
@@ -127,21 +127,26 @@ BOOLEAN ShEditionHas(ULONG Feature)
     /* Enterprise and Business (Milestone 38) have everything in Professional and Workstation;
        Embedded is Starter's size or less: a till, a kiosk, a sign */
     BOOLEAN proWs = e == ED_ENTERPRISE || e == ED_BUSINESS;
+    BOOLEAN school = e == ED_STUDENT || e == ED_EDUCATOR;          /* Milestone 39: Notepad, Thundershock and the essentials */
     switch (Feature) {
-    case FEAT_DESKTOP_APPS: return e != ED_SERVER && e != ED_EMBEDDED;      /* games, Paint, Photos, Media, Browser */
-    case FEAT_ADMIN_TOOLS:  return e != ED_HOME && e != ED_STARTER && e != ED_EMBEDDED;   /* Professional and up (Media Center is XP's: Professional-based) */
+    case FEAT_DESKTOP_APPS: return e != ED_SERVER && e != ED_EMBEDDED && !school;   /* games, Paint, Photos, Media */
+    case FEAT_BROWSER:      return e != ED_SERVER && e != ED_EMBEDDED;      /* Apex Thundershock */
+    case FEAT_ADMIN_TOOLS:  return e != ED_HOME && e != ED_STARTER && e != ED_EMBEDDED && !school;   /* Professional and up (Media Center is XP's: Professional-based) */
     case FEAT_SYSADMIN:     return e == ED_WORKSTATION || e == ED_SERVER || proWs;   /* SysAdmin Console, Apex Server Connect */
     case FEAT_SERVER:       return e == ED_SERVER;                          /* Server Manager and its roles */
     case FEAT_MEDIACENTER:  return e == ED_MEDIACENTER || e == ED_ULTIMATE; /* Apex Media Center */
     case FEAT_ULTIMATE:     return e == ED_ULTIMATE;                        /* Apex Games and Live, Theme Creator, built in */
     case FEAT_OFFICE_BUILTIN: return e == ED_ULTIMATE || e == ED_BUSINESS;  /* Apex Office, set up with the system */
-    case FEAT_FULL_DESKTOP: return e != ED_SERVER && e != ED_STARTER && e != ED_EMBEDDED;   /* Starter (Milestone 30) keeps to the essentials */
+    case FEAT_FULL_DESKTOP: return e != ED_SERVER && e != ED_STARTER && e != ED_EMBEDDED && !school;   /* Starter (Milestone 30) keeps to the essentials */
     case FEAT_VIRTUAL_PC:   return e == ED_PROFESSIONAL || e == ED_WORKSTATION || e == ED_ULTIMATE || proWs;   /* Apex Internal PC */
     case FEAT_ENTERPRISE:   return e == ED_ENTERPRISE;
-    case FEAT_LOCKED_LOOK:  return e == ED_ENTERPRISE;
+    case FEAT_LOCKED_LOOK:  return e == ED_ENTERPRISE || school;   /* the edition's background, always */
     case FEAT_EMBEDDED:     return e == ED_EMBEDDED;
-    case FEAT_PLAIN_SCREENS: return e == ED_SERVER || e == ED_ENTERPRISE || e == ED_BUSINESS || e == ED_EMBEDDED;
-    case FEAT_NOT_EMBEDDED: return e != ED_EMBEDDED;
+    case FEAT_PLAIN_SCREENS: return e == ED_SERVER || e == ED_ENTERPRISE || e == ED_BUSINESS || e == ED_EMBEDDED || school;
+    case FEAT_NOT_EMBEDDED: return e != ED_EMBEDDED && !school;
+    case FEAT_SCHOOL:       return school;
+    case FEAT_CLASSROOM:    return e == ED_EDUCATOR;
+    case FEAT_STUDENT:      return e == ED_STUDENT;
     default: return TRUE;
     }
 }
@@ -154,7 +159,8 @@ BOOLEAN ShThemeAllowedFor(int Edition, ULONG Theme)
 {
     if (Theme >= SH_THEME_COUNT || !ShThemes[Theme].Name) return FALSE;
     const APX_THEME *t = &ShThemes[Theme];
-    if (Edition == ED_STARTER) return !t->Plus && !t->Custom && t->Style == STYLE_FLUENT && !t->Look;
+    if (Edition == ED_STARTER || Edition == ED_STUDENT || Edition == ED_EDUCATOR)      /* Fluent Light and Dark (Dark first) */
+        return !t->Plus && !t->Custom && t->Style == STYLE_FLUENT && !t->Look;
     if (Edition == ED_ENTERPRISE) return !t->Plus && !t->Custom && (t->Style == STYLE_CLASSIC || (t->Style == STYLE_FLUENT && !t->Look));
     if (Edition == ED_EMBEDDED) return !t->Plus && !t->Custom && t->Style == STYLE_CLASSIC && !t->Look;
     if (t->Plus) return ShPlusHas(PLUS_THEMES) && Edition != ED_SERVER;

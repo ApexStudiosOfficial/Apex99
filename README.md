@@ -1,4 +1,4 @@
-# ApexOS — Milestone 38
+# ApexOS — Milestone 39
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M39) | **Milestone 39**: ApexOS Student and ApexOS Educator for schools, with Classroom to watch and run a computer lab |
 | `ApexOS-<Edition>-<arch>.iso` (M38) | **Milestone 38**: starting on UEFI PCs (64-bit and 32-bit firmware, Secure Boot through shim), Rufus ISO-mode USB drives under BIOS and UEFI, the speech engine as SPEECH.DLL with SAPI 4 and 5 for Windows programs, game controllers, printing, Apex Firewall, ext4 drives (read-only), **Thundershock Options**, new sound schemes with their own startup sounds (Fluent is the default), FAT32, exFAT or NTFS in Setup, and a quicker Apex Internal PC |
 | `ApexOS-<Edition>-<arch>.iso` (M37) | **Milestone 37**: Ease of Access: Narrator (Flite voices), Magnifier, high contrast and colour filters, the On-Screen Keyboard, display scaling to 300% |
 | `ApexOS-<Edition>-<arch>.iso` (M36) | **Milestone 36**: time zones and internet time, virtual desktops with Task View (Win+Tab) and hot corners, Apex Search (Alt+Space, Win+S) and Quick Look, Command Prompt tabs, processor power management |
@@ -397,6 +398,26 @@ has a plain boot screen in its colour and logs on with the Login Box only, like 
   by itself from the **Startup folder**: every edition now runs the shortcuts in your
   `C:\Users\<name>\Startup` folder and in `\SystemRoot\STARTUP` when the desktop appears.
 - **ApexOS Starter**'s colour is now grey.
+
+### Milestone 39: Student and Educator
+
+Two editions for schools (keys 37-44 in ProductKeys.txt; ApexOS-Education.zip in the release). Both
+are as bare as Embedded: Notepad, Apex Thundershock, the Command Prompt, Task Manager, the Control
+Panel and Apex Security, but no games (not even Minesweeper or Pinball), Paint, media
+programs, voices or sample media, so each disc is about 35 MB. Fluent Light and Fluent Dark are the
+only themes (Dark by default), the background is always the edition's own, the boot screen is plain
+and the Login Box is the only logon screen.
+
+- **ApexOS Student** (white): for lab and classroom PCs. **Classroom Settings** in the Control Panel
+  holds the class code (`APEXLAB` until an administrator changes it; kept in
+  `C:\ApexOS\classroom.ini`) and shows when a teacher is watching. Apex Firewall lets the teacher in
+  on TCP port 3391.
+- **ApexOS Educator** (black): for teachers and staff, with **Classroom**. Type the lab's addresses
+  (`10.0.0.10-40`, a full range or a list; the local network by default) and the class code, and
+  Find shows a live picture of every Student PC in that class. Click one to pick it, or none for
+  the whole class, then **Lock** ("Eyes on your teacher"), **Unlock**, **Send message**, **Open
+  website** (in Thundershock), **Sign out** or **Restart**. Double-click a picture to see that PC
+  full size and use its mouse and keyboard; **Back** shows the whole class again.
 
 ### Milestone 30
 

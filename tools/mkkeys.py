@@ -20,7 +20,7 @@ import random, sys
 
 ALPHA = "BCDFGHJKMPQRTVWXY2346789"
 EDITIONS = ["Home", "Professional", "Workstation", "Server", "Media Center", "Ultimate", "Starter",
-            "Enterprise", "Business", "Embedded"]
+            "Enterprise", "Business", "Embedded", "Student", "Educator"]
 ARCHES = ["x86", "x86-64"]
 # ten keys per architecture
 SPLIT = [("Home", 2), ("Professional", 2), ("Workstation", 1), ("Server", 2), ("Media Center", 1), ("Ultimate", 2)]

@@ -94,7 +94,7 @@ static VOID Scan(VOID)
         /* ApexOS Starter (Milestone 30) keeps to Fluent Light and Dark: no themes, no Theme Creator */
         /* ...and Enterprise and Embedded (Milestone 38) have their themes set */
         int ed = ShEffectiveEdition();
-        if ((i == IT_THEMES || i == IT_THEMECREATOR) && (ed == ED_STARTER || ed == ED_ENTERPRISE || ed == ED_EMBEDDED)) it->Have = HAVE_NOTHERE;
+        if ((i == IT_THEMES || i == IT_THEMECREATOR) && (ed == ED_STARTER || ed == ED_ENTERPRISE || ed == ED_EMBEDDED || ed == ED_STUDENT || ed == ED_EDUCATOR)) it->Have = HAVE_NOTHERE;
         it->Want = it->Have == HAVE_NO;
     }
 }

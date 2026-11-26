@@ -27,19 +27,14 @@
 
 SHWINDOW RdpWindow;
 
-#pragma pack(push, 1)
-typedef struct { UCHAR Type, Enc; USHORT X, Y, W, H, Pad; ULONG Length; } RDP_MSG;
-#pragma pack(pop)
-typedef char RDP_MSG_SIZE_CHECK[sizeof(RDP_MSG) == 16 ? 1 : -1];
+#include "rdpint.h"
 typedef struct { LONG x, y; } RPOINT;
 
-#define TILE_W 64
-#define TILE_H 32
 
 static ULONG Ink = RGB(24, 32, 44), Grey = RGB(96, 110, 126), Line = RGB(214, 220, 228);
 
 /* ================================================================ both: exact reads */
-static BOOLEAN RecvAll(PNET_SOCKET k, PVOID Out, ULONG Length, ULONG TimeoutMs)
+BOOLEAN RdpRecvAll(PNET_SOCKET k, PVOID Out, ULONG Length, ULONG TimeoutMs)
 {
     PUCHAR p = Out;
     while (Length) {
@@ -51,12 +46,12 @@ static BOOLEAN RecvAll(PNET_SOCKET k, PVOID Out, ULONG Length, ULONG TimeoutMs)
     return TRUE;
 }
 
-static BOOLEAN RecvLine(PNET_SOCKET k, PCHAR Out, ULONG Size, ULONG TimeoutMs)
+BOOLEAN RdpRecvLine(PNET_SOCKET k, PCHAR Out, ULONG Size, ULONG TimeoutMs)
 {
     ULONG n = 0;
     for (;;) {
         CHAR c;
-        if (!RecvAll(k, &c, 1, TimeoutMs)) return FALSE;
+        if (!RdpRecvAll(k, &c, 1, TimeoutMs)) return FALSE;
         if (c == '\n') break;
         if (c != '\r' && n + 1 < Size) Out[n++] = c;
     }
@@ -64,9 +59,9 @@ static BOOLEAN RecvLine(PNET_SOCKET k, PCHAR Out, ULONG Size, ULONG TimeoutMs)
     return TRUE;
 }
 
-static BOOLEAN SendAll(PNET_SOCKET k, const VOID *Data, ULONG Length) { return NT_SUCCESS(NetTcpSend(k, Data, Length, 10000)); }
+BOOLEAN RdpSendAll(PNET_SOCKET k, const VOID *Data, ULONG Length) { return NT_SUCCESS(NetTcpSend(k, Data, Length, 10000)); }
 
-static PCSTR IpText(ULONG a, PCHAR b)
+PCSTR RdpIpText(ULONG a, PCHAR b)
 {
     _snprintf(b, 16, "%u.%u.%u.%u", (a >> 24) & 255, (a >> 16) & 255, (a >> 8) & 255, a & 255);
     return b;
@@ -102,7 +97,7 @@ static VOID SaveHostSetting(VOID)
 }
 
 /* RGB565 tile of the screen; TRUE if it differs from what was sent */
-static BOOLEAN GrabTile(PSURFACE Scr, PUSHORT Prev, LONG x0, LONG y0, LONG w, LONG h, PUSHORT Out)
+BOOLEAN RdpGrabTile(PSURFACE Scr, PUSHORT Prev, LONG x0, LONG y0, LONG w, LONG h, PUSHORT Out)
 {
     BOOLEAN changed = FALSE;
     for (LONG y = 0; y < h; y++) {
@@ -120,7 +115,7 @@ static BOOLEAN GrabTile(PSURFACE Scr, PUSHORT Prev, LONG x0, LONG y0, LONG w, LO
 }
 
 /* PackBits on 16-bit pixels: a byte n, then 0..127: n+1 pixels follow; 128..255: one pixel, n-125 times */
-static ULONG Pack(const USHORT *In, ULONG Count, PUCHAR Out)
+ULONG RdpPack(const USHORT *In, ULONG Count, PUCHAR Out)
 {
     ULONG o = 0, i = 0;
     while (i < Count) {
@@ -156,15 +151,15 @@ static BOOLEAN SignIn(PCSTR User, PCSTR Password)
 static VOID HostSessionRun(PNET_SOCKET k, ULONG From)
 {
     CHAR l[200], ip[16];
-    if (!RecvLine(k, l, sizeof(l), 10000) || _strnicmp(l, "ARDP/1 ", 7)) return;
+    if (!RdpRecvLine(k, l, sizeof(l), 10000) || _strnicmp(l, "ARDP/1 ", 7)) return;
     PCHAR user = l + 7, bar = strchr(user, '|');
     PCSTR pw = "";
     if (bar) { *bar = 0; pw = bar + 1; }
-    if (HostSession) { CHAR e[] = "-ERR Someone else is already connected to this computer.\n"; SendAll(k, e, sizeof(e) - 1); return; }
+    if (HostSession) { CHAR e[] = "-ERR Someone else is already connected to this computer.\n"; RdpSendAll(k, e, sizeof(e) - 1); return; }
     if (!SignIn(user, pw)) {
         CHAR e[] = "-ERR The user name or password is incorrect, or the account has no password.\n";
-        SendAll(k, e, sizeof(e) - 1);
-        DbgPrint("Remote Desktop: sign-in refused for \"%s\" from %s\n", user, IpText(From, ip));
+        RdpSendAll(k, e, sizeof(e) - 1);
+        DbgPrint("Remote Desktop: sign-in refused for \"%s\" from %s\n", user, RdpIpText(From, ip));
         return;
     }
     PSURFACE scr = Apxw.Back;
@@ -173,9 +168,9 @@ static VOID HostSessionRun(PNET_SOCKET k, ULONG From)
     NET_CONFIG nc;
     NetQueryConfig(&nc);
     BOOLEAN self = (From >> 24) == 127 || (nc.Configured && From == nc.Address);
-    _snprintf(HostWho, sizeof(HostWho), "%s from %s%s", user, IpText(From, ip), self ? " (this computer: view only)" : "");
+    _snprintf(HostWho, sizeof(HostWho), "%s from %s%s", user, RdpIpText(From, ip), self ? " (this computer: view only)" : "");
     int n = _snprintf(l, sizeof(l), "+OK %d %d %s%s\n", W, H, ShComputerName[0] ? ShComputerName : "APEXOS-PC", self ? " (view only)" : "");
-    if (!SendAll(k, l, (ULONG)n)) return;
+    if (!RdpSendAll(k, l, (ULONG)n)) return;
     HostSession = TRUE;
     HostDirty = TRUE;
     DbgPrint("Remote Desktop: %s connected\n", HostWho);
@@ -190,7 +185,7 @@ static VOID HostSessionRun(PNET_SOCKET k, ULONG From)
             BOOLEAN gone = FALSE;
             while (NetTcpReadable(k)) {
                 RDP_MSG m;
-                if (!RecvAll(k, &m, sizeof(m), 5000)) { gone = TRUE; break; }
+                if (!RdpRecvAll(k, &m, sizeof(m), 5000)) { gone = TRUE; break; }
                 if (m.Type == 'A') acked = TRUE;
                 else if ((m.Type == 'M' || m.Type == 'K') && !self && (InHead + 1) % ARRAYSIZE(InQueue) != InTail) {
                     /* 'M': X, Y the pointer, W the buttons, H the wheel; 'K': X the scan code, Y the flags */
@@ -208,14 +203,14 @@ static VOID HostSessionRun(PNET_SOCKET k, ULONG From)
             for (LONG ty = 0; ty < H && ok; ty += TILE_H)
                 for (LONG tx = 0; tx < W && ok; tx += TILE_W) {
                     LONG tw = MIN(TILE_W, W - tx), th = MIN(TILE_H, H - ty);
-                    if (!GrabTile(scr, prev, tx, ty, tw, th, tile)) continue;
-                    ULONG plen = Pack(tile, (ULONG)(tw * th), packed);
+                    if (!RdpGrabTile(scr, prev, tx, ty, tw, th, tile)) continue;
+                    ULONG plen = RdpPack(tile, (ULONG)(tw * th), packed);
                     BOOLEAN raw = plen >= (ULONG)(tw * th * 2);
                     RDP_MSG m = { 'T', (UCHAR)(raw ? 0 : 1), (USHORT)tx, (USHORT)ty, (USHORT)tw, (USHORT)th, 0, raw ? (ULONG)(tw * th * 2) : plen };
-                    ok = SendAll(k, &m, sizeof(m)) && SendAll(k, raw ? (PVOID)tile : (PVOID)packed, m.Length);
+                    ok = RdpSendAll(k, &m, sizeof(m)) && RdpSendAll(k, raw ? (PVOID)tile : (PVOID)packed, m.Length);
                 }
             RDP_MSG f = { 'F', 0, (USHORT)ShMouseX, (USHORT)ShMouseY, 0, 0, 0, 0 };
-            if (!ok || !SendAll(k, &f, sizeof(f))) break;
+            if (!ok || !RdpSendAll(k, &f, sizeof(f))) break;
             acked = FALSE;
         }
     }
@@ -336,7 +331,7 @@ static VOID Queue(UCHAR Type, USHORT A, USHORT B, USHORT Cc, SHORT D)
     C.OutHead = next;
 }
 
-static VOID Unpack(PUCHAR In, ULONG Length, PUSHORT Out, ULONG Count)
+VOID RdpUnpack(PUCHAR In, ULONG Length, PUSHORT Out, ULONG Count)
 {
     ULONG i = 0, o = 0;
     while (i < Length && o < Count) {
@@ -384,7 +379,7 @@ static VOID ClientThread(PVOID Ctx)
     }
     CHAR l[300];
     int n = _snprintf(l, sizeof(l), "ARDP/1 %s|%s\n", C.Edit[1].Text, C.Edit[2].Text);
-    if (!SendAll(k, l, (ULONG)n) || !RecvLine(k, l, sizeof(l), 10000)) { SetStatus(RGB(190, 60, 40), "The other computer didn't answer."); goto done; }
+    if (!RdpSendAll(k, l, (ULONG)n) || !RdpRecvLine(k, l, sizeof(l), 10000)) { SetStatus(RGB(190, 60, 40), "The other computer didn't answer."); goto done; }
     if (strncmp(l, "+OK ", 4)) { SetStatus(RGB(190, 60, 40), "%s", l[0] == '-' ? l + 5 : "The other computer isn't running Remote Desktop."); goto done; }
     LONG rw = 0, rh = 0;
     PCSTR p = l + 4;
@@ -419,7 +414,7 @@ static VOID ClientThread(PVOID Ctx)
             RDP_OUT o = C.Out[C.OutTail];
             C.OutTail = (C.OutTail + 1) % ARRAYSIZE(C.Out);
             RDP_MSG m = { o.Type, 0, o.A, o.B, o.C, (USHORT)o.D, 0, 0 };
-            if (!SendAll(k, &m, sizeof(m))) { C.Stop = TRUE; break; }
+            if (!RdpSendAll(k, &m, sizeof(m))) { C.Stop = TRUE; break; }
             sent = TRUE;
         }
         if (C.Stop) break;
@@ -429,11 +424,11 @@ static VOID ClientThread(PVOID Ctx)
             continue;
         }
         RDP_MSG m;
-        if (!RecvAll(k, &m, sizeof(m), 10000)) break;
+        if (!RdpRecvAll(k, &m, sizeof(m), 10000)) break;
         if (m.Type == 'T') {
-            if (m.Length > TILE_W * TILE_H * 3 || m.W > TILE_W || m.H > TILE_H || !RecvAll(k, buf, m.Length, 10000)) break;
+            if (m.Length > TILE_W * TILE_H * 3 || m.W > TILE_W || m.H > TILE_H || !RdpRecvAll(k, buf, m.Length, 10000)) break;
             ULONG cnt = (ULONG)m.W * m.H;
-            if (m.Enc) Unpack(buf, m.Length, px, cnt); else memcpy(px, buf, MIN(m.Length, cnt * 2));
+            if (m.Enc) RdpUnpack(buf, m.Length, px, cnt); else memcpy(px, buf, MIN(m.Length, cnt * 2));
             for (ULONG y = 0; y < m.H && m.Y + y < (ULONG)rh; y++) {
                 PULONG row = surf->Bits + (m.Y + y) * surf->Stride + m.X;
                 for (ULONG x = 0; x < m.W && m.X + x < (ULONG)rw; x++) {
@@ -448,7 +443,7 @@ static VOID ClientThread(PVOID Ctx)
             C.Frames++;
             C.Dirty = TRUE;
             RDP_MSG a = { 'A', 0, 0, 0, 0, 0, 0, 0 };
-            if (!SendAll(k, &a, sizeof(a))) break;
+            if (!RdpSendAll(k, &a, sizeof(a))) break;
         } else break;
     }
     C.Connected = FALSE;
@@ -565,7 +560,7 @@ static VOID RdpPaint(PSHWINDOW w, PSURFACE s, RECT c)
     else if (!HostWanted) strcpy(t, "Off: nobody can connect to this computer.");
     else if (HostSession) _snprintf(t, sizeof(t), "Connected now: %s.", HostWho);
     else _snprintf(t, sizeof(t), "On: people with an account and a password here can connect to %s (%s), port %u.",
-                   ShComputerName[0] ? ShComputerName : "this computer", nc.Configured ? IpText(nc.Address, ip) : "no network", RDP_PORT);
+                   ShComputerName[0] ? ShComputerName : "this computer", nc.Configured ? RdpIpText(nc.Address, ip) : "no network", RDP_PORT);
     FontDrawFit(s, Apxw.FontSmall, al.left + 22, al.top + 40, t, HostSession ? RGB(30, 130, 60) : Grey, c.right - al.left - 50);
     /* the status line */
     GdiFillRect(s, MakeRect(c.left, c.bottom - 24, c.right - c.left, 24), RGB(240, 243, 247));

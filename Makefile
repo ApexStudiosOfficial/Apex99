@@ -77,7 +77,7 @@ KERNEL_HDR := $(wildcard kernel/inc/*.h) kernel/ke/ki.h kernel/px64/px64.h boot/
 BOOTFILES := APEX/SYSTEM32/APEXKRNL.EXE,APEX/FONTS/APXUI.FNT,APEX/FONTS/APXUIB.FNT,APEX/FONTS/APXDISP.FNT,APEX/FONTS/APXSMALL.FNT,APEX/FONTS/APXMONO.FNT,APEX/CURSORS/ARROW.AIM,APEX/SYSTEM32/ORB.AIM,APEX/SYSTEM32/ORBHOT.AIM,APEX/SYSTEM32/ORBBIG.AIM,APEX/SYSTEM32/LOGO.AIM,APEX/SYSTEM32/LOGOBLK.AIM,APEX/WEB/AURORA.BMP,APEX/MEDIA/STARTUP.WAV,APEX/MEDIA/CLICK.WAV
 
 .PHONY: all clean office games ga testiso bochs
-EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate Starter Enterprise Business Embedded
+EDITIONS  := Home Professional Workstation Server MediaCenter Ultimate Starter Enterprise Business Embedded Student Educator
 X86_ISOS  := $(foreach e,$(EDITIONS),$(B)/ApexOS-$(e)-$(ARCH).iso)
 all: $(B)/ApexOS-Full-$(ARCH).iso $(X86_ISOS) $(B)/ApexOffice.iso $(B)/ApexGames.iso $(B)/ApexGuestAdditions.iso $(B)/ApexPlus.iso $(B)/ApexLive.iso
 editions: $(X86_ISOS)
@@ -98,7 +98,7 @@ $(B)/assets.stamp: tools/iconsets.py tools/mkassets.py tools/mklogo.py tools/mke
 	@# every edition's wallpaper on the Full disc, for Setup to install the one the key is for
 	@mkdir -p $(B)/iso/APEX/WEB/EDITIONS $(B)/edwall
 	for e in Home:HOME Professional:PRO Workstation:WORKSTN Server:SERVER "Media Center:MEDIACTR" Ultimate:ULTIMATE Starter:STARTER \
-	         Enterprise:ENTERPR Business:BUSINESS Embedded:EMBEDDED; do \
+	         Enterprise:ENTERPR Business:BUSINESS Embedded:EMBEDDED Student:STUDENT Educator:EDUCATOR; do \
 	  $(PY) tools/mkedwall.py "$${e%%:*}" $(B)/edwall && cp $(B)/edwall/EDITION.JPG "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.JPG" && \
 	  cp $(B)/edwall/EDTHUMB.AIM "$(B)/iso/APEX/WEB/EDITIONS/$${e##*:}.AIM" || exit 1; done
 	@mkdir -p $(B)/iso/APEX/PINBALL && cp assets/pinball/* $(B)/iso/APEX/PINBALL/
@@ -435,6 +435,10 @@ $(B)/ApexOS-%-$(ARCH).iso: $(B)/ApexOS-Full-$(ARCH).iso $(B)/ApexOffice.iso $(B)
 	  rm -rf $(B)/iso-$*/APEX/SPEECH $(B)/iso-$*/APEX/PINBALL $(addprefix $(B)/iso-$*/APEX/MEDIA/,AERO FIELD FLUENT METRO MUSIC PICTURES SEA SPACE VIDEOS) && \
 	  find $(B)/iso-$*/APEX/WEB -maxdepth 1 -type f \( -name '*.JPG' -o -name 'THUMB*.AIM' \) ! -name LOGON.JPG -delete && \
 	  mkdir -p $(B)/iso-$*/APEX/STARTUP && printf '[Shortcut]\r\nTarget=theaterpos.exe\r\nName=Theater POS\r\n' > $(B)/iso-$*/APEX/STARTUP/POS.LNK; fi
+	@# Student and Educator (Milestone 39): lean too, keeping Fluent's sounds
+	case "$*" in Student|Educator) \
+	  rm -rf $(B)/iso-$*/APEX/SPEECH $(B)/iso-$*/APEX/PINBALL $(addprefix $(B)/iso-$*/APEX/MEDIA/,AERO FIELD METRO MUSIC PICTURES SEA SPACE VIDEOS) && \
+	  find $(B)/iso-$*/APEX/WEB -maxdepth 1 -type f \( -name '*.JPG' -o -name 'THUMB*.AIM' \) ! -name LOGON.JPG -delete ;; esac
 	$(PY) tools/mkedwall.py "$(call edname,$*)" $(B)/iso-$*/APEX/WEB
 	printf 'ApexOS %s ($(ARCH)) installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nSetup asks for an ApexOS %s ($(ARCH)) product key.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' "$(call edname,$*)" "$(call edname,$*)" > $(B)/iso-$*/README.TXT
 	if [ "$*" = Ultimate ]; then mkdir -p $(B)/iso-$*/APEX/EXTRAS && cp -r $(B)/office/disc $(B)/iso-$*/APEX/EXTRAS/OFFICE && printf 'Edition=Complete\r\nBundled=1\r\n' > $(B)/iso-$*/APEX/EXTRAS/OFFICE/EDITION.INI && cp -r $(B)/games/disc $(B)/iso-$*/APEX/EXTRAS/GAMES && cp -r $(B)/live/disc $(B)/iso-$*/APEX/EXTRAS/LIVE; fi

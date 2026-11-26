@@ -51,6 +51,9 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Remote Desktop Connection", "mstsc.exe", "See and use another ApexOS Enterprise computer's desktop over the network", &ShIcons.Rdp, &RdpWindow, NULL, PC_ACCESSORIES, FALSE },
     { "System Inventory", "inventory.exe", "This computer's hardware, programs and settings, as a report for IT", &ShIcons.Inventory, &InventoryWindow, NULL, PC_SYSTEM, FALSE },
     { "Policy Editor", "gpedit.msc", "Turn off things standard users may not use: Command Prompt, Control Panel, Run...", &ShIcons.Policy, &PolicyWindow, NULL, PC_SYSTEM, FALSE },
+    /* Milestone 39: ApexOS Educator's and Student's */
+    { "Classroom", "classroom.exe", "See every computer in the lab, lock them, send messages and websites, take one over", &ShIcons.Classroom, &ClassroomWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Classroom Settings", "classjoin", "The class this computer is in, so its teacher can see it", &ShIcons.Classroom, &ClassSettingsWindow, NULL, PC_CONTROL, FALSE },
     { "Theater POS", "theaterpos.exe", "Sell movie tickets and snacks: ApexOS Embedded's sample point of sale", &ShIcons.Pos, &PosWindow, NULL, PC_MAIN, FALSE },
     { "Install ApexOS", "setup.exe", "Put ApexOS on this computer's hard disk", &ShIcons.Setup, &SetupWindow, NULL, PC_SYSTEM, TRUE },
     /* settings pages */
@@ -108,7 +111,7 @@ static PCSTR ProgramComponent(const SH_PROGRAM *p)
 static int ProgramFeature(const SH_PROGRAM *p)
 {
     static const struct { PCSTR Exe; int Feature; } map[] = {
-        { "mspaint.exe", FEAT_DESKTOP_APPS }, { "iexplore.exe", FEAT_DESKTOP_APPS }, { "photos.exe", FEAT_FULL_DESKTOP },
+        { "mspaint.exe", FEAT_DESKTOP_APPS }, { "iexplore.exe", FEAT_BROWSER }, { "photos.exe", FEAT_FULL_DESKTOP },
         { "wmplayer.exe", FEAT_DESKTOP_APPS }, { "sol.exe", FEAT_DESKTOP_APPS }, { "winmine.exe", FEAT_DESKTOP_APPS },
         { "pinball.exe", FEAT_FULL_DESKTOP },
         { "admintools", FEAT_ADMIN_TOOLS }, { "diskmgmt.msc", FEAT_ADMIN_TOOLS }, { "eventvwr.exe", FEAT_ADMIN_TOOLS },
@@ -117,6 +120,7 @@ static int ProgramFeature(const SH_PROGRAM *p)
         { "themecreator.exe", FEAT_ULTIMATE }, { "vpc.exe", FEAT_VIRTUAL_PC },
         { "mstsc.exe", FEAT_ENTERPRISE }, { "inventory.exe", FEAT_ENTERPRISE }, { "gpedit.msc", FEAT_ENTERPRISE },
         { "theaterpos.exe", FEAT_EMBEDDED },
+        { "classroom.exe", FEAT_CLASSROOM }, { "classjoin", FEAT_STUDENT },
         { "apexzip.exe", FEAT_NOT_EMBEDDED }, { "joy.cpl", FEAT_NOT_EMBEDDED }, { "sapi.cpl", FEAT_NOT_EMBEDDED },
     };
     if (!p->Exe || p->Path) return -1;

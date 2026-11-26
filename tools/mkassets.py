@@ -1273,6 +1273,32 @@ def icon_policy(N=256):
     return im
 
 
+def icon_classroom(N=256):
+    """Classroom (Milestone 39): a green chalkboard with a mortarboard, over three small screens"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    s = N / 48
+    m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([3*s, 4*s, 45*s, 30*s], radius=2*s, fill=255)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 100))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 4*s, N, 30*s), (176, 120, 64, 255), (120, 76, 36, 255), m))
+    d = ImageDraw.Draw(im)
+    d.rectangle([5.5*s, 6.5*s, 42.5*s, 27.5*s], fill=(34, 98, 66, 255))
+    # the mortarboard, in chalk
+    w = max(1, int(1.1*s))
+    d.polygon([(24*s, 9*s), (34*s, 13*s), (24*s, 17*s), (14*s, 13*s)], outline=(236, 240, 232, 255), width=w)
+    d.line([(18*s, 15*s), (18*s, 20*s), (24*s, 23*s), (30*s, 20*s), (30*s, 15*s)], fill=(236, 240, 232, 255), width=w)
+    d.line([(34*s, 13*s), (34*s, 20*s)], fill=(236, 240, 232, 255), width=w)
+    # three screens
+    for k in range(3):
+        x0 = (4 + k * 14.5) * s
+        m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([x0, 31*s, x0 + 12*s, 43*s], radius=1.5*s, fill=255)
+        im = Image.alpha_composite(im, _shadow(m, N, (0, int(1*s)), int(1.5*s), 90))
+        im = Image.alpha_composite(im, _grad_fill(N, (0, 31*s, N, 43*s), (210, 216, 226, 255), (130, 138, 152, 255), m))
+        d = ImageDraw.Draw(im)
+        d.rectangle([x0 + 1.5*s, 32.5*s, x0 + 10.5*s, 40*s], fill=(70, 150, 235, 255) if k != 1 else (230, 90, 70, 255))
+        d.rectangle([x0 + 4.5*s, 43*s, x0 + 7.5*s, 45*s], fill=(110, 118, 132, 255))
+    return im
+
+
 def icon_mediacenter(N=256):
     """Apex Media Center: a round green button with a white play mark, like Media Center's"""
     im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
@@ -1337,7 +1363,7 @@ def make_icons(root):
                      (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16'),
                      (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16'), (icon_ease, 'EASE', 'EASE16'),
                      (icon_pos, 'POS', 'POS16'), (icon_rdp, 'RDP', 'RDP16'), (icon_inventory, 'INVENT', 'INVEN16'),
-                     (icon_policy, 'POLICY', 'POLIC16')):
+                     (icon_policy, 'POLICY', 'POLIC16'), (icon_classroom, 'CLASS', 'CLASS16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))

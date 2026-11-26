@@ -425,6 +425,8 @@ static ULONG EditionColor(PCSTR Name)
     if (!_stricmp(Name, "Enterprise")) return RGB(128, 60, 200);       /* Milestone 38 */
     if (!_stricmp(Name, "Business")) return RGB(72, 74, 82);
     if (!_stricmp(Name, "Embedded")) return RGB(205, 36, 44);
+    if (!_stricmp(Name, "Student")) return RGB(250, 250, 252);         /* Milestone 39 */
+    if (!_stricmp(Name, "Educator")) return RGB(14, 14, 16);
     return RGB(48, 110, 230);
 }
 
@@ -873,7 +875,7 @@ static VOID SplashThread(PVOID Context)
     CHAR ed[40];
     PCSTR edition = BootEdition(ed, sizeof(ed));
     BOOLEAN plain = edition && (!_stricmp(edition, "Server") || !_stricmp(edition, "Enterprise") || !_stricmp(edition, "Business") ||
-                                !_stricmp(edition, "Embedded"));
+                                !_stricmp(edition, "Embedded") || !_stricmp(edition, "Student") || !_stricmp(edition, "Educator"));
     if (plain && PreviewStyle < 0) {                                         /* Server's own, whatever the setting */
         DbgPrint("Boot: boot screen plain (%s)\n", edition);
         ULONG c = EditionColor(edition);

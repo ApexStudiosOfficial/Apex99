@@ -291,10 +291,10 @@ VOID ShOpenThemeFile(PSHWINDOW Owner, PCWSTR Path)
 {
     static PCSTR const ok[] = { "OK" };
     int ed = ShEffectiveEdition();
-    if (ed == ED_SERVER || ed == ED_ENTERPRISE || ed == ED_EMBEDDED) {     /* their themes are set (Enterprise, Embedded: Milestone 38) */
+    if (ed == ED_SERVER || ed == ED_ENTERPRISE || ed == ED_EMBEDDED || ed == ED_STUDENT || ed == ED_EDUCATOR) {   /* their themes are set (Milestones 38, 39) */
         CHAR t[160];
         _snprintf(t, sizeof(t), "%s uses %s only: custom themes can't be installed on it.", ShEditionName(),
-                  ed == ED_ENTERPRISE ? "the Fluent and Classic themes" : "the Classic theme");
+                  ed == ED_ENTERPRISE ? "the Fluent and Classic themes" : ed == ED_STUDENT || ed == ED_EDUCATOR ? "Fluent Dark and Light" : "the Classic theme");
         ShMessageBox(Owner, "Theme", t, MB_ICON_WARNING, ok, 1, 0, 0, NULL, NULL);
         return;
     }

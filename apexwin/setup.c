@@ -86,7 +86,9 @@ static BOOLEAN UltimateMissing(int i);
    the pictures, sounds and voices */
 static BOOLEAN NotInEdition(int i)
 {
-    return (KeyEdition == ED_SERVER && i >= 1 && i <= 4) || (KeyEdition == ED_EMBEDDED && i >= 1 && i <= 7) || UltimateMissing(i);
+    BOOLEAN school = KeyEdition == ED_STUDENT || KeyEdition == ED_EDUCATOR;      /* Milestone 39: Thundershock, not the rest */
+    return (KeyEdition == ED_SERVER && i >= 1 && i <= 4) || (KeyEdition == ED_EMBEDDED && i >= 1 && i <= 7) ||
+           (school && i >= 1 && i <= 7 && i != 2) || UltimateMissing(i);
 }
 /* an extra this edition builds in: Apex Office on Ultimate and Business, Apex Games on Ultimate */
 static BOOLEAN ExtraAllowed(int i);
@@ -1128,7 +1130,7 @@ static VOID InstallWork(VOID)
        carries all of them in \APEX\WEB\EDITIONS; an edition disc has only its own, already copied) */
     if (KeyEdition >= 0 && KeyEdition < ED_COUNT) {
         static const PCWSTR files[ED_COUNT] = { L"HOME", L"PRO", L"WORKSTN", L"SERVER", L"MEDIACTR", L"ULTIMATE", L"STARTER",
-                                                L"ENTERPR", L"BUSINESS", L"EMBEDDED" };
+                                                L"ENTERPR", L"BUSINESS", L"EMBEDDED", L"STUDENT", L"EDUCATOR" };
         static const PCWSTR ext[2] = { L".JPG", L".AIM" }, dst[2] = { L"\\WEB\\EDITION.JPG", L"\\WEB\\EDTHUMB.AIM" };
         for (int i = 0; i < 2; i++) {
             WCHAR from[96], to[300];
@@ -1599,6 +1601,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     KeyEdition == ED_ENTERPRISE ? "Enterprise: everything in Professional and Workstation, plus Remote Desktop and the IT tools, managed for your organization: Fluent and Classic, and the ApexOS background." :
                     KeyEdition == ED_BUSINESS ? "Business: everything in Professional and Workstation, plus Apex Office built in." :
                     KeyEdition == ED_EMBEDDED ? "Embedded: a lean ApexOS for tills, kiosks and signs - the core, Notepad, Command Prompt and the Theater POS sample, in Classic." :
+                    KeyEdition == ED_STUDENT ? "Student: for school computers and labs - Notepad, Apex Thundershock and the essentials, in Fluent Dark or Light; its teacher can see it." :
+                    KeyEdition == ED_EDUCATOR ? "Educator: for teachers and school staff - Student's essentials plus Classroom, to see and guide every computer in the lab." :
                     "Server: Server Manager (file sharing, a web server and remote administration), Administrative Tools and the SysAdmin tools. "
                     "No games, Paint, Photos, Media Player or browser.", TEXT);
         } else if (n == 25 && KeyWrongDisc) {
@@ -1692,7 +1696,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             Check(s, f.left + 8, f.top + 9, on, w->Hot == E_FEAT + i, !fixed);
             FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 21, Features[i].Name, fixed ? DIM : INK);
             FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, !NotInEdition(i) ? Features[i].Description : Features[i].Ultimate ? "Not on this disc" :
-                        KeyEdition == ED_EMBEDDED ? "Not in ApexOS Embedded" : "Not in ApexOS Server",
+                        KeyEdition >= 0 && KeyEdition != ED_SERVER ? (KeyEdition == ED_EMBEDDED ? "Not in ApexOS Embedded" : KeyEdition == ED_STUDENT ? "Not in ApexOS Student" : "Not in ApexOS Educator") : "Not in ApexOS Server",
                         NotInEdition(i) ? DIM : TEXT, f.right - f.left - 330);
             if (FeatBytes[i]) SizeText(b, sizeof(b), FeatBytes[i]);
             else strcpy(b, "built in");
@@ -2440,6 +2444,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         if (KeyWrongDisc) KeyEdition = ED_NONE;
         if (KeyEdition == ED_SERVER) for (int i = 1; i <= 4; i++) FeatOn[i] = FALSE;
         if (KeyEdition == ED_EMBEDDED) for (int i = 1; i <= 7; i++) FeatOn[i] = FALSE;
+        if (KeyEdition == ED_STUDENT || KeyEdition == ED_EDUCATOR) for (int i = 1; i <= 7; i++) if (i != 2) FeatOn[i] = FALSE;
         break;
     }
     case PG_LICENSE:

@@ -26,6 +26,11 @@ as incorrect. tools/mkkeys.py makes more ("mkkeys.py Ultimate x86-64 3").
                 built in (set up while ApexOS installs, like Ultimate's).
   Embedded      for tills, kiosks and signs: a small, quick ApexOS in Classic, with the
                 Theater POS sample, which starts by itself with the desktop.
+  Student       for school computers and labs (Milestone 39): Notepad, Apex Thundershock and
+                the essentials, in Fluent Dark or Light; the white ApexOS background.
+                Its class's teacher can see and guide it with Classroom.
+  Educator      for teachers and school staff: Student's essentials, plus Classroom, to see,
+                lock and guide every computer in the lab; the black ApexOS background.
 
 x86 keys
   1   44H7W-WXRV2-H4DWK-JV7J4-884R2   ApexOS Home          ApexOS-Home-x86.iso
@@ -70,6 +75,16 @@ Enterprise, Business and Embedded keys (Milestone 38)
   34  YT3XJ-KF99V-GTJYP-DJK6T-WH67Q   ApexOS Embedded      ApexOS-Embedded-x86.iso
   35  QPYFF-GKVJH-BDHFF-JCD42-3DVVD   ApexOS Embedded      ApexOS-Embedded-x86-64.iso
   36  YFB34-QBY7H-T4HPH-8XYGG-T4FF7   ApexOS Embedded      ApexOS-Embedded-x86-64.iso
+
+Student and Educator keys (Milestone 39)
+  37  7722T-8B82M-P4Q63-9BW7J-P2GDH   ApexOS Student       ApexOS-Student-x86.iso
+  38  PG3GP-B2T83-VCJMT-M9RXC-2Y2XM   ApexOS Student       ApexOS-Student-x86.iso
+  39  44TDV-63TDK-9T7KQ-HVR6D-YB3FW   ApexOS Student       ApexOS-Student-x86-64.iso
+  40  3XFG3-3G89W-4QDHQ-GPYCY-JRKYH   ApexOS Student       ApexOS-Student-x86-64.iso
+  41  2T9J7-XPRMG-346JJ-HB98Q-9VCC6   ApexOS Educator      ApexOS-Educator-x86.iso
+  42  FGMDY-GWF8R-9X6C3-BFV3K-77HF9   ApexOS Educator      ApexOS-Educator-x86.iso
+  43  3GWM9-4R3BV-QPC2R-KY8YF-TCKGR   ApexOS Educator      ApexOS-Educator-x86-64.iso
+  44  V43WR-RQBV9-DTBVC-HBTX2-W8WPR   ApexOS Educator      ApexOS-Educator-x86-64.iso
 
 
 Apex Office product keys (Milestone 21)

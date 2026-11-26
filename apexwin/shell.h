@@ -680,7 +680,7 @@ VOID ShFirstBootDone(BOOLEAN HasPassword);   /* shell.c: load what First Boot sa
 PSURFACE SetupBuildBackground(LONG W, LONG H);
 /* product keys (prodkey.c) */
 enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_STARTER /* Milestone 30 */,
-       ED_ENTERPRISE, ED_BUSINESS, ED_EMBEDDED /* Milestone 38 */, ED_COUNT };
+       ED_ENTERPRISE, ED_BUSINESS, ED_EMBEDDED /* Milestone 38 */, ED_STUDENT, ED_EDUCATOR /* Milestone 39 */, ED_COUNT };
 enum { ARCH_X86, ARCH_X64, ARCH_LEGACY = -1 };
 extern const PCSTR ShEditionNames[ED_COUNT];
 extern const PCSTR ShArchNames[2];           /* "x86", "x86-64" */
@@ -693,7 +693,11 @@ enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MED
        FEAT_LOCKED_LOOK /* Enterprise: the logo background, always */,
        FEAT_EMBEDDED /* the Theater POS sample, the lean install */,
        FEAT_PLAIN_SCREENS /* the plain boot screen and the Login Box only: Server, Enterprise, Business, Embedded */,
-       FEAT_NOT_EMBEDDED /* the extras Embedded leaves out: ApexZIP, Game Controllers, Speech */ };
+       FEAT_NOT_EMBEDDED /* the extras Embedded leaves out: ApexZIP, Game Controllers, Speech */,
+       FEAT_BROWSER /* Apex Thundershock: not Server or Embedded */,
+       FEAT_SCHOOL /* Student and Educator (Milestone 39): a classroom's computers */,
+       FEAT_CLASSROOM /* Classroom, to watch and guide a lab's computers: Educator */,
+       FEAT_STUDENT /* a lab computer the teacher's Classroom can see: Student */ };
 VOID ShLoadDiscEdition(VOID);
 int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
 int     ShEffectiveEdition(VOID);
@@ -941,6 +945,7 @@ typedef struct _SH_ICONS {
     PAPXIMAGE Clock, Clock16;                    /* Milestone 36: Date and Time */
     PAPXIMAGE Ease, Ease16;                      /* Milestone 37: Ease of Access */
     PAPXIMAGE Pos, Pos16, Rdp, Rdp16, Inventory, Inventory16, Policy, Policy16;   /* Milestone 38: the new editions' programs */
+    PAPXIMAGE Classroom, Classroom16;            /* Milestone 39: Educator's Classroom */
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */
@@ -1116,6 +1121,14 @@ VOID     ShInjectMouse(LONG X, LONG Y, ULONG Buttons, SHORT Wheel);   /* shell.c
 #define  RDP_PORT 3390
 extern SHWINDOW RdpWindow;
 VOID     RdpInitialize(VOID);
+/* Classroom (classroom.c, Milestone 39): Educator watches and guides Student computers */
+#define  CLASSROOM_PORT 3391
+extern SHWINDOW ClassroomWindow, ClassSettingsWindow;
+VOID     ClassroomInitialize(VOID);
+VOID     ClassStartAgent(VOID);                     /* Student: the computer a teacher can watch */
+BOOLEAN  ClassPump(VOID);                           /* the shell's loop: the teacher's commands and input */
+BOOLEAN  ClassBlocksLocalInput(VOID);               /* "Eyes on your teacher": the keyboard and mouse are off */
+VOID     ClassPaintOverlay(PSURFACE s);
 VOID     RdpStartHost(VOID);                        /* at startup: listens if "Allow remote connections" is on */
 BOOLEAN  RdpPumpInput(VOID);                        /* the shell's loop: a remote user's input, injected */
 /* the IT tools (ittools.c, ApexOS Enterprise) and Theater POS (pos.c, ApexOS Embedded) */

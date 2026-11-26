@@ -3,7 +3,8 @@
 background: the edition's colour (the boot screen's), the ApexOS logo and its name with the edition
 in the middle. Writes OUTDIR/EDITION.JPG (2560 x 1600) and OUTDIR/EDTHUMB.AIM (160 x 120).
 EDITION: Home, Professional, Workstation, "Media Center", Server, Ultimate, Starter, Enterprise, Business,
-Embedded, or Full (no edition)."""
+Embedded, Student, Educator, or Full (no edition). A white edition (Student) gets a light background with dark
+writing."""
 import os, sys, struct
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -13,6 +14,7 @@ import mklogo
 COLORS = {'Home': (70, 190, 60), 'Professional': (110, 185, 255), 'Workstation': (30, 70, 190),
           'Media Center': (0, 160, 160), 'Server': (150, 150, 150), 'Ultimate': (235, 180, 40), 'Starter': (168, 172, 178),
           'Enterprise': (128, 60, 200), 'Business': (72, 74, 82), 'Embedded': (205, 36, 44),
+          'Student': (250, 250, 252), 'Educator': (14, 14, 16),
           'Full': (48, 110, 230)}
 FONT = '/usr/share/fonts/opentype/inter/'
 
@@ -37,6 +39,11 @@ def make(edition, outdir, W=2560, H=1600):
     # a faint sweep of light, like XP's
     sweep = np.exp(-((v - (0.78 - 0.18 * np.sin(u * 3.14))) / 0.10) ** 2) * 0.10
     img += sweep[..., None]
+    light = float(np.dot(c, [0.3, 0.59, 0.11])) > 0.8
+    if light:                                           # white: paper-white, soft grey towards the edges
+        img = np.ones_like(base) * (0.985 - 0.06 * v)[..., None]
+        img -= (0.16 * np.clip(r - 0.35, 0, 1) ** 1.2)[..., None]
+        img -= (np.exp(-((v - (0.78 - 0.18 * np.sin(u * 3.14))) / 0.10) ** 2) * 0.035)[..., None]
     img += np.random.default_rng(7).uniform(-0.5, 0.5, img.shape).astype(np.float32) / 255
     im = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).convert('RGBA')
     # the logo and the name
@@ -53,7 +60,7 @@ def make(edition, outdir, W=2560, H=1600):
     total = L + gap + max(tw, sw)
     lx, ly = int(W / 2 - total / 2), int(H * 0.46 - L / 2)
     glow = Image.new('L', (W, H), 0)
-    ImageDraw.Draw(glow).ellipse([lx - 60, ly - 60, lx + L + 60, ly + L + 60], fill=110)
+    ImageDraw.Draw(glow).ellipse([lx - 60, ly - 60, lx + L + 60, ly + L + 60], fill=36 if float(np.dot(c, [0.3, 0.59, 0.11])) < 0.15 else 110)
     glow = glow.filter(ImageFilter.GaussianBlur(70))
     im.alpha_composite(Image.merge('RGBA', (Image.new('L', (W, H), 255),) * 3 + (glow,)))
     shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
@@ -65,11 +72,12 @@ def make(edition, outdir, W=2560, H=1600):
     txt = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     dt = ImageDraw.Draw(txt)
     ty = ly + L // 2 - 150
-    dt.text((tx + 6, ty + 8), 'ApexOS', font=title, fill=(0, 0, 0, 90))
-    dt.text((tx, ty), 'ApexOS', font=title, fill=(255, 255, 255, 255))
+    ink = (34, 36, 44, 255) if light else (255, 255, 255, 255)
+    dt.text((tx + 6, ty + 8), 'ApexOS', font=title, fill=(0, 0, 0, 40 if light else 90))
+    dt.text((tx, ty), 'ApexOS', font=title, fill=ink)
     if ed:
-        tint = tuple(int(min(255, k * 255 * 0.15 + 255 * 0.85)) for k in c)
-        dt.text((tx + int(tw - sw) + 4, ty + 230 + 6), ed, font=sub, fill=(0, 0, 0, 130))
+        tint = (110, 116, 128) if light else tuple(int(min(255, k * 255 * 0.15 + 255 * 0.85)) for k in c)
+        dt.text((tx + int(tw - sw) + 4, ty + 230 + 6), ed, font=sub, fill=(0, 0, 0, 30 if light else 130))
         dt.text((tx + int(tw - sw), ty + 230), ed, font=sub, fill=tint + (255,))
     im.alpha_composite(txt.filter(ImageFilter.GaussianBlur(0.6)))
     im = im.convert('RGB')

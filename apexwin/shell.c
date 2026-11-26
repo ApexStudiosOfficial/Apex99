@@ -451,7 +451,8 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16, &ShIcons.FVideos, &ShIcons.FVideos16,
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
                            &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16, &ShIcons.Ease, &ShIcons.Ease16,
-                           &ShIcons.Pos, &ShIcons.Pos16, &ShIcons.Rdp, &ShIcons.Rdp16, &ShIcons.Inventory, &ShIcons.Inventory16, &ShIcons.Policy, &ShIcons.Policy16 };
+                           &ShIcons.Pos, &ShIcons.Pos16, &ShIcons.Rdp, &ShIcons.Rdp16, &ShIcons.Inventory, &ShIcons.Inventory16, &ShIcons.Policy, &ShIcons.Policy16,
+                           &ShIcons.Classroom, &ShIcons.Classroom16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -464,7 +465,7 @@ static VOID ShLoadIcons(VOID)
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
                                     L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16", L"EASE", L"EASE16",
-                                    L"POS", L"POS16", L"RDP", L"RDP16", L"INVENT", L"INVEN16", L"POLICY", L"POLIC16" };
+                                    L"POS", L"POS16", L"RDP", L"RDP16", L"INVENT", L"INVEN16", L"POLICY", L"POLIC16", L"CLASS", L"CLASS16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
@@ -2778,6 +2779,7 @@ static VOID RenderRegion(RECT r)
         DrawPopup(s);
         ShSwitcherPaint(s);
         ShOsdPaint(s);
+        ClassPaintOverlay(s);
         GdiSetClip(s, NULL);
         return;
     }
@@ -2825,6 +2827,7 @@ static VOID RenderRegion(RECT r)
     DrawFileDrag(s);
     ShSwitcherPaint(s);
     ShOsdPaint(s);
+    ClassPaintOverlay(s);                       /* "Eyes on your teacher", over everything (Milestone 39) */
     GdiSetClip(s, NULL);
 }
 
@@ -5619,6 +5622,7 @@ VOID DesktopThread(PVOID Context)
     RdpInitialize();                                  /* Milestone 38: Enterprise's and Embedded's programs */
     ItToolsInitialize();
     PosInitialize();
+    ClassroomInitialize();
     ShSoundsInitialize();
     ShRegisterWindow(&DrivePropsWindow);
     ShRegisterWindow(&FilePropsWindow);
@@ -5676,9 +5680,12 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&InventoryWindow);
     ShRegisterWindow(&PolicyWindow);
     ShRegisterWindow(&PosWindow);
+    ShRegisterWindow(&ClassroomWindow);
+    ShRegisterWindow(&ClassSettingsWindow);
     ShRegisterWindow(&ServerConnectWindow);
     if (!FromDisc && ShEffectiveEdition() == ED_SERVER) ServerStartRoles();   /* ApexOS Server: the roles start with it */
     RdpStartHost();                                   /* Enterprise: Remote Desktop, if it's allowed */
+    ClassStartAgent();                                /* Student: its teacher can see it (Milestone 39) */
     HalQueryRealTimeClock(&Now);
 
     /* the saved screen resolution (the boot screens run at the loader's 1024 x 768) */
@@ -5797,7 +5804,7 @@ VOID DesktopThread(PVOID Context)
                 }
                 if (press) StopScreenSaver();
             }
-            else for (ULONG i = 0; i < n; i++) HandleKey(&kbuf[i]);
+            else if (!ClassBlocksLocalInput()) for (ULONG i = 0; i < n; i++) HandleKey(&kbuf[i]);   /* not while the teacher has locked it */
         }
         if (mirp && KeReadStateEvent(&mev)) {
             ULONG n = (ULONG)mirp->IoStatus.Information / sizeof(MOUSE_INPUT_DATA);
@@ -5808,7 +5815,7 @@ VOID DesktopThread(PVOID Context)
                 /* ignore the first moments, so the click on Preview doesn't end it straight away */
                 if (KeQueryTickCount() - SaverStarted > 600) StopScreenSaver();
             }
-            else for (ULONG i = 0; i < n; i++) HandleMouse(&mbuf[i]);
+            else if (!ClassBlocksLocalInput()) for (ULONG i = 0; i < n; i++) HandleMouse(&mbuf[i]);
         }
         if (input) SlowFrame("a click or key (and what it opened)", MakeRect(ShMouseX, ShMouseY, 0, 0), inputStart);
         ULONGLONG tick = KeQueryTickCount();
@@ -5844,6 +5851,7 @@ VOID DesktopThread(PVOID Context)
         if (Asleep) continue;
         NarratorPoll();                                 /* what changed on the screen, read out (Milestone 37) */
         if (RdpPumpInput()) input = TRUE;               /* Remote Desktop's pointer and keys (Milestone 38) */
+        if (ClassPump()) input = TRUE;                  /* the teacher's (Classroom, Milestone 39) */
         {
             static BOOLEAN wasAnimating;
             BOOLEAN animating = MenuAnimating();
