@@ -246,8 +246,24 @@ static VOID SectionTitle(PSURFACE s, RECT c, LONG y, PCSTR Text)
     GdiFillRect(s, MakeRect(c.left + 32 + w, y - 5, c.right - c.left - 56 - w, 1), RGB(214, 224, 236));
 }
 
+/* ApexOS Enterprise (Milestone 38): the background is the organization's, not yours to change */
+static VOID PaintLockedBg(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    LoadThumbs();
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 28, "Your desktop background is managed", ShColors.Heading);
+    FontDraw(s, Apxw.FontUi, c.left + 24, c.top + 52, "ApexOS Enterprise always uses the ApexOS background, whatever the theme.", RGB(70, 80, 94));
+    FontDraw(s, Apxw.FontUi, c.left + 24, c.top + 72, "To use a picture of your own, ask your IT department.", RGB(96, 110, 126));
+    if (EdThumb) {
+        RECT r = MakeRect(c.left + 24, c.top + 100, 320, 240);
+        GdiDrawImageScaled(s, EdThumb, r, 255);
+        GdiRoundFrame(s, InflateRectR(r, 1), 0, RGB(160, 170, 184));
+    }
+    ShDrawButton(s, BgButton(c, BG_CANCEL), "Close", w->Hot == BG_CANCEL, w->Pressed == BG_CANCEL);
+}
+
 static VOID PaintBg(PSHWINDOW w, PSURFACE s, RECT c)
 {
+    if (ShWallpaperLocked()) { PaintLockedBg(w, s, c); return; }
     LoadThumbs();
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 28, "Choose your desktop background", ShColors.Heading);
     FontDraw(s, Apxw.FontUi, c.left + 24, c.top + 48, "Click a picture or a colour to use it. The desktop changes straight away.", RGB(96, 110, 126));
@@ -311,6 +327,7 @@ static int HitBg(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
     RECT r;
+    if (ShWallpaperLocked()) { r = BgButton(c, BG_CANCEL); return PtInRect(&r, x, y) ? BG_CANCEL : 0; }
     for (ULONG i = 0; i < PICTURES; i++) { r = BgThumbRect(c, i); if (PtInRect(&r, x, y)) return BG_THUMB + (int)i; }
     if (EdHave) { r = BgThumbRect(c, PICTURES); if (PtInRect(&r, x, y)) return BG_EDITION; }
     for (ULONG i = 0; i < SWATCHES; i++) { r = BgSwatchRect(c, i); if (PtInRect(&r, x, y)) return BG_COLOR + (int)i; }

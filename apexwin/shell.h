@@ -541,6 +541,9 @@ NTSTATUS ShCreateShortcut(PCWSTR Dir, PCSTR Name, PCSTR Target);
 NTSTATUS ShCreateDesktopShortcut(PCSTR Name, PCSTR Target);
 VOID    ShDeleteShortcutsTo(PCWSTR Dir, PCSTR Target);
 VOID    ShOpenShortcut(PSHWINDOW Owner, PCWSTR Path);
+VOID     ShRunStartupFolders(VOID);                 /* the Startup folders' shortcuts, after signing in (Milestone 38) */
+BOOLEAN  ShStartupHas(BOOLEAN AllUsers, PCSTR Target);
+NTSTATUS ShSetStartup(BOOLEAN AllUsers, PCSTR Name, PCSTR Target, BOOLEAN On);
 PAPXIMAGE ShShortcutIcon(PCWSTR Path, BOOLEAN Big);
 VOID    ShShortcutsChanged(VOID);
 VOID    ShMakeMissingShortcuts(VOID);              /* installed.c: shortcuts for installed programs, once per account */
@@ -676,14 +679,21 @@ VOID ShFirstBootSelectUser(PCSTR Name);      /* shell.c: First Boot's new accoun
 VOID ShFirstBootDone(BOOLEAN HasPassword);   /* shell.c: load what First Boot saved and go to the desktop */
 PSURFACE SetupBuildBackground(LONG W, LONG H);
 /* product keys (prodkey.c) */
-enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_STARTER /* Milestone 30 */, ED_COUNT };
+enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_STARTER /* Milestone 30 */,
+       ED_ENTERPRISE, ED_BUSINESS, ED_EMBEDDED /* Milestone 38 */, ED_COUNT };
 enum { ARCH_X86, ARCH_X64, ARCH_LEGACY = -1 };
 extern const PCSTR ShEditionNames[ED_COUNT];
 extern const PCSTR ShArchNames[2];           /* "x86", "x86-64" */
 extern BOOLEAN ShServerDisc;                 /* booted from (or installed from) the ApexOS Server disc */
 extern int ShDiscEdition, ShDiscArch;        /* the disc's \APEX\EDITION.INI (ED_NONE: a disc without one) */
 enum { FEAT_DESKTOP_APPS, FEAT_ADMIN_TOOLS, FEAT_SYSADMIN, FEAT_SERVER, FEAT_MEDIACENTER, FEAT_ULTIMATE, FEAT_FULL_DESKTOP /* not Starter */,
-       FEAT_VIRTUAL_PC /* Apex Internal PC: Professional, Workstation, Ultimate (Milestone 34) */ };
+       FEAT_VIRTUAL_PC /* Apex Internal PC: Professional, Workstation, Ultimate (Milestone 34) */,
+       FEAT_OFFICE_BUILTIN /* Apex Office installed with the system: Ultimate, Business */,
+       FEAT_ENTERPRISE /* Remote Desktop and the IT tools */,
+       FEAT_LOCKED_LOOK /* Enterprise: the logo background, always */,
+       FEAT_EMBEDDED /* the Theater POS sample, the lean install */,
+       FEAT_PLAIN_SCREENS /* the plain boot screen and the Login Box only: Server, Enterprise, Business, Embedded */,
+       FEAT_NOT_EMBEDDED /* the extras Embedded leaves out: ApexZIP, Game Controllers, Speech */ };
 VOID ShLoadDiscEdition(VOID);
 int  ShCheckProductKeyEx(PCSTR Key, int *Arch);  /* the edition and its architecture (ARCH_LEGACY: a key from before Milestone 20) */
 int     ShEffectiveEdition(VOID);
@@ -871,6 +881,7 @@ enum { SP_LINES, SP_CIRCLES, SP_SQUARES, SP_NONE, SP_COUNT };
 extern const PCSTR ShStartPatterns[SP_COUNT];
 VOID    SmWin8PaintPreview(PSURFACE s, RECT r);      /* smlayout.c: a little Start screen, for Window Color */
 BOOLEAN ShMetro8(VOID);                             /* Metro Light or Dark (Windows 8's look), not Metro 2015 */
+BOOLEAN ShWallpaperLocked(VOID);                     /* shell.c: Enterprise keeps the ApexOS background (Milestone 38) */
 extern SH_APPEARANCE ShAppearance;
 extern const PCSTR ShWallPositions[5];
 PSURFACE ShBuildWallpaper(VOID);                    /* NULL = use the theme's */
@@ -929,6 +940,7 @@ typedef struct _SH_ICONS {
     PAPXIMAGE Vpc, Vpc16;                        /* Milestone 34: Apex Internal PC */
     PAPXIMAGE Clock, Clock16;                    /* Milestone 36: Date and Time */
     PAPXIMAGE Ease, Ease16;                      /* Milestone 37: Ease of Access */
+    PAPXIMAGE Pos, Pos16, Rdp, Rdp16, Inventory, Inventory16, Policy, Policy16;   /* Milestone 38: the new editions' programs */
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */
@@ -1099,6 +1111,19 @@ BOOLEAN  ShAccessKey(USHORT Code, BOOLEAN E0, BOOLEAN Ctrl, BOOLEAN Shift);
 BOOLEAN  ShAccessSetting(PCSTR Key, PCSTR Value);
 ULONG    ShAccessWriteSettings(PCHAR Out, ULONG Size);
 VOID     ShInjectKey(USHORT Code, BOOLEAN E0, BOOLEAN Up);     /* shell.c: a key as if typed (On-Screen Keyboard) */
+VOID     ShInjectMouse(LONG X, LONG Y, ULONG Buttons, SHORT Wheel);   /* shell.c: the pointer, for Remote Desktop */
+/* Remote Desktop (rdp.c, ApexOS Enterprise, Milestone 38) */
+#define  RDP_PORT 3390
+extern SHWINDOW RdpWindow;
+VOID     RdpInitialize(VOID);
+VOID     RdpStartHost(VOID);                        /* at startup: listens if "Allow remote connections" is on */
+BOOLEAN  RdpPumpInput(VOID);                        /* the shell's loop: a remote user's input, injected */
+/* the IT tools (ittools.c, ApexOS Enterprise) and Theater POS (pos.c, ApexOS Embedded) */
+extern SHWINDOW InventoryWindow, PolicyWindow, PosWindow;
+VOID     ItToolsInitialize(VOID);
+VOID     PosInitialize(VOID);
+BOOLEAN  ShPolicyAllows(const SH_PROGRAM *p);       /* Policy Editor's restrictions for standard users */
+BOOLEAN  ShPolicyBlocksRun(VOID);
 /* autoplay.c, firewall.c (Milestone 38) */
 BOOLEAN  ShReadAutorun(WCHAR Letter, PWCHAR Program, ULONG Chars, PCHAR Label, ULONG LabelSize);
 BOOLEAN  ShRunAutorun(WCHAR Letter);

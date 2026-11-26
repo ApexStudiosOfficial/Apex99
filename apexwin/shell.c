@@ -450,7 +450,8 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.FDesktop, &ShIcons.FDesktop16, &ShIcons.FDownloads, &ShIcons.FDownloads16, &ShIcons.FDocuments, &ShIcons.FDocuments16,
                            &ShIcons.FMusic, &ShIcons.FMusic16, &ShIcons.FPictures, &ShIcons.FPictures16, &ShIcons.FVideos, &ShIcons.FVideos16,
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
-                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16, &ShIcons.Ease, &ShIcons.Ease16 };
+                           &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16, &ShIcons.Ease, &ShIcons.Ease16,
+                           &ShIcons.Pos, &ShIcons.Pos16, &ShIcons.Rdp, &ShIcons.Rdp16, &ShIcons.Inventory, &ShIcons.Inventory16, &ShIcons.Policy, &ShIcons.Policy16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -462,7 +463,8 @@ static VOID ShLoadIcons(VOID)
                                     L"GARBAGE", L"GARB16", L"GARBFULL", L"GARBF16", L"PAINT", L"PAINT16", L"CARDS", L"CARDS16", L"MEDIA", L"MEDIA16", L"PINBALL", L"PINB16", L"PHOTOS", L"PHOT16", L"FLOPPY", L"FLOP16", L"USBDRV", L"USB16",
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
-                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16", L"EASE", L"EASE16" };
+                                    L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16", L"EASE", L"EASE16",
+                                    L"POS", L"POS16", L"RDP", L"RDP16", L"INVENT", L"INVEN16", L"POLICY", L"POLIC16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {
@@ -793,11 +795,38 @@ ULONG ShWallPictureTheme(ULONG Slot)
     return 0;
 }
 
-static PSURFACE ShLoadWallpaper(ULONG Index)
+/* a picture filling the screen, cropping what doesn't fit (the pictures are 16:9, screens often 4:3) */
+static PSURFACE LoadFillPicture(PCWSTR Path)
 {
     PVOID data;
     ULONG size;
     PSURFACE wp = NULL;
+    if (NT_SUCCESS(IoReadWholeFile(Path, &data, &size))) {
+        LONG sw, sh;
+        if (ImgBitmapSize(data, size, &sw, &sh) && sw > 0 && sh > 0) {
+            LONG tw, th;
+            if ((LONGLONG)W * sh > (LONGLONG)H * sw) { tw = W; th = (LONG)((LONGLONG)sh * W / sw); }
+            else { th = H; tw = (LONG)((LONGLONG)sw * H / sh); }
+            PSURFACE pic = ImgDecodeBitmapScaled(data, size, MAX(tw, W), MAX(th, H));
+            if (pic) {
+                wp = GdiCreateSurface(W, H);
+                if (wp) GdiBlit(wp, (W - MAX(tw, W)) / 2, (H - MAX(th, H)) / 2, pic);
+                GdiFreeSurface(pic);
+            }
+        }
+        if (!wp) wp = ImgDecodeBitmapScaled(data, size, W, H);
+        ExFreePool(data);
+    }
+    return wp;
+}
+
+/* ApexOS Enterprise (Milestone 38): the ApexOS logo background, whatever the theme or Desktop Background */
+BOOLEAN ShWallpaperLocked(VOID) { return ShEditionHas(FEAT_LOCKED_LOOK); }
+
+static PSURFACE ShLoadWallpaper(ULONG Index)
+{
+    PSURFACE wp = NULL;
+    if (ShWallpaperLocked() && (wp = LoadFillPicture(L"\\SystemRoot\\WEB\\EDITION.JPG"))) return wp;
     if (!ShThemes[Index].Wallpaper) {                            /* Classic: the plain teal desktop */
         wp = GdiCreateSurface(W, H);
         if (!wp) return NULL;
@@ -816,23 +845,7 @@ static PSURFACE ShLoadWallpaper(ULONG Index)
             }
         return wp;
     }
-    if (NT_SUCCESS(IoReadWholeFile(ShThemes[Index].Wallpaper, &data, &size))) {
-        /* fill the screen, cropping what doesn't fit (the pictures are 16:9, screens often 4:3) */
-        LONG sw, sh;
-        if (ImgBitmapSize(data, size, &sw, &sh) && sw > 0 && sh > 0) {
-            LONG tw, th;
-            if ((LONGLONG)W * sh > (LONGLONG)H * sw) { tw = W; th = (LONG)((LONGLONG)sh * W / sw); }
-            else { th = H; tw = (LONG)((LONGLONG)sw * H / sh); }
-            PSURFACE pic = ImgDecodeBitmapScaled(data, size, MAX(tw, W), MAX(th, H));
-            if (pic) {
-                wp = GdiCreateSurface(W, H);
-                if (wp) GdiBlit(wp, (W - MAX(tw, W)) / 2, (H - MAX(th, H)) / 2, pic);
-                GdiFreeSurface(pic);
-            }
-        }
-        if (!wp) wp = ImgDecodeBitmapScaled(data, size, W, H);
-        ExFreePool(data);
-    }
+    wp = LoadFillPicture(ShThemes[Index].Wallpaper);
     if (!wp && Index == 0) wp = ImgLoadBitmapScaled("\\APEX\\WEB\\AURORA.BMP", W, H);   /* boot copy */
     if (!wp) {
         const APX_THEME *t = &ShThemes[Index];
@@ -883,7 +896,7 @@ static BOOLEAN InstallWallpaper(PSURFACE wp, BOOLEAN Animate)
 /* the wallpaper as Desktop Background says, or the theme's own */
 static PSURFACE CurrentWallpaper(VOID)
 {
-    PSURFACE wp = ShBuildWallpaper();
+    PSURFACE wp = ShWallpaperLocked() ? NULL : ShBuildWallpaper();
     return wp ? wp : ShLoadWallpaper(ShSettings.Theme);
 }
 
@@ -3423,9 +3436,12 @@ VOID ShLeaveSetupMode(VOID)
 {
     if (!ShSetupMode) return;
     ShSetupMode = FALSE;
+    /* the disc's edition may not have Setup's Fluent (Server, Embedded: Classic) */
+    if (!ShThemeAllowed(ShSettings.Theme)) ShApplyTheme(ShFirstAllowedTheme(ShEffectiveEdition()), FALSE);
     ShApplyAppearance(TRUE);                     /* the real wallpaper */
     ReloadDesktop();
     ShInvalidate(MakeRect(0, 0, W, H));
+    ShRunStartupFolders();                       /* "Try ApexOS" reaches the desktop too: the Startup folders (Milestone 38) */
 }
 
 static VOID SelectDeskByName(PCWSTR Name)
@@ -4137,6 +4153,28 @@ VOID ShInjectKey(USHORT Code, BOOLEAN E0, BOOLEAN Up)
 {
     KEYBOARD_INPUT_DATA k = { 0, Code, (USHORT)((Up ? KEY_BREAK : 0) | (E0 ? KEY_E0 : 0)), 0, 0 };
     HandleKey(&k);
+}
+
+static VOID HandleMouse(PMOUSE_INPUT_DATA m);
+/* Remote Desktop (Milestone 38): the pointer at (X, Y) with these buttons down (bit 0 left, 1 right,
+   2 middle), and the wheel, as if from the mouse */
+VOID ShInjectMouse(LONG X, LONG Y, ULONG Buttons, SHORT Wheel)
+{
+    static ULONG was;
+    MOUSE_INPUT_DATA m;
+    memset(&m, 0, sizeof(m));
+    m.Flags = MOUSE_MOVE_ABSOLUTE;
+    m.LastX = (LONG)((ULONGLONG)CLAMP(X, 0, W - 1) * 0xFFFF / (ULONG)MAX(W - 1, 1));
+    m.LastY = (LONG)((ULONGLONG)CLAMP(Y, 0, H - 1) * 0xFFFF / (ULONG)MAX(H - 1, 1));
+    static const USHORT down[3] = { MOUSE_LEFT_BUTTON_DOWN, MOUSE_RIGHT_BUTTON_DOWN, MOUSE_MIDDLE_BUTTON_DOWN };
+    for (int b = 0; b < 3; b++) {
+        ULONG bit = 1u << b;
+        if ((Buttons & bit) && !(was & bit)) m.ButtonFlags |= down[b];
+        else if (!(Buttons & bit) && (was & bit)) m.ButtonFlags |= (USHORT)(down[b] << 1);
+    }
+    was = Buttons;
+    if (Wheel) { m.ButtonFlags |= MOUSE_WHEEL; m.ButtonData = Wheel; }
+    HandleMouse(&m);
 }
 
 static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
@@ -5203,6 +5241,7 @@ VOID ShLogonFinished(int Account)
     ShCrashNoticeAfterLogon();
     ShRestoreNoticeAfterLogon();
     ShRestoreWeeklyPoint();
+    ShRunStartupFolders();                        /* the Startup folders (Milestone 38) */
 }
 
 /* First Boot, before Ultimate's extras are set up: the new account's folders, so their Start menu
@@ -5577,6 +5616,9 @@ VOID DesktopThread(PVOID Context)
     MediaCenterInitialize();
     ServerInitialize();
     SysAdminInitialize();
+    RdpInitialize();                                  /* Milestone 38: Enterprise's and Embedded's programs */
+    ItToolsInitialize();
+    PosInitialize();
     ShSoundsInitialize();
     ShRegisterWindow(&DrivePropsWindow);
     ShRegisterWindow(&FilePropsWindow);
@@ -5630,8 +5672,13 @@ VOID DesktopThread(PVOID Context)
     ShRegisterWindow(&SysCheckWindow);
     ShRegisterWindow(&ServerManagerWindow);
     ShRegisterWindow(&SysAdminWindow);
+    ShRegisterWindow(&RdpWindow);
+    ShRegisterWindow(&InventoryWindow);
+    ShRegisterWindow(&PolicyWindow);
+    ShRegisterWindow(&PosWindow);
     ShRegisterWindow(&ServerConnectWindow);
     if (!FromDisc && ShEffectiveEdition() == ED_SERVER) ServerStartRoles();   /* ApexOS Server: the roles start with it */
+    RdpStartHost();                                   /* Enterprise: Remote Desktop, if it's allowed */
     HalQueryRealTimeClock(&Now);
 
     /* the saved screen resolution (the boot screens run at the loader's 1024 x 768) */
@@ -5698,6 +5745,7 @@ VOID DesktopThread(PVOID Context)
     HwCursorSync();
     PresentRect(MakeRect(0, 0, W, H));
     DbgPrint("Desktop: ready, theme \"%s\"\n", ShThemes[ShSettings.Theme].Name);
+    if (!ShSetupMode && !LogonActive) ShRunStartupFolders();   /* signed in automatically (or no accounts): the Startup folders now */
     if (ShAccelerate3d && !Vid3dEnableDesktop(TRUE, (ULONG)W, (ULONG)H)) DbgPrint("Desktop: 3D: %s\n", Vid3dStatus());
 
     KEYBOARD_INPUT_DATA kbuf[16];
@@ -5795,6 +5843,7 @@ VOID DesktopThread(PVOID Context)
         }
         if (Asleep) continue;
         NarratorPoll();                                 /* what changed on the screen, read out (Milestone 37) */
+        if (RdpPumpInput()) input = TRUE;               /* Remote Desktop's pointer and keys (Milestone 38) */
         {
             static BOOLEAN wasAnimating;
             BOOLEAN animating = MenuAnimating();

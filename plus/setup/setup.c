@@ -92,7 +92,9 @@ static VOID Scan(VOID)
             it->Have = Exists(p) && ShProductInstalled("Apex Plus") ? HAVE_PLUS : HAVE_NO;
         }
         /* ApexOS Starter (Milestone 30) keeps to Fluent Light and Dark: no themes, no Theme Creator */
-        if ((i == IT_THEMES || i == IT_THEMECREATOR) && ShEffectiveEdition() == ED_STARTER) it->Have = HAVE_NOTHERE;
+        /* ...and Enterprise and Embedded (Milestone 38) have their themes set */
+        int ed = ShEffectiveEdition();
+        if ((i == IT_THEMES || i == IT_THEMECREATOR) && (ed == ED_STARTER || ed == ED_ENTERPRISE || ed == ED_EMBEDDED)) it->Have = HAVE_NOTHERE;
         it->Want = it->Have == HAVE_NO;
     }
 }

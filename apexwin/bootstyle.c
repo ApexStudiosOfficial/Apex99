@@ -63,7 +63,7 @@ static NTSTATUS WriteIni(BOOLEAN Box, ULONG Boot, ULONG Login)
 /* ApexOS Server always asks with the Login Box, like Windows Server, and has its own boot screen */
 BOOLEAN ShLogonBoxStyle(VOID)
 {
-    if (ShEffectiveEdition() == ED_SERVER) return TRUE;
+    if (ShEditionHas(FEAT_PLAIN_SCREENS)) return TRUE;
     BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return b;
 }
 ULONG ShBootScreenStyle(VOID) { BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return x; }
@@ -83,7 +83,7 @@ ULONG ShLoginScreenStyle(VOID)
 }
 
 NTSTATUS ShSetLogonBoxStyle(BOOLEAN Box) { BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return WriteIni(Box, x, y); }
-NTSTATUS ShSetLoginScreenStyle(ULONG Style) { if (ShEffectiveEdition() == ED_SERVER) return STATUS_NOT_SUPPORTED; BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return WriteIni(b, x, MIN(Style, (ULONG)SCREEN_MATCH)); }
+NTSTATUS ShSetLoginScreenStyle(ULONG Style) { if (ShEditionHas(FEAT_PLAIN_SCREENS)) return STATUS_NOT_SUPPORTED; BOOLEAN b; ULONG x, y; ReadIni(&b, &x, &y); return WriteIni(b, x, MIN(Style, (ULONG)SCREEN_MATCH)); }
 
 /* ------------------------------------------------------------ the boot files */
 #define LDR_LBA         1           /* as Setup lays them out (setup.c) */
@@ -156,7 +156,7 @@ out:
 /* STATUS_NOT_FOUND: saved, but this computer doesn't start from an installed ApexOS on disk 0 */
 NTSTATUS ShSetBootScreenStyle(ULONG Style)
 {
-    if (ShEffectiveEdition() == ED_SERVER) return STATUS_NOT_SUPPORTED;
+    if (ShEditionHas(FEAT_PLAIN_SCREENS)) return STATUS_NOT_SUPPORTED;
     BOOLEAN b;
     ULONG x, y;
     Style = MIN(Style, BOOT_STYLES - 1u);

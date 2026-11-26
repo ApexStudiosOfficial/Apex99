@@ -47,6 +47,11 @@ static const SH_PROGRAM BuiltIn[] = {
     { "SysAdmin Console", "sysadmin.exe", "Look after ApexOS Servers on your network: roles, events, sessions, restart", &ShIcons.SysAdmin, &SysAdminWindow, NULL, PC_SYSTEM, FALSE },
     { "Apex Server Connect", "srvconnect.exe", "Open an ApexOS Server's shared folders: browse, download and upload", &ShIcons.Connect, &ServerConnectWindow, NULL, PC_MAIN, FALSE },
     { "Get Apex Live", "livesetup", "Film Editor, Slideshow, Journal Writer, Chat and more: pick the ones you want", &ShIcons.Setup, NULL, OpenLiveSetup, PC_ACCESSORIES, FALSE },
+    /* Milestone 38: ApexOS Enterprise's and Embedded's */
+    { "Remote Desktop Connection", "mstsc.exe", "See and use another ApexOS Enterprise computer's desktop over the network", &ShIcons.Rdp, &RdpWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "System Inventory", "inventory.exe", "This computer's hardware, programs and settings, as a report for IT", &ShIcons.Inventory, &InventoryWindow, NULL, PC_SYSTEM, FALSE },
+    { "Policy Editor", "gpedit.msc", "Turn off things standard users may not use: Command Prompt, Control Panel, Run...", &ShIcons.Policy, &PolicyWindow, NULL, PC_SYSTEM, FALSE },
+    { "Theater POS", "theaterpos.exe", "Sell movie tickets and snacks: ApexOS Embedded's sample point of sale", &ShIcons.Pos, &PosWindow, NULL, PC_MAIN, FALSE },
     { "Install ApexOS", "setup.exe", "Put ApexOS on this computer's hard disk", &ShIcons.Setup, &SetupWindow, NULL, PC_SYSTEM, TRUE },
     /* settings pages */
     { "Personalization", "personalize", "Themes: pictures, colours and sounds together", &ShIcons.CPanel, &PersonalizeWindow, NULL, PC_CONTROL, FALSE },
@@ -110,6 +115,9 @@ static int ProgramFeature(const SH_PROGRAM *p)
         { "sysadmin.exe", FEAT_SYSADMIN }, { "srvconnect.exe", FEAT_SYSADMIN },
         { "servermanager.exe", FEAT_SERVER }, { "ehshell.exe", FEAT_MEDIACENTER },
         { "themecreator.exe", FEAT_ULTIMATE }, { "vpc.exe", FEAT_VIRTUAL_PC },
+        { "mstsc.exe", FEAT_ENTERPRISE }, { "inventory.exe", FEAT_ENTERPRISE }, { "gpedit.msc", FEAT_ENTERPRISE },
+        { "theaterpos.exe", FEAT_EMBEDDED },
+        { "apexzip.exe", FEAT_NOT_EMBEDDED }, { "joy.cpl", FEAT_NOT_EMBEDDED }, { "sapi.cpl", FEAT_NOT_EMBEDDED },
     };
     if (!p->Exe || p->Path) return -1;
     for (ULONG i = 0; i < ARRAYSIZE(map); i++) if (!_stricmp(p->Exe, map[i].Exe)) return map[i].Feature;
@@ -174,6 +182,7 @@ VOID ShLaunchProgram(const SH_PROGRAM *p)
     if (!p) return;
     /* Family Controls: blocked programs, and games above the rating allowed */
     if (!FamilyAllowed && !FamilyMayRun(p->Name, p->Category == PC_GAMES, LaunchAllowed, (PVOID)p)) return;
+    if (!ShPolicyAllows(p)) return;                 /* Policy Editor (ApexOS Enterprise, Milestone 38) */
     ULONG i = (ULONG)(p - ShPrograms);
     if (i < ShProgramCount && ShProgramUses[i] < 1000000) ShProgramUses[i]++;
     WCHAR home[260];

@@ -1180,6 +1180,99 @@ def icon_connect(N=256):
     return im
 
 
+def icon_pos(N=256):
+    """Theater POS (Milestone 38): a cinema ticket, red with a torn stub, in front of a small till"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    s = N / 48
+    # the till behind, top right
+    m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([20*s, 6*s, 44*s, 30*s], radius=2*s, fill=255)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 90))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 6*s, N, 30*s), (110, 118, 134, 255), (54, 60, 74, 255), m))
+    d = ImageDraw.Draw(im)
+    d.rectangle([24*s, 10*s, 40*s, 17*s], fill=(120, 220, 150, 255))
+    for k in range(3):
+        d.rectangle([24*s + k*6*s, 20*s, 28*s + k*6*s, 23*s], fill=(200, 206, 216, 255))
+    # the ticket
+    m = Image.new('L', (N, N), 0)
+    dm = ImageDraw.Draw(m)
+    dm.rounded_rectangle([3*s, 18*s, 36*s, 42*s], radius=2*s, fill=255)
+    for cy in (30*s,):
+        dm.ellipse([0.5*s, cy - 3*s, 6*s, cy + 3*s], fill=0)
+        dm.ellipse([33*s, cy - 3*s, 39*s, cy + 3*s], fill=0)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 100))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 18*s, N, 42*s), (236, 70, 70, 255), (170, 24, 40, 255), m))
+    d = ImageDraw.Draw(im)
+    for y in range(int(19*s), int(42*s), max(1, int(2.6*s))):     # the perforation
+        d.rectangle([26*s, y, 26.8*s, y + 1.2*s], fill=(255, 230, 230, 255))
+    d.rounded_rectangle([8*s, 24*s, 22*s, 27*s], radius=s, fill=(255, 240, 240, 255))
+    d.rounded_rectangle([8*s, 31*s, 19*s, 33.5*s], radius=s, fill=(255, 200, 200, 255))
+    d.rounded_rectangle([8*s, 36*s, 21*s, 38.5*s], radius=s, fill=(255, 200, 200, 255))
+    d.polygon([(29*s, 26*s), (34*s, 30*s), (29*s, 34*s)], fill=(255, 235, 235, 255))   # a play mark on the stub
+    return im
+
+
+def icon_rdp(N=256):
+    """Remote Desktop Connection (Milestone 38): two screens, the far one small, joined by a blue arrow"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    s = N / 48
+    def screen(im, x0, y0, x1, y1, top, bottom):
+        m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([x0, y0, x1, y1], radius=2*s, fill=255)
+        im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 100))
+        im = Image.alpha_composite(im, _grad_fill(N, (0, y0, N, y1), (210, 216, 226, 255), (130, 138, 152, 255), m))
+        d = ImageDraw.Draw(im)
+        d.rectangle([x0 + 2*s, y0 + 2*s, x1 - 2*s, y1 - 2*s], fill=top)
+        d.rectangle([x0 + 2*s, (y0 + y1) / 2, x1 - 2*s, y1 - 2*s], fill=bottom)
+        return im
+    im = screen(im, 22*s, 3*s, 45*s, 21*s, (90, 170, 240, 255), (40, 110, 200, 255))
+    im = screen(im, 2*s, 18*s, 32*s, 41*s, (90, 170, 240, 255), (30, 90, 180, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle([14*s, 41*s, 20*s, 44*s], fill=(120, 128, 142, 255))
+    d.rounded_rectangle([9*s, 44*s, 25*s, 46*s], radius=s, fill=(100, 108, 122, 255))
+    w = max(1, int(2.4*s))
+    d.line([(26*s, 26*s), (36*s, 26*s), (36*s, 22*s)], fill=(255, 255, 255, 255), width=w + int(1.6*s))
+    d.line([(26*s, 26*s), (36*s, 26*s), (36*s, 22*s)], fill=(40, 200, 120, 255), width=w)
+    d.polygon([(32*s, 23*s), (36*s, 18*s), (40*s, 23*s)], fill=(40, 200, 120, 255))
+    return im
+
+
+def icon_inventory(N=256):
+    """System Inventory (Milestone 38): a clipboard with a checklist in front of a small computer"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    s = N / 48
+    m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([9*s, 5*s, 39*s, 44*s], radius=2*s, fill=255)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 100))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 5*s, N, 44*s), (196, 150, 96, 255), (140, 96, 50, 255), m))
+    d = ImageDraw.Draw(im)
+    d.rectangle([12*s, 10*s, 36*s, 41*s], fill=(252, 252, 248, 255))
+    d.rounded_rectangle([17*s, 3*s, 31*s, 9*s], radius=s, fill=(150, 158, 172, 255), outline=(90, 96, 110, 255), width=max(1, int(0.6*s)))
+    for k in range(4):
+        y = 15*s + k*6.5*s
+        d.rectangle([15*s, y, 18.5*s, y + 3.5*s], outline=(60, 120, 200, 255), width=max(1, int(0.7*s)))
+        d.line([(15.6*s, y + 1.8*s), (16.8*s, y + 3*s), (18.6*s, y)], fill=(30, 160, 70, 255), width=max(1, int(0.9*s)))
+        d.rectangle([21*s, y + 1*s, (33 - 3*(k % 2))*s, y + 2.4*s], fill=(150, 160, 176, 255))
+    return im
+
+
+def icon_policy(N=256):
+    """Policy Editor (Milestone 38): a document with a blue shield and a tick on it"""
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
+    s = N / 48
+    m = Image.new('L', (N, N), 0); ImageDraw.Draw(m).rounded_rectangle([6*s, 3*s, 34*s, 42*s], radius=2*s, fill=255)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 90))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 3*s, N, 42*s), (255, 255, 255, 255), (222, 228, 236, 255), m))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([6*s, 3*s, 34*s, 42*s], radius=2*s, outline=(130, 140, 156, 255), width=max(1, int(0.7*s)))
+    for k in range(5):
+        d.rectangle([10*s, (9 + k*5)*s, (28 - 4*(k % 2))*s, (10.6 + k*5)*s], fill=(170, 180, 196, 255))
+    m = Image.new('L', (N, N), 0)
+    ImageDraw.Draw(m).polygon([(32*s, 20*s), (45*s, 24*s), (44*s, 34*s), (32*s, 45*s), (20*s, 34*s), (19*s, 24*s)], fill=255)
+    im = Image.alpha_composite(im, _shadow(m, N, (0, int(1.5*s)), int(2*s), 110))
+    im = Image.alpha_composite(im, _grad_fill(N, (0, 20*s, N, 45*s), (80, 150, 240, 255), (30, 80, 180, 255), m))
+    d = ImageDraw.Draw(im)
+    d.line([(25.5*s, 32*s), (30*s, 37*s), (38.5*s, 27*s)], fill=(255, 255, 255, 255), width=max(1, int(2.4*s)))
+    return im
+
+
 def icon_mediacenter(N=256):
     """Apex Media Center: a round green button with a white play mark, like Media Center's"""
     im = Image.new('RGBA', (N, N), (0, 0, 0, 0))
@@ -1242,7 +1335,9 @@ def make_icons(root):
                      (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
                      (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
                      (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16'),
-                     (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16'), (icon_ease, 'EASE', 'EASE16')):
+                     (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16'), (icon_ease, 'EASE', 'EASE16'),
+                     (icon_pos, 'POS', 'POS16'), (icon_rdp, 'RDP', 'RDP16'), (icon_inventory, 'INVENT', 'INVEN16'),
+                     (icon_policy, 'POLICY', 'POLIC16')):
         big = fn()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))

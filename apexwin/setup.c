@@ -82,7 +82,14 @@ static int SetupEdition(VOID);
 static BOOLEAN NotInEdition(int i);
 /* Apex Office and Apex Games: only ApexOS Ultimate's disc has them */
 static BOOLEAN UltimateMissing(int i);
-static BOOLEAN NotInEdition(int i) { return (KeyEdition == ED_SERVER && i >= 1 && i <= 4) || UltimateMissing(i); }
+/* Embedded (Milestone 38) leaves out everything but the core: Paint, Browser, Media, Games,
+   the pictures, sounds and voices */
+static BOOLEAN NotInEdition(int i)
+{
+    return (KeyEdition == ED_SERVER && i >= 1 && i <= 4) || (KeyEdition == ED_EMBEDDED && i >= 1 && i <= 7) || UltimateMissing(i);
+}
+/* an extra this edition builds in: Apex Office on Ultimate and Business, Apex Games on Ultimate */
+static BOOLEAN ExtraAllowed(int i);
 
 /* why a good key doesn't fit this disc */
 static VOID KeyWrongText(PCHAR b, ULONG Size)
@@ -523,7 +530,19 @@ static ULONGLONG MeasureTree(PCWSTR Dir, ULONG Depth)
     return total;
 }
 
-static BOOLEAN UltimateMissing(int i) { return Features[i].Ultimate && (KeyEdition != ED_ULTIMATE || !FeatOnDisc[i]); }
+static BOOLEAN ExtraAllowed(int i)
+{
+    if (!Features[i].Ultimate) return TRUE;
+    if (KeyEdition == ED_ULTIMATE) return TRUE;
+    return KeyEdition == ED_BUSINESS && !_stricmp(Features[i].Key, "Office");
+}
+static BOOLEAN UltimateMissing(int i) { return Features[i].Ultimate && (!ExtraAllowed(i) || !FeatOnDisc[i]); }
+static int LastShownFeature(VOID)
+{
+    int last = 0;
+    for (int i = 0; i < FEATURE_COUNT; i++) if (ExtraAllowed(i)) last = i;
+    return last;
+}
 static BOOLEAN FeatWanted(int i) { return (FeatOn[i] || Features[i].Required) && !NotInEdition(i); }
 /* the page after Features: icons for Apex Office and Apex Games on the desktop? */
 static BOOLEAN IconsPage(VOID)
@@ -1108,7 +1127,8 @@ static VOID InstallWork(VOID)
     /* installed from the Full disc with an edition's key: that edition's own wallpaper (the Full disc
        carries all of them in \APEX\WEB\EDITIONS; an edition disc has only its own, already copied) */
     if (KeyEdition >= 0 && KeyEdition < ED_COUNT) {
-        static const PCWSTR files[ED_COUNT] = { L"HOME", L"PRO", L"WORKSTN", L"SERVER", L"MEDIACTR", L"ULTIMATE", L"STARTER" };
+        static const PCWSTR files[ED_COUNT] = { L"HOME", L"PRO", L"WORKSTN", L"SERVER", L"MEDIACTR", L"ULTIMATE", L"STARTER",
+                                                L"ENTERPR", L"BUSINESS", L"EMBEDDED" };
         static const PCWSTR ext[2] = { L".JPG", L".AIM" }, dst[2] = { L"\\WEB\\EDITION.JPG", L"\\WEB\\EDTHUMB.AIM" };
         for (int i = 0; i < 2; i++) {
             WCHAR from[96], to[300];
@@ -1576,6 +1596,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     KeyEdition == ED_MEDIACENTER ? "Media Center: everything in Professional, plus Apex Media Center for your pictures, music and videos on the big screen." :
                     KeyEdition == ED_ULTIMATE ? "Ultimate: everything in Home and Professional, plus Apex Media Center, and Apex Office and Apex Games built in." :
                     KeyEdition == ED_STARTER ? "Starter: the essentials - Apex Thundershock, Paint, Media Player, Solitaire and Minesweeper, Notepad and Apex Security - in Fluent Light or Dark." :
+                    KeyEdition == ED_ENTERPRISE ? "Enterprise: everything in Professional and Workstation, plus Remote Desktop and the IT tools, managed for your organization: Fluent and Classic, and the ApexOS background." :
+                    KeyEdition == ED_BUSINESS ? "Business: everything in Professional and Workstation, plus Apex Office built in." :
+                    KeyEdition == ED_EMBEDDED ? "Embedded: a lean ApexOS for tills, kiosks and signs - the core, Notepad, Command Prompt and the Theater POS sample, in Classic." :
                     "Server: Server Manager (file sharing, a web server and remote administration), Administrative Tools and the SysAdmin tools. "
                     "No games, Paint, Photos, Media Player or browser.", TEXT);
         } else if (n == 25 && KeyWrongDisc) {
@@ -1663,12 +1686,13 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         Title(s, r, "Choose what to install");
         for (int i = 0; i < FEATURE_COUNT; i++) {
             RECT f = FeatRect(c, i);
-            if (Features[i].Ultimate && KeyEdition != ED_ULTIMATE) continue;     /* only Ultimate shows them */
+            if (!ExtraAllowed(i)) continue;                 /* only Ultimate (and Business, Apex Office) shows them */
             BOOLEAN on = FeatWanted(i), fixed = Features[i].Required || NotInEdition(i);
             Select(s, f, FALSE, w->Hot == E_FEAT + i && !fixed);
             Check(s, f.left + 8, f.top + 9, on, w->Hot == E_FEAT + i, !fixed);
             FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 21, Features[i].Name, fixed ? DIM : INK);
-            FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, !NotInEdition(i) ? Features[i].Description : Features[i].Ultimate ? "Not on this disc" : "Not in ApexOS Server",
+            FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, !NotInEdition(i) ? Features[i].Description : Features[i].Ultimate ? "Not on this disc" :
+                        KeyEdition == ED_EMBEDDED ? "Not in ApexOS Embedded" : "Not in ApexOS Server",
                         NotInEdition(i) ? DIM : TEXT, f.right - f.left - 330);
             if (FeatBytes[i]) SizeText(b, sizeof(b), FeatBytes[i]);
             else strcpy(b, "built in");
@@ -1677,13 +1701,15 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         CHAR sz[24];
         SizeText(sz, sizeof(sz), NeededBytes());
         _snprintf(b, sizeof(b), "Space needed: %s. The programs you leave out don't show up on the Start menu.", sz);
-        FontDraw(s, Apxw.FontSmall, r.left, FeatRect(c, KeyEdition == ED_ULTIMATE ? FEATURE_COUNT - 1 : FEATURE_COUNT - 3).bottom + 20, b, DIM);
+        FontDraw(s, Apxw.FontSmall, r.left, FeatRect(c, LastShownFeature()).bottom + 20, b, DIM);
         break;
     }
     case PG_ICONS: {
         Title(s, r, "Desktop icons");
-        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, "ApexOS Ultimate sets up the extras you picked while it finishes installing, so "
-                "they're ready the first time you sign in. Should their icons be on the desktop too? They're always on the Start menu.", TEXT);
+        _snprintf(b, sizeof(b), "ApexOS %s sets up the extras you picked while it finishes installing, so "
+                  "they're ready the first time you sign in. Should their icons be on the desktop too? They're always on the Start menu.",
+                  KeyEdition >= 0 ? ShEditionNames[KeyEdition] : "Ultimate");
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, b, TEXT);
         for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
             if (!Features[i].Ultimate || !FeatWanted(i)) continue;
             RECT f = MakeRect(r.left, r.top + 110 + row++ * 40, r.right - r.left, 34);
@@ -1934,8 +1960,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     }
     case PG_FB_EXTRAS: {
         Title(s, r, "Finishing installation");
-        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, "Setup is installing the extras that come with ApexOS Ultimate. "
-                "This takes a few minutes; your computer may seem to pause.", TEXT);
+        _snprintf(b, sizeof(b), "Setup is installing the extras that come with %s. This takes a few minutes; your computer may seem to pause.",
+                  ShEditionName());
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, b, TEXT);
         for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
             if (!ExtraPending[i]) continue;
             LONG y = r.top + 120 + row++ * 34;
@@ -2060,7 +2087,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         if (NewOpen) { HIT(SizeRect(c), E_SIZE); HIT(ApplyRect(c), E_APPLY); HIT(CancelNewRect(c), E_CANCELNEW); }
         for (int i = 0; i < 3; i++) HIT(FsRect(c, i), E_FS_FAT32 + i);
         break;
-    case PG_FEATURES: for (int i = 0; i < FEATURE_COUNT; i++) if (!Features[i].Ultimate || KeyEdition == ED_ULTIMATE) HIT(FeatRect(c, i), E_FEAT + i); break;
+    case PG_FEATURES: for (int i = 0; i < FEATURE_COUNT; i++) if (ExtraAllowed(i)) HIT(FeatRect(c, i), E_FEAT + i); break;
     case PG_ICONS: {
         RECT r = ContentRect(c);
         for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
@@ -2412,6 +2439,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
             KeyWrongDisc = KeyEdition != ED_NONE && (KeyFoundArch == ARCH_LEGACY ? ShDiscArch != ARCH_X86 || (KeyEdition == ED_SERVER) != ShServerDisc : KeyFoundArch != ShDiscArch);
         if (KeyWrongDisc) KeyEdition = ED_NONE;
         if (KeyEdition == ED_SERVER) for (int i = 1; i <= 4; i++) FeatOn[i] = FALSE;
+        if (KeyEdition == ED_EMBEDDED) for (int i = 1; i <= 7; i++) FeatOn[i] = FALSE;
         break;
     }
     case PG_LICENSE:
@@ -2618,7 +2646,7 @@ static BOOLEAN IniHas(PCSTR Text, PCSTR Key, PCSTR Item)
 static BOOLEAN FindExtras(VOID)
 {
     BOOLEAN any = FALSE;
-    if (!ShEditionHas(FEAT_ULTIMATE)) return FALSE;
+    if (!ShEditionHas(FEAT_OFFICE_BUILTIN)) return FALSE;      /* Ultimate and Business */
     PCHAR d = NULL;
     ULONG n = 0;
     if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\setup.ini", (PVOID *)&d, &n))) return FALSE;
@@ -2631,6 +2659,7 @@ static BOOLEAN FindExtras(VOID)
     for (int i = 0; i < FEATURE_COUNT; i++) {
         ExtraPending[i] = ExtraDesk[i] = FALSE;
         if (!Features[i].Ultimate || ShProductInstalled(Features[i].Product)) continue;
+        if (!ShEditionHas(FEAT_ULTIMATE) && _stricmp(Features[i].Key, "Office")) continue;   /* Business: Apex Office only */
         WCHAR p[260];
         HANDLE h;
         Join(p, L"\\SystemRoot", Features[i].Setup);

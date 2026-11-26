@@ -112,14 +112,15 @@ static VOID AskNext(PVOID Ctx)
    question, as Windows Server does for its roles: they only listen when a role is turned on */
 static BOOLEAN OwnService(UCHAR Protocol, USHORT Port)
 {
-    return Protocol == 6 && (Port == ASP_PORT || Port == 80) && ShEditionHas(FEAT_SERVER);
+    return (Protocol == 6 && (Port == ASP_PORT || Port == 80) && ShEditionHas(FEAT_SERVER)) ||
+           (Protocol == 6 && Port == RDP_PORT && ShEditionHas(FEAT_ENTERPRISE));     /* Remote Desktop (Milestone 38) */
 }
 
 /* the network's thread, when something starts listening on a port with no rule */
 static VOID Listening(UCHAR Protocol, USHORT Port)
 {
     if (OwnService(Protocol, Port)) {
-        AddRule(Port == 80 ? "Apex Server: web server" : "Apex Server: file sharing and administration", Port, 6, TRUE);
+        AddRule(Port == RDP_PORT ? "Remote Desktop" : Port == 80 ? "Apex Server: web server" : "Apex Server: file sharing and administration", Port, 6, TRUE);
         Save();
         return;
     }

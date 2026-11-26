@@ -254,7 +254,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     static ULONGLONG lastRead;
     if (ShTicks() - lastRead > 1500) { lastRead = ShTicks(); ReadScreens(); }
     LONG sy = ScreensTop(c);
-    if (ShEffectiveEdition() == ED_SERVER) goto footer;     /* Server: the Login Box and its own boot screen, always */
+    if (ShEditionHas(FEAT_PLAIN_SCREENS)) goto footer;     /* Server, Enterprise, Business, Embedded: the Login Box and a plain boot screen, always */
     FontDraw(s, Apxw.FontUiBold, x, sy + 8, "Boot and login screens", RGB(40, 52, 68));
     LONG bw2 = FontMeasure(Apxw.FontUiBold, "Boot and login screens") + 10;
     GdiFillRect(s, MakeRect(x + bw2, sy + 3, c.right - x - 24 - bw2, 1), RGB(214, 224, 236));
@@ -320,7 +320,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     if (PtInRect(&r, x, y)) return EL_DARKAPPS;
     r = DefaultsRect(c);
     if (PtInRect(&r, x, y)) return EL_DEFAULTS;
-    if (ShEffectiveEdition() == ED_SERVER) goto links;
+    if (ShEditionHas(FEAT_PLAIN_SCREENS)) goto links;
     r = BootCombo(c);
     if (PtInRect(&r, x, y)) return EL_BOOT;
     r = LoginCombo(c);
@@ -445,7 +445,7 @@ static VOID OpenedP(PSHWINDOW w)
     Family = ThemeTab(ShSettings.Theme);        /* start on the current theme's tab */
     ReadScreens();
     /* Server has no boot and login screen section: the window is that much shorter */
-    LONG h = ShEffectiveEdition() == ED_SERVER ? 632 : 748;
+    LONG h = ShEditionHas(FEAT_PLAIN_SCREENS) ? 632 : 748;
     w->MinH = h;
     w->Rect.bottom = w->Rect.top + h;
     ScreenNote[0] = 0;

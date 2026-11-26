@@ -290,9 +290,12 @@ static VOID InstallAnswer(PVOID Ctx, int Button)
 VOID ShOpenThemeFile(PSHWINDOW Owner, PCWSTR Path)
 {
     static PCSTR const ok[] = { "OK" };
-    if (ShEffectiveEdition() == ED_SERVER) {
-        ShMessageBox(Owner, "Theme", "ApexOS Server uses the Classic theme only: custom themes can't be installed on it.",
-                     MB_ICON_WARNING, ok, 1, 0, 0, NULL, NULL);
+    int ed = ShEffectiveEdition();
+    if (ed == ED_SERVER || ed == ED_ENTERPRISE || ed == ED_EMBEDDED) {     /* their themes are set (Enterprise, Embedded: Milestone 38) */
+        CHAR t[160];
+        _snprintf(t, sizeof(t), "%s uses %s only: custom themes can't be installed on it.", ShEditionName(),
+                  ed == ED_ENTERPRISE ? "the Fluent and Classic themes" : "the Classic theme");
+        ShMessageBox(Owner, "Theme", t, MB_ICON_WARNING, ok, 1, 0, 0, NULL, NULL);
         return;
     }
     SH_THEME_DEF t;

@@ -1027,8 +1027,8 @@ static VOID CmdScreens(ARGS *A)
         Out("The shutdown screen is now %s.\n", ShExitStyleNames[ShExitStyle]);
         return;
     }
-    if (ShEffectiveEdition() == ED_SERVER) {
-        Out("ApexOS Server always starts with its own boot screen and asks you to log on with the Login Box.\n");
+    if (ShEditionHas(FEAT_PLAIN_SCREENS)) {
+        Out("%s always starts with its own plain boot screen and asks you to log on with the Login Box.\n", ShEditionName());
         return;
     }
     if (A->Count < 3) {

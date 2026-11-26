@@ -377,6 +377,27 @@ with -O3.
 - **M37**: Ease of Access: Narrator, Magnifier, high contrast and colour filters, the On-Screen
   Keyboard, scaling to 300%.
 
+### Milestone 38: Enterprise, Business and Embedded
+
+Three more editions (keys 25-36 in ProductKeys.txt; ApexOS-Organizations.zip in the release). Each
+has a plain boot screen in its colour and logs on with the Login Box only, like Server.
+
+- **ApexOS Enterprise** (purple): everything in Professional and Workstation, plus **Remote Desktop
+  Connection** (see and work another Enterprise PC's desktop over TCP port 3390, once "Allow remote
+  connections" is ticked there; `name:port` works too), **System Inventory** (a report of the
+  hardware, drives, network, programs, accounts and policies, saved or copied) and **Policy Editor**
+  (turn off the Command Prompt, Control Panel, Run, Task Manager, theme changes or games for
+  standard users). Fluent and Classic only, and the ApexOS logo background, always.
+- **ApexOS Business** (dark grey): Professional and Workstation, with Apex Office Complete built in and
+  set up while ApexOS installs, like Ultimate's.
+- **ApexOS Embedded** (red): for tills and kiosks - Classic only, no sample media, voices, Pinball,
+  Paint, browser or games, so the disc is half the size. **Theater POS** sells movie tickets and
+  snacks (cash with change, card, receipts, today's report) and is set up in Manager (PIN 1234):
+  the theater's name, colours, light or dark, tax, prices, movies, showtimes and snacks. It starts
+  by itself from the **Startup folder**: every edition now runs the shortcuts in your
+  `C:\Users\<name>\Startup` folder and in `\SystemRoot\STARTUP` when the desktop appears.
+- **ApexOS Starter**'s colour is now grey.
+
 ### Milestone 30
 
 **ApexOS Starter** (ApexOS-Starter-x86.iso and -x86-64.iso; keys 21-24 in ProductKeys.txt), like

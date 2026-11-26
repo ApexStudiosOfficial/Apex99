@@ -421,7 +421,10 @@ static ULONG EditionColor(PCSTR Name)
     if (!_stricmp(Name, "Media Center")) return RGB(0, 160, 160);
     if (!_stricmp(Name, "Server")) return RGB(150, 150, 150);
     if (!_stricmp(Name, "Ultimate")) return RGB(235, 180, 40);
-    if (!_stricmp(Name, "Starter")) return RGB(240, 120, 40);          /* Milestone 30 */
+    if (!_stricmp(Name, "Starter")) return RGB(168, 172, 178);         /* Milestone 30; grey since 38 */
+    if (!_stricmp(Name, "Enterprise")) return RGB(128, 60, 200);       /* Milestone 38 */
+    if (!_stricmp(Name, "Business")) return RGB(72, 74, 82);
+    if (!_stricmp(Name, "Embedded")) return RGB(205, 36, 44);
     return RGB(48, 110, 230);
 }
 
@@ -815,14 +818,16 @@ static VOID EightiesSplash(VOID)
 /*
  * ApexOS Server's own boot screen, plain like a server's: dark grey, the logo with "ApexOS" and
  * "Server", a thin bar with a block going back and forth, and what's being started under it.
+ * Enterprise, Business and Embedded (Milestone 38) have the same plain screen with their own
+ * name, the block in their colour.
  */
-static VOID ServerSplash(VOID)
+static VOID ServerSplash(PCSTR Edition, ULONG Block)
 {
     PSURFACE s = Apxw.Back;
     LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
     RECT full = { 0, 0, W, H };
     PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
-    LONG nw = FontMeasure(Apxw.FontDisplay, "ApexOS"), sw = FontMeasure(Apxw.FontDisplay, "Server");
+    LONG nw = FontMeasure(Apxw.FontDisplay, "ApexOS"), sw = FontMeasure(Apxw.FontDisplay, Edition);
     LONG lw = 64 + 16 + nw + 12 + sw, lx = cx - lw / 2, ly = H / 2 - 80;
     RECT bar = MakeRect(cx - 150, H / 2 + 20, 300, 8);
     RECT stage = MakeRect(0, bar.top - 4, W, 60);
@@ -830,7 +835,7 @@ static VOID ServerSplash(VOID)
     GdiGradientRect(s, full, RGB(28, 30, 34), RGB(12, 13, 15));
     if (mark) GdiDrawImageScaled(s, mark, MakeRect(lx, ly, 64, 64), 255);
     FontDraw(s, Apxw.FontDisplay, lx + 80, ly + 44, "ApexOS", RGB(240, 240, 240));
-    FontDraw(s, Apxw.FontDisplay, lx + 80 + nw + 12, ly + 44, "Server", RGB(150, 156, 166));
+    FontDraw(s, Apxw.FontDisplay, lx + 80 + nw + 12, ly + 44, Edition, RGB(150, 156, 166));
     GdiFillRect(s, MakeRect(lx, ly + 78, lw, 1), RGB(70, 74, 80));
     ApxwPresent(s, full);
     ULONGLONG start = KeQueryTickCount();
@@ -848,7 +853,7 @@ static VOID ServerSplash(VOID)
         GdiRoundFrame(s, InflateRectR(bar, 1), 0, RGB(84, 88, 96));
         LONG span = bar.right - bar.left - 60, p = (LONG)(ms / 4 % (ULONG)(2 * span));
         if (p > span) p = 2 * span - p;
-        GdiFillRect(s, MakeRect(bar.left + p, bar.top, 60, bar.bottom - bar.top), RGB(90, 140, 210));
+        GdiFillRect(s, MakeRect(bar.left + p, bar.top, 60, bar.bottom - bar.top), Block);
         CHAR t[96];
         strcpy(t, SplashText);
         LONG tw = FontMeasure(Apxw.FontUi, t);
@@ -867,9 +872,14 @@ static VOID SplashThread(PVOID Context)
     ULONG style = PreviewStyle >= 0 ? (ULONG)PreviewStyle : BootScreen();
     CHAR ed[40];
     PCSTR edition = BootEdition(ed, sizeof(ed));
-    if (edition && !_stricmp(edition, "Server") && PreviewStyle < 0) {      /* Server: its own, whatever the setting */
-        DbgPrint("Boot: boot screen Server\n");
-        ServerSplash();
+    BOOLEAN plain = edition && (!_stricmp(edition, "Server") || !_stricmp(edition, "Enterprise") || !_stricmp(edition, "Business") ||
+                                !_stricmp(edition, "Embedded"));
+    if (plain && PreviewStyle < 0) {                                         /* Server's own, whatever the setting */
+        DbgPrint("Boot: boot screen plain (%s)\n", edition);
+        ULONG c = EditionColor(edition);
+        if (!_stricmp(edition, "Server")) c = RGB(90, 140, 210);
+        else if ((GetR(c) * 30 + GetG(c) * 59 + GetB(c) * 11) / 100 < 110) c = Shade(c, 45);   /* Business's grey, lighter on the dark */
+        ServerSplash(edition, c);
         KeSetEvent(&SplashStopped, 0, FALSE);
         return;
     }

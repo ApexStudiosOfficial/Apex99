@@ -19,6 +19,13 @@ as incorrect. tools/mkkeys.py makes more ("mkkeys.py Ultimate x86-64 3").
                 and Apex Games built in.
   Starter       the essentials (Milestone 30): Apex Thundershock, Paint, Media Player,
                 Solitaire, Minesweeper, Notepad, Apex Security; Fluent Light or Dark.
+  Enterprise    for companies and their IT teams (Milestone 38): Professional and
+                Workstation, plus Remote Desktop, System Inventory and Policy Editor;
+                Fluent and Classic only, and always the ApexOS background.
+  Business      for smaller businesses: Professional and Workstation, with Apex Office
+                built in (set up while ApexOS installs, like Ultimate's).
+  Embedded      for tills, kiosks and signs: a small, quick ApexOS in Classic, with the
+                Theater POS sample, which starts by itself with the desktop.
 
 x86 keys
   1   44H7W-WXRV2-H4DWK-JV7J4-884R2   ApexOS Home          ApexOS-Home-x86.iso
@@ -50,14 +57,28 @@ Starter keys
   23  3PQ9F-393MX-Q97GJ-QX2J7-KVY4X   ApexOS Starter       ApexOS-Starter-x86-64.iso
   24  KFMRC-HHJKJ-KC276-3DCHF-VJF2X   ApexOS Starter       ApexOS-Starter-x86-64.iso
 
+Enterprise, Business and Embedded keys (Milestone 38)
+  25  DXDF2-24BKH-RCPFQ-VYBBX-DJ3WH   ApexOS Enterprise    ApexOS-Enterprise-x86.iso
+  26  XWQ2R-DR7DV-R83G8-R7PX2-GQ3G4   ApexOS Enterprise    ApexOS-Enterprise-x86.iso
+  27  FXRFC-FDW8V-MRV39-BC3T2-9K98K   ApexOS Enterprise    ApexOS-Enterprise-x86-64.iso
+  28  W347P-BW3Y4-2RWVB-JTGDC-9PCWX   ApexOS Enterprise    ApexOS-Enterprise-x86-64.iso
+  29  4WKY3-H8XD8-2G6B7-M93MB-WBM3M   ApexOS Business      ApexOS-Business-x86.iso
+  30  PVMW6-M8639-B3X7C-QJTP8-99M4K   ApexOS Business      ApexOS-Business-x86.iso
+  31  HD47M-GX2B8-H8HBF-MW33D-9DYVJ   ApexOS Business      ApexOS-Business-x86-64.iso
+  32  98DWQ-HQMCX-76MWW-X7QRF-7TJTF   ApexOS Business      ApexOS-Business-x86-64.iso
+  33  XT466-H9FHM-9P97M-G9GJ6-63MQR   ApexOS Embedded      ApexOS-Embedded-x86.iso
+  34  YT3XJ-KF99V-GTJYP-DJK6T-WH67Q   ApexOS Embedded      ApexOS-Embedded-x86.iso
+  35  QPYFF-GKVJH-BDHFF-JCD42-3DVVD   ApexOS Embedded      ApexOS-Embedded-x86-64.iso
+  36  YFB34-QBY7H-T4HPH-8XYGG-T4FF7   ApexOS Embedded      ApexOS-Embedded-x86-64.iso
+
 
 Apex Office product keys (Milestone 21)
 =======================================
 
 Apex Office 2.0 comes in four editions, each on its own disc. Like ApexOS, a key
 belongs to one edition and one architecture: Setup-x86.exe takes the x86 keys and
-Setup-x86-64.exe the x86-64 keys of its disc's edition. ApexOS Ultimate has Apex
-Office Complete built in and needs no Office key.
+Setup-x86-64.exe the x86-64 keys of its disc's edition. ApexOS Ultimate and Business
+have Apex Office Complete built in and need no Office key.
 
   Personal      Apex Write, Sheets, Show, Mail and Pages.
   Professional  Write, Sheets, Show, Mail, Forms (Designer and Filler), Publish,

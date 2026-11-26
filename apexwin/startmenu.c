@@ -523,6 +523,7 @@ static VOID RunAnswer(PVOID Ctx, PCSTR Text, BOOLEAN Checked)
 
 VOID ShShowRunDialog(VOID)
 {
+    if (ShPolicyBlocksRun()) return;                /* Policy Editor (ApexOS Enterprise, Milestone 38) */
     ShInputBox(NULL, "Run", "Type the name of a program, folder or document, and ApexOS will open it for you.", "", "OK",
                NULL, FALSE, RunAnswer, NULL);
 }

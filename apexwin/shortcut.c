@@ -178,3 +178,90 @@ VOID ShDrawShortcutArrow(PSURFACE s, RECT Icon)
     GdiFillRect(s, MakeRect(x1 - sz / 3, y1 - th / 2, sz / 3 + 1, th + 1), RGB(30, 90, 200));
     GdiFillRect(s, MakeRect(x1 - th / 2, y1, th + 1, sz / 3), RGB(30, 90, 200));
 }
+
+/* ---------------------------------------------------------------- the Startup folders (Milestone 38)
+ * Like Windows' Startup folders: every shortcut in the account's Startup folder
+ * (C:\Users\<name>\Startup) and in everyone's (\SystemRoot\STARTUP) starts when the desktop
+ * appears after signing in. ApexOS Embedded's Theater POS starts this way. */
+static const WCHAR AllUsersStartup[] = L"\\SystemRoot\\STARTUP";
+
+static BOOLEAN StartupDir(BOOLEAN AllUsers, PWCHAR Out, ULONG Chars, BOOLEAN Create)
+{
+    if (!AllUsers) return ShGetUserFolder(L"Startup", Out, Chars, Create);
+    if (Chars <= wcslen(AllUsersStartup)) return FALSE;
+    wcscpy(Out, AllUsersStartup);
+    if (Create) {
+        HANDLE h;
+        if (!NT_SUCCESS(ZwCreateFile(&h, Out, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) return FALSE;
+        ZwClose(h);
+    }
+    return TRUE;
+}
+
+/* the shortcuts in Dir, up to Max names */
+static ULONG ListShortcuts(PCWSTR Dir, WCHAR (*Names)[128], ULONG Max)
+{
+    HANDLE h;
+    if (!NT_SUCCESS(ZwOpenFile(&h, Dir, FILE_DIRECTORY_FILE))) return 0;
+    PUCHAR buf = ExAllocatePoolWithTag(NonPagedPool, 4096, 'knlS');
+    ULONG n = 0, got;
+    BOOLEAN restart = TRUE;
+    while (buf && n < Max && NT_SUCCESS(ZwQueryDirectoryFile(h, buf, 4096, FALSE, restart, &got))) {
+        restart = FALSE;
+        PFILE_DIRECTORY_INFORMATION d = (PFILE_DIRECTORY_INFORMATION)buf;
+        for (;;) {
+            ULONG l = MIN(d->FileNameLength / 2, 127u);
+            memcpy(Names[n], d->FileName, l * 2);
+            Names[n][l] = 0;
+            if (ShIsShortcutName(Names[n]) && n < Max - 1) n++;
+            if (!d->NextEntryOffset || n >= Max) break;
+            d = (PFILE_DIRECTORY_INFORMATION)((PUCHAR)d + d->NextEntryOffset);
+        }
+    }
+    if (buf) ExFreePool(buf);
+    ZwClose(h);
+    return n;
+}
+
+VOID ShRunStartupFolders(VOID)
+{
+    static WCHAR names[16][128];
+    for (int all = 1; all >= 0; all--) {
+        WCHAR dir[260];
+        if (!StartupDir(all != 0, dir, ARRAYSIZE(dir), FALSE)) continue;
+        ULONG n = ListShortcuts(dir, names, ARRAYSIZE(names));
+        for (ULONG i = 0; i < n; i++) {
+            WCHAR p[300];
+            CHAR t[260];
+            ShJoinPath(p, ARRAYSIZE(p), dir, names[i]);
+            if (!ShReadShortcut(p, t, sizeof(t))) continue;
+            DbgPrint("Shell: Startup: %s (%s)\n", t, all ? "everyone" : "this account");
+            ShLaunch(t);
+        }
+    }
+}
+
+/* is Target in a Startup folder? */
+BOOLEAN ShStartupHas(BOOLEAN AllUsers, PCSTR Target)
+{
+    static WCHAR names[16][128];
+    WCHAR dir[260];
+    if (!StartupDir(AllUsers, dir, ARRAYSIZE(dir), FALSE)) return FALSE;
+    ULONG n = ListShortcuts(dir, names, ARRAYSIZE(names));
+    for (ULONG i = 0; i < n; i++) {
+        WCHAR p[300];
+        CHAR t[260];
+        ShJoinPath(p, ARRAYSIZE(p), dir, names[i]);
+        if (ShReadShortcut(p, t, sizeof(t)) && !_stricmp(t, Target)) return TRUE;
+    }
+    return FALSE;
+}
+
+/* puts Target in (or takes it out of) a Startup folder */
+NTSTATUS ShSetStartup(BOOLEAN AllUsers, PCSTR Name, PCSTR Target, BOOLEAN On)
+{
+    WCHAR dir[260];
+    if (!StartupDir(AllUsers, dir, ARRAYSIZE(dir), On)) return STATUS_OBJECT_PATH_NOT_FOUND;
+    if (!On) { ShDeleteShortcutsTo(dir, Target); return STATUS_SUCCESS; }
+    return ShCreateShortcut(dir, Name, Target);
+}
