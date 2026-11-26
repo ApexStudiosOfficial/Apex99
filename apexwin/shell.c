@@ -797,29 +797,31 @@ ULONG ShWallPictureTheme(ULONG Slot)
 }
 
 /* a picture filling the screen, cropping what doesn't fit (the pictures are 16:9, screens often 4:3) */
-static PSURFACE LoadFillPicture(PCWSTR Path)
+PSURFACE ShLoadFillPicture(PCWSTR Path, LONG Fw, LONG Fh)
 {
     PVOID data;
     ULONG size;
     PSURFACE wp = NULL;
+    if (Fw <= 0 || Fh <= 0) return NULL;
     if (NT_SUCCESS(IoReadWholeFile(Path, &data, &size))) {
         LONG sw, sh;
         if (ImgBitmapSize(data, size, &sw, &sh) && sw > 0 && sh > 0) {
             LONG tw, th;
-            if ((LONGLONG)W * sh > (LONGLONG)H * sw) { tw = W; th = (LONG)((LONGLONG)sh * W / sw); }
-            else { th = H; tw = (LONG)((LONGLONG)sw * H / sh); }
-            PSURFACE pic = ImgDecodeBitmapScaled(data, size, MAX(tw, W), MAX(th, H));
+            if ((LONGLONG)Fw * sh > (LONGLONG)Fh * sw) { tw = Fw; th = (LONG)((LONGLONG)sh * Fw / sw); }
+            else { th = Fh; tw = (LONG)((LONGLONG)sw * Fh / sh); }
+            PSURFACE pic = ImgDecodeBitmapScaled(data, size, MAX(tw, Fw), MAX(th, Fh));
             if (pic) {
-                wp = GdiCreateSurface(W, H);
-                if (wp) GdiBlit(wp, (W - MAX(tw, W)) / 2, (H - MAX(th, H)) / 2, pic);
+                wp = GdiCreateSurface(Fw, Fh);
+                if (wp) GdiBlit(wp, (Fw - MAX(tw, Fw)) / 2, (Fh - MAX(th, Fh)) / 2, pic);
                 GdiFreeSurface(pic);
             }
         }
-        if (!wp) wp = ImgDecodeBitmapScaled(data, size, W, H);
+        if (!wp) wp = ImgDecodeBitmapScaled(data, size, Fw, Fh);
         ExFreePool(data);
     }
     return wp;
 }
+static PSURFACE LoadFillPicture(PCWSTR Path) { return ShLoadFillPicture(Path, W, H); }
 
 /* ApexOS Enterprise (Milestone 38): the ApexOS logo background, whatever the theme or Desktop Background */
 BOOLEAN ShWallpaperLocked(VOID) { return ShEditionHas(FEAT_LOCKED_LOOK); }

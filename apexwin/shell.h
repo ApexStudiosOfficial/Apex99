@@ -813,6 +813,22 @@ ULONG    ShLoginScreenChoice(VOID);               /* what's chosen: one of the l
 NTSTATUS ShSetBootScreenStyle(ULONG Style);       /* STATUS_NOT_FOUND: saved, but not started from an installed ApexOS */
 NTSTATUS ShSetLoginScreenStyle(ULONG Style);
 extern SHWINDOW LogonStyleWindow;
+/* the Fluent, Metro and Metro 2015 login screens' background (Milestone 40), in logon.ini */
+enum { LBACK_DESIGN, LBACK_PICTURE, LBACK_COLOR };
+typedef struct _LOGON_BACK {
+    ULONG   Kind;                   /* LBACK_DESIGN: the screen's own; or a picture, or a colour */
+    ULONG   Color;                  /* RGB */
+    BOOLEAN Blur;                   /* the picture blurred behind the accounts, like Windows 11 */
+    BOOLEAN Lock;                   /* the lock screen shows it too (otherwise the desktop picture) */
+    WCHAR   Path[260];              /* the picture: C:\ApexOS\logonpic.* (a copy, so every account sees it) */
+} LOGON_BACK;
+VOID     ShGetLogonBack(LOGON_BACK *Back);
+NTSTATUS ShSetLogonBack(const LOGON_BACK *Back);
+BOOLEAN  ShLogonBackApplies(ULONG Style);         /* Fluent, Metro and Metro 2015 */
+VOID     LogonPreviewBack(const LOGON_BACK *Back); /* logon.c: the preview's background (NULL: the saved one) */
+VOID     LogonPreviewLock(BOOLEAN On);              /* logon.c: previews show the lock screen instead */
+VOID     LogonReloadBack(VOID);                    /* logon.c: read logon.ini's background again */
+PSURFACE ShLoadFillPicture(PCWSTR Path, LONG W, LONG H);   /* shell.c: a picture filling W x H, cropped */
 /* the shutdown and restart screens (Milestone 27): one per Windows era, or the theme's own */
 enum { EXIT_FLUENT, EXIT_METRO8, EXIT_METRO10, EXIT_AERO, EXIT_XP, EXIT_CLASSIC, EXIT_STYLES, EXIT_MATCH = EXIT_STYLES };
 extern PCSTR const ShExitStyleNames[EXIT_STYLES + 1];

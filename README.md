@@ -1,4 +1,4 @@
-# ApexOS — Milestone 39
+# ApexOS — Milestone 40
 
 A small graphical operating system with an NT-style kernel, written from scratch in C and
 assembly. It runs from its installation disc or installs onto the hard disk of a VirtualBox
@@ -14,6 +14,7 @@ Each milestone has its own ISO, so you can test them separately:
 | `ApexOS-M4-Notepad.iso` | Milestone 4, part 1: Notepad, Open/Save dialogs, message boxes, the clipboard |
 | `ApexOS-M4.iso` | All of Milestone 4: Notepad, the Command Prompt and Minesweeper |
 | `ApexOS-M5.iso` | Setup (installs ApexOS on the hard disk), F8 Advanced Boot Options, animated boot and shutdown screens, test features removed |
+| `ApexOS-<Edition>-<arch>.iso` (M40) | **Milestone 40**: your own picture or colour behind the Fluent, Metro and Metro 2015 login and lock screens |
 | `ApexOS-<Edition>-<arch>.iso` (M39) | **Milestone 39**: ApexOS Student and ApexOS Educator for schools, with Classroom to watch and run a computer lab |
 | `ApexOS-<Edition>-<arch>.iso` (M38) | **Milestone 38**: starting on UEFI PCs (64-bit and 32-bit firmware, Secure Boot through shim), Rufus ISO-mode USB drives under BIOS and UEFI, the speech engine as SPEECH.DLL with SAPI 4 and 5 for Windows programs, game controllers, printing, Apex Firewall, ext4 drives (read-only), **Thundershock Options**, new sound schemes with their own startup sounds (Fluent is the default), FAT32, exFAT or NTFS in Setup, and a quicker Apex Internal PC |
 | `ApexOS-<Edition>-<arch>.iso` (M37) | **Milestone 37**: Ease of Access: Narrator (Flite voices), Magnifier, high contrast and colour filters, the On-Screen Keyboard, display scaling to 300% |
@@ -398,6 +399,20 @@ has a plain boot screen in its colour and logs on with the Login Box only, like 
   by itself from the **Startup folder**: every edition now runs the shortcuts in your
   `C:\Users\<name>\Startup` folder and in `\SystemRoot\STARTUP` when the desktop appears.
 - **ApexOS Starter**'s colour is now grey.
+
+### Milestone 40: login screen backgrounds
+
+Control Panel's **Login Screen** now has a **Background** section for the Fluent, Metro and Metro 2015
+login screens: the screen's own design (as before), **a picture** (Browse opens `\SystemRoot\WEB`,
+with the ApexOS wallpapers, but any BMP, PNG, JPG or GIF will do) or **a solid colour**. A picture
+can be blurred behind the accounts, like Windows 11, and the lock screen can show the picture or
+colour too instead of the desktop picture. The preview shows the sign-in screen or the lock screen.
+It's the computer's setting, so it takes an administrator: the picture is copied to
+`C:\ApexOS\logonpic.*` so the screen can show it before anyone logs on, and the choice is kept in
+`logon.ini` (`Background=`, `BackColor=`, `BackBlur=`, `BackLock=`, `BackPicture=`).
+
+Also fixed: the lock screen didn't go up when you pressed a key or clicked, until something else
+redrew the screen (such as changing the resolution).
 
 ### Milestone 39: Student and Educator
 

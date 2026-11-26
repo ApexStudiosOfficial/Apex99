@@ -28,12 +28,16 @@ PCSTR const ShScreenStyleNames[BOOT_STYLES] = {
 
 static const WCHAR LogonIni[] = L"C:\\ApexOS\\logon.ini";
 
-/* the three settings, read fresh each time (another account may have changed them) */
-static VOID ReadIni(BOOLEAN *Box, ULONG *Boot, ULONG *Login)
+/* the settings, read fresh each time (another account may have changed them) */
+static VOID ReadIniEx(BOOLEAN *Box, ULONG *Boot, ULONG *Login, LOGON_BACK *Back)
 {
     PCHAR d;
     ULONG n;
     *Box = FALSE; *Boot = SCREEN_FLUENT; *Login = SCREEN_MATCH;
+    LOGON_BACK b;
+    RtlZeroMemory(&b, sizeof(b));
+    b.Kind = LBACK_DESIGN; b.Color = RGB(0, 90, 158); b.Blur = TRUE; b.Lock = TRUE;
+    if (Back) *Back = b;
     if (!NT_SUCCESS(IoReadWholeFile(LogonIni, (PVOID *)&d, &n))) return;
     BOOLEAN v2 = FALSE;
     CHAR login = 'M';
@@ -43,22 +47,71 @@ static VOID ReadIni(BOOLEAN *Box, ULONG *Boot, ULONG *Login)
         if (i + 12 <= n && !_strnicmp(d + i, "BootScreen=", 11) && d[i + 11] >= '0' && d[i + 11] < '0' + BOOT_STYLES) *Boot = (ULONG)(d[i + 11] - '0');
         if (i + 13 <= n && !_strnicmp(d + i, "LoginScreen=", 12)) login = d[i + 12];
         if (i + 15 <= n && !_strnicmp(d + i, "ScreenVersion=", 14)) v2 = TRUE;
+        /* Milestone 40: the background */
+        if (i + 12 <= n && !_strnicmp(d + i, "Background=", 11)) {
+            CHAR k = d[i + 11];
+            b.Kind = k == 'P' || k == 'p' ? LBACK_PICTURE : k == 'C' || k == 'c' ? LBACK_COLOR : LBACK_DESIGN;
+        }
+        if (i + 16 <= n && !_strnicmp(d + i, "BackColor=", 10)) {
+            ULONG v = 0;
+            for (ULONG j = i + 10; j < i + 16; j++) {
+                CHAR c = d[j];
+                v = v * 16 + (ULONG)(c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 0);
+            }
+            b.Color = RGB((v >> 16) & 255, (v >> 8) & 255, v & 255);
+        }
+        if (i + 10 <= n && !_strnicmp(d + i, "BackBlur=", 9)) b.Blur = d[i + 9] != '0';
+        if (i + 10 <= n && !_strnicmp(d + i, "BackLock=", 9)) b.Lock = d[i + 9] != '0';
+        if (i + 12 <= n && !_strnicmp(d + i, "BackPicture=", 12)) {
+            ULONG j = i + 12, k = 0;
+            while (j < n && d[j] != '\r' && d[j] != '\n' && k < ARRAYSIZE(b.Path) - 1) b.Path[k++] = (WCHAR)(UCHAR)d[j++];
+            b.Path[k] = 0;
+        }
     }
     if (login >= '0' && login < '0' + SCREEN_STYLES && (v2 || login < '5')) *Login = (ULONG)(login - '0');
+    if (b.Kind == LBACK_PICTURE && !b.Path[0]) b.Kind = LBACK_DESIGN;
+    if (Back) *Back = b;
     ExFreePool(d);
 }
+static VOID ReadIni(BOOLEAN *Box, ULONG *Boot, ULONG *Login) { ReadIniEx(Box, Boot, Login, NULL); }
 
-static NTSTATUS WriteIni(BOOLEAN Box, ULONG Boot, ULONG Login)
+static NTSTATUS WriteIniEx(BOOLEAN Box, ULONG Boot, ULONG Login, const LOGON_BACK *Back)
 {
     HANDLE h;
     if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\ApexOS", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
-    CHAR t[256];
+    CHAR path[260];
+    ULONG k = 0;
+    for (; Back->Path[k] && k < sizeof(path) - 1; k++) path[k] = Back->Path[k] < 128 ? (CHAR)Back->Path[k] : '_';
+    path[k] = 0;
+    CHAR t[640];
     ULONG n = (ULONG)_snprintf(t, sizeof(t),
                                "; how ApexOS starts and asks you to log on (Personalize, and Control Panel's Login Screen)\r\n"
-                               "[Logon]\r\nStyle=%s\r\nBootScreen=%u\r\nLoginScreen=%c\r\nScreenVersion=2\r\n", Box ? "Box" : "Welcome", Boot,
-                               Login >= SCREEN_STYLES ? 'M' : (CHAR)('0' + Login));
+                               "[Logon]\r\nStyle=%s\r\nBootScreen=%u\r\nLoginScreen=%c\r\nScreenVersion=2\r\n"
+                               "; the Fluent, Metro and Metro 2015 login screens' background: Design, Picture or Color\r\n"
+                               "Background=%s\r\nBackColor=%02X%02X%02X\r\nBackBlur=%u\r\nBackLock=%u\r\nBackPicture=%s\r\n",
+                               Box ? "Box" : "Welcome", Boot, Login >= SCREEN_STYLES ? 'M' : (CHAR)('0' + Login),
+                               Back->Kind == LBACK_PICTURE ? "Picture" : Back->Kind == LBACK_COLOR ? "Color" : "Design",
+                               GetR(Back->Color), GetG(Back->Color), GetB(Back->Color), Back->Blur ? 1 : 0, Back->Lock ? 1 : 0, path);
     return IoWriteWholeFile(LogonIni, t, n);
 }
+/* the boot and login choices change: the background stays as it is */
+static NTSTATUS WriteIni(BOOLEAN Box, ULONG Boot, ULONG Login)
+{
+    BOOLEAN b; ULONG x, y;
+    LOGON_BACK back;
+    ReadIniEx(&b, &x, &y, &back);
+    return WriteIniEx(Box, Boot, Login, &back);
+}
+
+VOID ShGetLogonBack(LOGON_BACK *Back) { BOOLEAN b; ULONG x, y; ReadIniEx(&b, &x, &y, Back); }
+NTSTATUS ShSetLogonBack(const LOGON_BACK *Back)
+{
+    if (ShEditionHas(FEAT_PLAIN_SCREENS)) return STATUS_NOT_SUPPORTED;
+    BOOLEAN b; ULONG x, y;
+    ReadIni(&b, &x, &y);
+    return WriteIniEx(b, x, y, Back);
+}
+BOOLEAN ShLogonBackApplies(ULONG Style) { return Style == SCREEN_FLUENT || Style == SCREEN_METRO8 || Style == SCREEN_METRO10; }
 
 /* ApexOS Server always asks with the Login Box, like Windows Server, and has its own boot screen */
 BOOLEAN ShLogonBoxStyle(VOID)

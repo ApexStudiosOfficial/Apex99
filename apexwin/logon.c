@@ -343,16 +343,75 @@ static VOID ClockText(PCHAR Time, ULONG TSize, PCHAR Date, ULONG DSize)
     _snprintf(Date, DSize, "%s, %s %u", days[Weekday(n.Year, n.Month, n.Day)], months[(n.Month + 11) % 12], n.Day);
 }
 
+/* ---------------------------------------------------- the background (Milestone 40) */
+/* Fluent, Metro and Metro 2015 can show a picture or a colour of your own instead of their design
+   (Control Panel's Login Screen); the lock screen can show it too */
+static LOGON_BACK Back, PreviewBack;
+static BOOLEAN BackRead, UsePreview;
+static PSURFACE BackPic, BackPicBlur;       /* the picture at SW x SH, and a blurred copy */
+static LONG BackW, BackH;
+static WCHAR BackPath[260];
+
+static const LOGON_BACK *CurBack(VOID)
+{
+    if (UsePreview) return &PreviewBack;
+    if (!BackRead) { ShGetLogonBack(&Back); BackRead = TRUE; }
+    return &Back;
+}
+VOID LogonReloadBack(VOID) { BackRead = FALSE; }
+VOID LogonPreviewBack(const LOGON_BACK *b)
+{
+    if (b) { PreviewBack = *b; UsePreview = TRUE; }
+    else UsePreview = FALSE;
+}
+
+/* the picture, decoded once for this size */
+static PSURFACE BackPicture(BOOLEAN Blur)
+{
+    const LOGON_BACK *b = CurBack();
+    if (BackW != SW || BackH != SH || wcscmp(BackPath, b->Path)) {
+        if (BackPic) GdiFreeSurface(BackPic);
+        if (BackPicBlur) GdiFreeSurface(BackPicBlur);
+        BackPic = BackPicBlur = NULL;
+        BackW = SW; BackH = SH;
+        wcsncpy(BackPath, b->Path, ARRAYSIZE(BackPath) - 1);
+        BackPath[ARRAYSIZE(BackPath) - 1] = 0;
+        if (b->Path[0]) BackPic = ShLoadFillPicture(b->Path, SW, SH);
+    }
+    if (!BackPic || !Blur) return BackPic;
+    if (!BackPicBlur && (BackPicBlur = GdiCreateSurface(SW, SH))) GdiBoxBlur(BackPicBlur, BackPic, 18, 3);
+    return BackPicBlur ? BackPicBlur : BackPic;
+}
+
+/* the chosen picture or colour behind the accounts; FALSE: draw the screen's own design */
+static BOOLEAN CustomBack(PSURFACE s)
+{
+    const LOGON_BACK *b = CurBack();
+    if (!ShLogonBackApplies(LStyle) || b->Kind == LBACK_DESIGN) return FALSE;
+    RECT c = s->Clip;
+    if (b->Kind == LBACK_COLOR) { GdiFillRect(s, c, b->Color | 0xFF000000); return TRUE; }
+    PSURFACE p = BackPicture(b->Blur);
+    if (!p) return FALSE;                               /* the picture has gone: the design instead */
+    GdiCopySurface(s, p, c);
+    GdiFillRect(s, c, ARGB(b->Blur ? 70 : 85, 0, 0, 0));   /* a little darker, so the white names stay clear */
+    return TRUE;
+}
+
 /* the lock screen of Windows 8 to 11: the wallpaper and the time, Off pixels up */
 static VOID PaintCurtain(PSURFACE s, LONG Off)
 {
     RECT v, full = MakeRect(0, 0, SW, SH - Off);
     if (!IntersectRect(&v, &full, &s->Clip)) return;
     PSURFACE wp = Apxw.Wallpaper;
+    ULONG fill = RGB(10, 40, 90);
+    BOOLEAN own = FALSE;                                /* a picture of the login screen's: maybe bright, so a deeper shadow */
+    const LOGON_BACK *b = CurBack();                    /* Milestone 40: the login screen's picture or colour, if wanted */
+    if (b->Lock && b->Kind == LBACK_PICTURE) { PSURFACE p = BackPicture(FALSE); if (p) { wp = p; own = TRUE; } }
+    else if (b->Lock && b->Kind == LBACK_COLOR) { wp = NULL; fill = b->Color | 0xFF000000; }
     for (LONG y = v.top; y < v.bottom; y++) {
         LONG sy = y + Off;
-        if (wp && sy < wp->Height) memcpy(s->Bits + y * s->Stride + v.left, wp->Bits + sy * wp->Stride + v.left, (SIZE_T)(v.right - v.left) * 4);
-        else GdiFillRect(s, MakeRect(v.left, y, v.right - v.left, 1), RGB(10, 40, 90));
+        if (wp && sy < wp->Height && v.right <= wp->Width) memcpy(s->Bits + y * s->Stride + v.left, wp->Bits + sy * wp->Stride + v.left, (SIZE_T)(v.right - v.left) * 4);
+        else GdiFillRect(s, MakeRect(v.left, y, v.right - v.left, 1), fill);
     }
     CHAR t[16], d[48];
     ClockText(t, sizeof(t), d, sizeof(d));
@@ -361,7 +420,8 @@ static VOID PaintCurtain(PSURFACE s, LONG Off)
     LONG tw = BigTextWidth(t, 16), dw = BigTextWidth(d, 5);
     if (LStyle == SCREEN_FLUENT) {                          /* the left, half way down, an accent bar beside it */
         LONG x = SW / 12 + 18, y = SH / 2 - 130 - Off;
-        GdiSoftGlow(s, x + tw / 2, y + 110, tw / 2 + 90, ARGB(50, 0, 0, 0));
+        GdiSoftGlow(s, x + tw / 2, y + 110, tw / 2 + 90, ARGB(own ? 110 : 50, 0, 0, 0));
+        if (own) GdiSoftGlow(s, x + dw / 2, y + 200, dw / 2 + 60, ARGB(90, 0, 0, 0));
         GdiRoundRect(s, MakeRect(x - 22, y + 30, 5, 190), 2, ShColors.Accent, ShColors.Accent);
         BigText(s, x, y, t, 16, RGB(255, 255, 255));
         BigText(s, x + 4, y + 168, d, 5, RGB(235, 238, 245));
@@ -533,7 +593,7 @@ static ULONG Metro8Color(VOID) { return ShMix(ShColors.Accent, RGB(20, 10, 40), 
    left; the accounts as square tiles, the picture filling each with the name on a band across it */
 static VOID PaintMetro8(PSURFACE s)
 {
-    SceneDrawBack(s, SCENE_METRO, SW, SH, Metro8Color() & 0xFFFFFF);
+    if (!CustomBack(s)) SceneDrawBack(s, SCENE_METRO, SW, SH, Metro8Color() & 0xFFFFFF);
     GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(40, 36, 36, 36), 255);
     FontDraw(s, Apxw.FontDisplay, 88, 64, "ApexOS", RGB(255, 255, 255));
     if (Message) {
@@ -627,7 +687,7 @@ static VOID PasswordBox(PSURFACE s, BOOLEAN Round)
 
 static VOID PaintFluent(PSURFACE s)
 {
-    SceneDrawBack(s, SCENE_FLUENT, SW, SH, ShColors.Accent & 0xFFFFFF);
+    if (!CustomBack(s)) SceneDrawBack(s, SCENE_FLUENT, SW, SH, ShColors.Accent & 0xFFFFFF);
     if (Message) {
         SceneFluentTracer(s, SW / 2, SH / 2 - 44, 40, Ms(), RGB(255, 255, 255), TRUE);
         CenterText(s, Apxw.FontDisplay, SH / 2 + 22, Message, RGB(255, 255, 255));
@@ -658,7 +718,7 @@ static VOID PaintFluent(PSURFACE s)
 
 static VOID PaintMetro10(PSURFACE s)
 {
-    SceneDrawBack(s, SCENE_METRO10, SW, SH, 0);
+    if (!CustomBack(s)) SceneDrawBack(s, SCENE_METRO10, SW, SH, 0);
     if (Message) {
         SceneMetro10Beam(s, SW / 2, SH / 2 - 36, 240, Ms());
         CenterText(s, Apxw.FontDisplay, SH / 2 + 14, Message, RGB(255, 255, 255));
@@ -1022,6 +1082,7 @@ VOID LogonBegin(ULONG M, LONG W, LONG H)
     else if (ShAccountCount == 1) Chosen = 0;            /* one account: straight to its password */
     BoxMode = ShLogonBoxStyle();
     LStyle = ShLoginScreenStyle();
+    LogonReloadBack();                                  /* Control Panel may have changed it */
     if ((Rounded() || LStyle == SCREEN_CLASSIC) && Chosen < 0 && ShAccountCount) Chosen = Focus < (int)ShAccountCount ? Focus : 0;   /* Windows 10/11, Classic: the last user */
     Curtain = Modern() && !BoxMode && (M == LOGON_WELCOME || M == LOGON_LOCKED);
     LiftStart = 0;
@@ -1039,12 +1100,16 @@ VOID LogonBegin(ULONG M, LONG W, LONG H)
 VOID LogonSetMessage(PCSTR Text) { Message = Text; Redraw(); }
 
 /* the Control Panel's preview: either style as it would look now, without touching the real screen's state */
+static BOOLEAN PreviewLock;
+VOID LogonPreviewLock(BOOLEAN On) { PreviewLock = On; }     /* Milestone 40: the preview shows the lock screen */
 VOID LogonPaintPreview(PSURFACE s, LONG W, LONG H, BOOLEAN Box, ULONG Style)
 {
     ULONG style = LStyle;
     BOOLEAN curtain = Curtain;
+    ULONGLONG lift = LiftStart;
     LStyle = MIN(Style, SCREEN_STYLES - 1u);
-    Curtain = FALSE;
+    Curtain = PreviewLock && !Box && Modern();
+    LiftStart = 0;
     LONG sw = SW, sh = SH;
     ULONG mode = Mode;
     int chosen = Chosen, hot = Hot, focus = BoxFocus;
@@ -1066,7 +1131,7 @@ VOID LogonPaintPreview(PSURFACE s, LONG W, LONG H, BOOLEAN Box, ULONG Style)
     LogonPaint(s, W, H);
     SW = sw; SH = sh; Mode = mode; Chosen = chosen; Hot = hot; Message = msg; BoxMode = box;
     BoxUser = user; BoxPw = pw; BoxFocus = focus;
-    LStyle = style; Curtain = curtain;
+    LStyle = style; Curtain = curtain; LiftStart = lift;
     strcpy(Error, err);
 }
 

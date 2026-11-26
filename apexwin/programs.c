@@ -70,7 +70,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Devices and Printers", "control printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, PC_CONTROL, FALSE },
     { "Game Controllers", "joy.cpl", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, PC_CONTROL, FALSE },
     { "Mouse", "main.cpl", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, PC_CONTROL, FALSE },
-    { "Login Screen", "logonui", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
+    { "Login Screen", "logonui", "The Welcome screen or the Log On box, and the login screen's background", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
     { "Speech", "sapi.cpl", "The voice programs and Narrator speak with, and how fast", &ShIcons.Speaker, &SpeechWindow, NULL, PC_CONTROL, FALSE },
     { "Ease of Access Center", "utilman", "Magnifier, Narrator, high contrast and the On-Screen Keyboard", &ShIcons.Ease, &EaseWindow, NULL, PC_CONTROL, FALSE },
     { "On-Screen Keyboard", "osk", "Type with the mouse", &ShIcons.Ease, &OskWindow, NULL, PC_ACCESSORIES, FALSE },

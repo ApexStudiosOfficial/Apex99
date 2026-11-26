@@ -44,7 +44,7 @@ static const CPL_APPLET Applets[] = {
     { "Sound", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, -1 },
     { "Taskbar and Start Menu", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, -1 },
     { "User Accounts", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, -1 },
-    { "Login Screen", "The Welcome screen, or the classic Log On box", &ShIcons.Users, &LogonStyleWindow, NULL, -1 },
+    { "Login Screen", "The Welcome screen or the Log On box, and the login screen's background", &ShIcons.Users, &LogonStyleWindow, NULL, -1 },
     { "Mouse", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, -1 },
     { "Devices and Printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, -1 },
     { "Game Controllers", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, -1 },
