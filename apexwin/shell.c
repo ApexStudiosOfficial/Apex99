@@ -5860,6 +5860,10 @@ VOID DesktopThread(PVOID Context)
             wasAnimating = animating;
             if (MenuOpen && SmTick(MenuRect())) ShWantFrames();                    /* the Start screen's own animations */
         }
+        if (LogonActive && LogonNeedsFrame()) {         /* the lock screen lifting, its clock, a refusal timing out */
+            ShInvalidate(MakeRect(0, 0, W, H));
+            ShWantFrames();
+        }
         ShGameDesktopTick();
         HostDesktopTick();
         ShVdTick(ShSetupMode || LogonActive || DragMode != DRAG_NONE || MenuOpen || PopupOpen || FullWin != NULL);
