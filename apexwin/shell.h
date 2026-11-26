@@ -255,6 +255,14 @@ VOID    ShProgramsChanged(VOID);                  /* shell.c: the recent list ch
 enum { SM_ALLPROGS = 1, SM_SEARCH, SM_SHUTDOWN, SM_ARROW, SM_PICTURE, SM_SCROLLUP, SM_SCROLLDOWN, SM_PAGEUP, SM_PAGEDOWN, SM_THUMB,
        SM_LIST = 100, SM_LINK = 200 };
 enum { SM_CMD_SHUTDOWN = 900, SM_CMD_RESTART, SM_CMD_LOGOFF, SM_CMD_LOCK, SM_CMD_SWITCH, SM_CMD_OPEN, SM_CMD_RUNAS, SM_CMD_SHORTCUT, SM_CMD_ACCOUNT, SM_CMD_PIN, SM_CMD_UNPIN };
+#define SM_CMD_W8 940                             /* 940..959: the Start screen's tile and app menus (SmWin8Command) */
+VOID    SmWin8Command(int Cmd);
+enum { SMSCREEN_NONE, SMSCREEN_SHOWING, SMSCREEN_OPAQUE };   /* SmScreen: beside the taskbar; the whole screen, fading in; covering it */
+int     SmScreen(VOID);
+BOOLEAN SmDragBegin(RECT m, int Id, LONG x, LONG y);
+VOID    SmDragMove(RECT m, LONG x, LONG y);
+BOOLEAN SmDragEnd(RECT m, LONG x, LONG y);
+BOOLEAN SmTick(RECT m);
 LONG    SmWidth(VOID);
 LONG    SmHeight(VOID);
 VOID    SmOpened(VOID);

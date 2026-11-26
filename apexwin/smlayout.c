@@ -16,6 +16,9 @@
 
 /* ================================================================ shared */
 static ULONG A(ULONG c, ULONG Alpha) { return (c & 0xFFFFFF) | (Alpha << 24); }
+#ifndef ABS
+#define ABS(x) ((x) < 0 ? -(x) : (x))
+#endif
 
 static PCSTR FolderName(int f)
 {
@@ -1386,3 +1389,1195 @@ static VOID W11ThumbDrag(RECT m, LONG y)
 
 const SM_LAYOUT SmWin11Layout = { W11W, W11H, W11Opened, W11Paint, W11HitTest, W11Invalidate, W11Click, W11Key, W11Context, W11Wheel,
                                   W11ThumbDown, W11ThumbDrag };
+
+/* ================================================================ Windows 8's Start screen (Metro Light and Dark)
+ *
+ * The whole screen, over the taskbar: "Start" and your name along the top, tiles in groups that
+ * scroll sideways, and the arrow in the corner for every app (Apps, by name). Metro 2015 keeps
+ * Windows 10's menu.
+ *   Tiles come in four sizes - small, medium, wide and large - and pack into columns the way
+ *   Windows 8.1's did: drag one and the others make room; drop it in the gap between two groups
+ *   (or past the last) and it starts a group of its own. Right-click resizes or unpins it. The
+ *   Desktop tile shows the wallpaper; Date and Time is a live tile with the time, turning over to
+ *   the date. Apps' right-click menu pins to Start. Typing searches, as Windows 8's did.
+ *   Animations: the tiles sweep in from the right as it opens, column by column; tiles glide to
+ *   their new places; Apps slides up from below; scrolling eases; a pressed tile sinks.
+ *   The tiles are kept in [StartMenu] as Tiles=n and Tile.1=explorer.exe,1,0 (size, group).
+ */
+#define W8_MAXTILES 48
+#define W8_MAXAPPS  160
+#define W8_GROUPS   16
+#define W8_DESKTOP  (-1)                /* the Desktop tile's "program" */
+#define W8_GROW     (-0x7FFF0000)       /* a tile just pinned: grows from its middle */
+
+enum { TS_SMALL, TS_MEDIUM, TS_WIDE, TS_LARGE };
+static const UCHAR W8SizeW[4] = { 1, 2, 4, 4 }, W8SizeH[4] = { 1, 2, 2, 4 };
+static const PCSTR W8SizeName[4] = { "Small", "Medium", "Wide", "Large" };
+
+enum { W8_TILE = 4000, W8_USER = 4100, W8_POWER, W8_FIND, W8_ARROW, W8_HBAR, W8_SEARCHBOX, W8_APP = 4200 };
+enum { W8C_OPEN, W8C_RUNAS, W8C_STARTPIN, W8C_STARTUNPIN, W8C_TBPIN, W8C_TBUNPIN, W8C_SHORTCUT, W8C_SIZE = 8 };   /* + SM_CMD_W8 */
+
+typedef struct {
+    SHORT Prog;                         /* ShPrograms index, or W8_DESKTOP */
+    UCHAR Size, Group;
+    SHORT Col, Row;                     /* where it packed, in small-tile units within its group */
+    LONG X, Y;                          /* there in pixels: x across the content, y down the screen */
+    LONG Ax, Ay, Aw, Ah;                /* where it's shown, gliding toward that (1/16 px) */
+} W8_TILE_T;
+
+static W8_TILE_T W8T[W8_MAXTILES];
+static int W8Count;
+static BOOLEAN W8Ready;                 /* the tiles were made (from the settings, or the first ones) */
+static BOOLEAN W8Custom;                /* changed by the user: saved */
+static BOOLEAN W8Placed;                /* the shown places start at the targets */
+
+/* [StartMenu] Tiles: kept by name until the programs are there to match them */
+typedef struct { CHAR Exe[48]; UCHAR Size, Group; } W8_SAVED;
+static W8_SAVED W8Saved[W8_MAXTILES];
+static int W8SavedCount = -1;           /* -1: nothing saved, so the first tiles */
+
+/* the grid, from the screen's size */
+static LONG W8U, W8Gap = 8, W8GroupGap = 64, W8Rows, W8Left, W8Top, W8ScreenW, W8ScreenH;
+static LONG W8GroupX[W8_GROUPS], W8GroupW[W8_GROUPS];
+static int W8NumGroups;
+static LONG W8ContentW;
+
+/* motion */
+static ULONGLONG W8OpenedAt, W8LastTick;
+static LONG W8ScrollTo, W8ScrollAt16;   /* the Start view's scroll: wanted, and shown (1/16 px) */
+static LONG W8AppsScrollTo, W8AppsScrollAt16;
+static BOOLEAN W8AppsOn;                /* Apps, or the tiles */
+static ULONGLONG W8AppsSince;           /* when it last changed */
+static LONG W8AppsFrom;                 /* the slide's position then, 0..256 */
+static int W8Sel = -1, W8AppSel = -1;
+static SH_EDIT W8Search;
+
+/* dragging a tile, or the scroll bar */
+static int W8DragTile = -1;             /* pressed on: a tile's index */
+static BOOLEAN W8Dragging, W8DragBar;
+static LONG W8DragX, W8DragY, W8GrabX, W8GrabY, W8BarGrab;
+static SHORT W8LastSwap = -2;           /* the tile last swapped with (by program) */
+static int W8NewGroupAt = -1;           /* dropping here starts a group before this one */
+
+/* the live Date and Time tile */
+static ULONGLONG W8LiveAt;
+static int W8LiveFace;
+static USHORT W8LiveMinute = 0xFFFF;
+
+/* the menus' program and tile */
+static int W8MenuProg = -2, W8MenuTile = -1;
+
+/* the Apps view */
+enum { WA_HEADER, WA_PROGRAM, WA_SECTION, WA_EMPTY };
+typedef struct { UCHAR Kind; SHORT Index; CHAR Letter; SHORT Col, Row; } W8_APP_T;
+static W8_APP_T W8A[W8_MAXAPPS];
+static int W8ACount, W8ACols, W8ARows;
+#define W8_APPW   272
+#define W8_APPH   52
+
+/* ---------------------------------------------------------------- colours */
+static ULONG Mix(ULONG a, ULONG b, ULONG t)            /* t 0..256: a to b */
+{
+    ULONG r = (GetR(a) * (256 - t) + GetR(b) * t) >> 8, g = (GetG(a) * (256 - t) + GetG(b) * t) >> 8,
+          bl = (GetB(a) * (256 - t) + GetB(b) * t) >> 8;
+    return RGB(r, g, bl);
+}
+static ULONG W8Accent(VOID) { return ShColors.Accent | 0xFF000000; }
+static ULONG W8Back(VOID) { return ShDark ? Mix(W8Accent(), RGB(12, 10, 16), 200) : Mix(W8Accent(), RGB(255, 255, 255), 214); }
+static ULONG W8Ink(VOID) { return ShDark ? RGB(255, 255, 255) : RGB(24, 24, 28); }
+static ULONG W8Dim(VOID) { return ShDark ? RGB(180, 180, 188) : RGB(84, 84, 92); }
+static ULONG W8Hover(VOID) { return ShDark ? ARGB(36, 255, 255, 255) : ARGB(26, 0, 0, 0); }
+
+/* each program keeps a colour of its own, the way Windows 8's tiles had theirs */
+static ULONG W8TileColor(int Prog)
+{
+    static const ULONG pal[] = { RGB(0, 138, 0), RGB(0, 130, 153), RGB(30, 90, 190), RGB(88, 52, 176), RGB(170, 28, 66),
+                                 RGB(214, 76, 36), RGB(0, 112, 192), RGB(140, 92, 40), RGB(0, 120, 100), RGB(180, 50, 150),
+                                 RGB(50, 110, 60), RGB(200, 112, 0) };
+    if (Prog < 0 || (ULONG)Prog >= ShProgramCount) return W8Accent();
+    ULONG h = 5381;
+    for (PCSTR q = ShPrograms[Prog].Exe; *q; q++) h = h * 33 + (UCHAR)(*q | 0x20);
+    return pal[h % ARRAYSIZE(pal)];
+}
+
+/* 0..256 eased: quick, then settling */
+static LONG EaseOut(LONG t) { t = CLAMP(t, 0, 256); LONG u = 256 - t; return 256 - u * u / 256 * u / 256; }
+static LONG EaseInOut(LONG t)
+{
+    t = CLAMP(t, 0, 256);
+    return t < 128 ? 2 * t * t / 256 : 256 - 2 * (256 - t) * (256 - t) / 256;
+}
+
+/* ---------------------------------------------------------------- the tiles */
+static PCSTR W8TileExe(const W8_TILE_T *t) { return t->Prog == W8_DESKTOP ? "*desktop" : ShPrograms[t->Prog].Exe; }
+
+static int W8FindTile(int Prog)
+{
+    for (int i = 0; i < W8Count; i++) if (W8T[i].Prog == Prog) return i;
+    return -1;
+}
+
+static BOOLEAN W8AddTile(int Prog, UCHAR Size, UCHAR Group)
+{
+    if (W8Count >= W8_MAXTILES || W8FindTile(Prog) >= 0) return FALSE;
+    if (Prog != W8_DESKTOP && (Prog < 0 || (ULONG)Prog >= ShProgramCount || !ShProgramAvailable(&ShPrograms[Prog]))) return FALSE;
+    W8T[W8Count++] = (W8_TILE_T){ .Prog = (SHORT)Prog, .Size = (UCHAR)MIN(Size, TS_LARGE), .Group = (UCHAR)MIN(Group, W8_GROUPS - 1) };
+    return TRUE;
+}
+
+static int W8ProgByExe(PCSTR Exe)
+{
+    if (!_stricmp(Exe, "*desktop")) return W8_DESKTOP;
+    const SH_PROGRAM *p = ShFindProgram(Exe);
+    return p ? (int)(p - ShPrograms) : -2;
+}
+
+/* groups numbered 0, 1, 2 ... in order, none empty */
+static VOID W8Normalize(VOID)
+{
+    int map[W8_GROUPS], n = 0;
+    BOOLEAN used[W8_GROUPS] = { 0 };
+    for (int i = 0; i < W8Count; i++) used[W8T[i].Group] = TRUE;
+    for (int g = 0; g < W8_GROUPS; g++) map[g] = used[g] ? n++ : 0;
+    for (int i = 0; i < W8Count; i++) W8T[i].Group = (UCHAR)map[W8T[i].Group];
+}
+
+static VOID W8EnsureTiles(VOID)
+{
+    if (W8Ready) return;
+    W8Ready = TRUE;
+    W8Count = 0;
+    if (W8SavedCount >= 0) {
+        for (int i = 0; i < W8SavedCount; i++) {
+            int p = W8ProgByExe(W8Saved[i].Exe);
+            if (p != -2) W8AddTile(p, W8Saved[i].Size, W8Saved[i].Group);
+        }
+        W8Custom = TRUE;
+    } else {
+        /* the first ones: everyday things, then entertainment */
+        static const struct { PCSTR Exe; UCHAR Size, Group; } first[] = {
+            { "*desktop", TS_WIDE, 0 }, { "explorer.exe", TS_MEDIUM, 0 }, { "iexplore.exe", TS_MEDIUM, 0 },
+            { "timedate.cpl", TS_WIDE, 0 }, { "mspaint.exe", TS_MEDIUM, 0 }, { "notepad.exe", TS_SMALL, 0 },
+            { "cmd.exe", TS_SMALL, 0 }, { "control.exe", TS_SMALL, 0 }, { "taskmgr.exe", TS_SMALL, 0 },
+            { "photos.exe", TS_WIDE, 1 }, { "wmplayer.exe", TS_MEDIUM, 1 }, { "ehshell.exe", TS_MEDIUM, 1 },
+            { "sol.exe", TS_MEDIUM, 1 }, { "winmine.exe", TS_SMALL, 1 }, { "pinball.exe", TS_SMALL, 1 },
+            { "apexzip.exe", TS_SMALL, 1 }, { "msinfo32.exe", TS_SMALL, 1 },
+        };
+        for (int i = 0; i < (int)ARRAYSIZE(first); i++) {
+            int p = W8ProgByExe(first[i].Exe);
+            if (p != -2) W8AddTile(p, first[i].Size, first[i].Group);
+        }
+        /* and the programs you've installed, small, in a group of their own */
+        for (ULONG i = 0; i < ShProgramCount; i++)
+            if (ShPrograms[i].Category == PC_INSTALLED && ShProgramAvailable(&ShPrograms[i])) W8AddTile((int)i, TS_MEDIUM, 2);
+    }
+    W8Normalize();
+}
+
+/* [StartMenu] Tiles=n, Tile.1=explorer.exe,1,0 */
+BOOLEAN SmWin8Setting(PCSTR Key, PCSTR Value)
+{
+    if (!_stricmp(Key, "Tiles")) {
+        ULONG v = 0;
+        for (PCSTR q = Value; *q >= '0' && *q <= '9'; q++) v = v * 10 + (*q - '0');
+        W8SavedCount = (int)MIN(v, W8_MAXTILES);
+        for (int i = 0; i < W8SavedCount; i++) W8Saved[i].Exe[0] = 0;
+        W8Ready = FALSE;
+        return TRUE;
+    }
+    if (_strnicmp(Key, "Tile.", 5)) return FALSE;
+    ULONG n = 0;
+    for (PCSTR q = Key + 5; *q >= '0' && *q <= '9'; q++) n = n * 10 + (*q - '0');
+    if (n < 1 || n > W8_MAXTILES) return TRUE;
+    W8_SAVED *t = &W8Saved[n - 1];
+    ULONG k = 0;
+    PCSTR q = Value;
+    while (*q && *q != ',' && k < sizeof(t->Exe) - 1) t->Exe[k++] = *q++;
+    t->Exe[k] = 0;
+    ULONG f[2] = { TS_MEDIUM, 0 };
+    for (int j = 0; j < 2 && *q == ','; j++) { q++; f[j] = 0; while (*q >= '0' && *q <= '9') f[j] = f[j] * 10 + (*q++ - '0'); }
+    t->Size = (UCHAR)MIN(f[0], TS_LARGE);
+    t->Group = (UCHAR)MIN(f[1], W8_GROUPS - 1);
+    if ((int)n > W8SavedCount) W8SavedCount = (int)n;
+    W8Ready = FALSE;
+    return TRUE;
+}
+
+ULONG SmWin8WriteSettings(PCHAR Out, ULONG Size)
+{
+    if (!W8Custom || !W8Ready) {                /* not changed here: what was read, as it was */
+        if (W8SavedCount < 0) return 0;
+        int n = _snprintf(Out, Size, "Tiles=%d\r\n", W8SavedCount);
+        for (int i = 0; i < W8SavedCount && n > 0 && (ULONG)n < Size; i++)
+            if (W8Saved[i].Exe[0]) n += _snprintf(Out + n, Size - n, "Tile.%d=%s,%u,%u\r\n", i + 1, W8Saved[i].Exe, W8Saved[i].Size, W8Saved[i].Group);
+        return n > 0 && (ULONG)n < Size ? (ULONG)n : 0;
+    }
+    int n = _snprintf(Out, Size, "Tiles=%d\r\n", W8Count);
+    for (int i = 0; i < W8Count && n > 0 && (ULONG)n < Size; i++)
+        n += _snprintf(Out + n, Size - n, "Tile.%d=%s,%u,%u\r\n", i + 1, W8TileExe(&W8T[i]), W8T[i].Size, W8T[i].Group);
+    return n > 0 && (ULONG)n < Size ? (ULONG)n : 0;
+}
+
+/* changed: saved a moment later, with the rest of the settings */
+static VOID W8Changed(VOID)
+{
+    W8Custom = TRUE;
+    W8Normalize();
+    ShProgramsChanged();
+}
+
+/* ---------------------------------------------------------------- the grid */
+static VOID W8Metrics(RECT m)
+{
+    W8ScreenW = m.right - m.left;
+    W8ScreenH = m.bottom - m.top;
+    W8Left = W8ScreenW >= 1200 ? 116 : W8ScreenW >= 900 ? 84 : 44;
+    W8Top = W8ScreenH >= 700 ? 148 : 112;
+    W8Gap = 8;
+    W8GroupGap = W8ScreenW >= 900 ? 72 : 48;
+    LONG avail = W8ScreenH - W8Top - (W8ScreenH >= 700 ? 92 : 72);
+    W8Rows = (avail + W8Gap) / (64 + W8Gap);
+    W8Rows &= ~1;
+    W8Rows = CLAMP(W8Rows, 4, 12);
+    W8U = (avail - (W8Rows - 1) * W8Gap) / W8Rows;
+    W8U = CLAMP(W8U, 36, 72);
+}
+
+static LONG W8Cell(int n) { return n * (W8U + W8Gap) - W8Gap; }     /* n units across, gaps between */
+
+/* packs each group's tiles into columns, the way Windows 8.1 did: each in the first place it fits,
+   wide and large ones (and medium) on even rows and columns */
+static VOID W8Layout(RECT m)
+{
+    W8Metrics(m);
+    W8EnsureTiles();
+    W8NumGroups = 0;
+    for (int i = 0; i < W8Count; i++) W8NumGroups = MAX(W8NumGroups, W8T[i].Group + 1);
+    LONG x = W8Left;
+    for (int g = 0; g < W8NumGroups; g++) {
+        static USHORT occ[160];
+        memset(occ, 0, sizeof(occ));
+        int cols = 0;
+        for (int i = 0; i < W8Count; i++) {
+            W8_TILE_T *t = &W8T[i];
+            if (t->Group != g) continue;
+            int w = W8SizeW[t->Size], h = W8SizeH[t->Size], a = w >= 2 ? 2 : 1;
+            USHORT mask = (USHORT)((1u << h) - 1);
+            int pc = 0, pr = 0;
+            BOOLEAN done = FALSE;
+            for (int c = 0; c + w <= 160 && !done; c += a)
+                for (int r = 0; r + h <= W8Rows && !done; r += a) {
+                    BOOLEAN free = TRUE;
+                    for (int k = 0; k < w && free; k++) if (occ[c + k] & (mask << r)) free = FALSE;
+                    if (free) { pc = c; pr = r; done = TRUE; }
+                }
+            for (int k = 0; k < w && pc + k < 160; k++) occ[pc + k] |= (USHORT)(mask << pr);
+            t->Col = (SHORT)pc;
+            t->Row = (SHORT)pr;
+            cols = MAX(cols, pc + w);
+        }
+        W8GroupX[g] = x;
+        W8GroupW[g] = W8Cell(MAX(cols, 1));
+        for (int i = 0; i < W8Count; i++)
+            if (W8T[i].Group == g) {
+                W8T[i].X = x + W8T[i].Col * (W8U + W8Gap);
+                W8T[i].Y = W8Top + W8T[i].Row * (W8U + W8Gap);
+            }
+        x += W8GroupW[g] + W8GroupGap;
+    }
+    W8ContentW = (W8NumGroups ? x - W8GroupGap : x) + W8Left;
+    W8ScrollTo = CLAMP(W8ScrollTo, 0, MAX(W8ContentW - W8ScreenW, 0));
+    if (!W8Placed) {
+        for (int i = 0; i < W8Count; i++) {
+            W8_TILE_T *t = &W8T[i];
+            t->Ax = t->X * 16; t->Ay = t->Y * 16;
+            t->Aw = W8Cell(W8SizeW[t->Size]) * 16; t->Ah = W8Cell(W8SizeH[t->Size]) * 16;
+        }
+        W8Placed = TRUE;
+    }
+}
+
+static LONG W8Scroll(VOID) { return W8ScrollAt16 / 16; }
+static LONG W8AppsPos(VOID)                     /* 0 the tiles .. 256 Apps */
+{
+    if (!ShAnimations) return W8AppsOn ? 256 : 0;
+    LONG t = (LONG)MIN(KeQueryTickCount() - W8AppsSince, 400ULL) * 256 / 340;
+    LONG e = EaseInOut(t), to = W8AppsOn ? 256 : 0;
+    return W8AppsFrom + (to - W8AppsFrom) * e / 256;
+}
+static BOOLEAN W8AppsMoving(VOID) { LONG p = W8AppsPos(); return p != (W8AppsOn ? 256 : 0); }
+
+/* the opening sweep: how far along a tile at this x is (0..256) */
+static LONG W8Entrance(LONG ScreenX)
+{
+    if (!ShAnimations) return 256;
+    LONG delay = 30 + CLAMP(ScreenX - W8Left, 0, W8ScreenW) * 240 / MAX(W8ScreenW, 1);
+    LONG t = (LONG)(KeQueryTickCount() - W8OpenedAt) - delay;
+    return CLAMP(t * 256 / 420, 0, 256);
+}
+static BOOLEAN W8Entering(VOID) { return ShAnimations && KeQueryTickCount() - W8OpenedAt < 760; }
+static LONG W8FadeIn(VOID) { return ShAnimations ? (LONG)CLAMP((LONG)(KeQueryTickCount() - W8OpenedAt) * 256 / 150, 0, 256) : 256; }
+
+/* a tile on screen, as shown (gliding), in the Start view's place (sliding up for Apps) */
+static RECT W8TileShown(RECT m, int i)
+{
+    const W8_TILE_T *t = &W8T[i];
+    LONG yoff = -W8AppsPos() * W8ScreenH / 256;
+    return MakeRect(m.left + t->Ax / 16 - W8Scroll(), m.top + t->Ay / 16 + yoff, t->Aw / 16, t->Ah / 16);
+}
+static RECT W8TileTarget(RECT m, int i)
+{
+    const W8_TILE_T *t = &W8T[i];
+    return MakeRect(m.left + t->X - W8Scroll(), m.top + t->Y, W8Cell(W8SizeW[t->Size]), W8Cell(W8SizeH[t->Size]));
+}
+
+/* ---------------------------------------------------------------- the Apps view's list */
+static VOID W8BuildApps(VOID)
+{
+    W8ACount = 0;
+    SHORT idx[SH_MAX_PROGRAMS];
+    int n = 0;
+    PCSTR q = W8Search.Text;
+    for (ULONG i = 0; i < ShProgramCount; i++) {
+        const SH_PROGRAM *p = &ShPrograms[i];
+        if (!ShProgramAvailable(p)) continue;
+        if (q[0]) { if (!SmMatch(p->Name, q) && !SmMatch(p->Exe, q) && !(p->Description && SmMatch(p->Description, q))) continue; }
+        else if (p->Category == PC_CONTROL) continue;          /* Settings are found by searching, as in Windows 8 */
+        idx[n++] = (SHORT)i;
+    }
+    for (int a = 1; a < n; a++)
+        for (int b = a; b > 0 && CompareNames(ShPrograms[idx[b - 1]].Name, ShPrograms[idx[b]].Name) > 0; b--) {
+            SHORT t = idx[b]; idx[b] = idx[b - 1]; idx[b - 1] = t;
+        }
+    if (q[0]) {
+        if (!n) { W8A[W8ACount++] = (W8_APP_T){ WA_EMPTY }; }
+        for (int g = 0; g < 2; g++) {
+            BOOLEAN head = FALSE;
+            for (int k = 0; k < n && W8ACount < W8_MAXAPPS; k++) {
+                if ((ShPrograms[idx[k]].Category == PC_CONTROL) != (g == 1)) continue;
+                if (!head) { W8A[W8ACount++] = (W8_APP_T){ WA_SECTION, (SHORT)(2 + g) }; head = TRUE; }
+                W8A[W8ACount++] = (W8_APP_T){ WA_PROGRAM, idx[k] };
+            }
+        }
+    } else {
+        CHAR last = 0;
+        for (int k = 0; k < n && W8ACount < W8_MAXAPPS - 1; k++) {
+            CHAR L = LetterOf(ShPrograms[idx[k]].Name);
+            if (L != last) { W8A[W8ACount++] = (W8_APP_T){ WA_HEADER, 0, L }; last = L; }
+            W8A[W8ACount++] = (W8_APP_T){ WA_PROGRAM, idx[k] };
+        }
+    }
+    /* in columns, top to bottom; a heading never last in its column */
+    W8ARows = MAX(3, (W8ScreenH - W8Top - 80) / W8_APPH);
+    int c = 0, r = 0;
+    for (int i = 0; i < W8ACount; i++) {
+        if (W8A[i].Kind != WA_PROGRAM && r) r++;                          /* a little room above a heading */
+        if (r >= W8ARows || (W8A[i].Kind != WA_PROGRAM && r >= W8ARows - 1)) { c++; r = 0; }
+        W8A[i].Col = (SHORT)c;
+        W8A[i].Row = (SHORT)r;
+        r++;
+    }
+    W8ACols = W8ACount ? c + 1 : 0;
+    W8AppsScrollTo = CLAMP(W8AppsScrollTo, 0, MAX(W8Left * 2 + W8ACols * W8_APPW - W8ScreenW, 0));
+}
+
+static RECT W8AppRect(RECT m, int i)
+{
+    LONG yoff = W8ScreenH - W8AppsPos() * W8ScreenH / 256;
+    return MakeRect(m.left + W8Left + W8A[i].Col * W8_APPW - W8AppsScrollAt16 / 16, m.top + W8Top + yoff + W8A[i].Row * W8_APPH,
+                    W8_APPW - 16, W8_APPH - 6);
+}
+
+static RECT W8SearchRect(RECT m)
+{
+    LONG yoff = W8ScreenH - W8AppsPos() * W8ScreenH / 256;
+    LONG w = MIN(300, W8ScreenW / 3);
+    return MakeRect(m.right - W8Left - w, m.top + W8Top - 92 + yoff, w, 34);
+}
+
+/* the header's buttons, top right: search, power, you */
+static RECT W8HeadButton(RECT m, int Id)
+{
+    LONG yoff = -W8AppsPos() * W8ScreenH / 256, y = m.top + W8Top - 104 + yoff;
+    LONG nw = FontMeasure(Apxw.FontUi, SmUserName());
+    RECT user = MakeRect(m.right - W8Left / 2 - 48 - nw - 14, y, nw + 14 + 48, 48);
+    if (Id == W8_USER) return user;
+    if (Id == W8_POWER) return MakeRect(user.left - 52, y + 4, 40, 40);
+    return MakeRect(user.left - 100, y + 4, 40, 40);
+}
+
+/* the arrow, bottom left: down to Apps, or up from it */
+static RECT W8ArrowRect(RECT m) { return MakeRect(m.left + W8Left - 6, m.bottom - (W8ScreenH >= 700 ? 70 : 56), 40, 40); }
+
+static RECT W8BarTrack(RECT m) { return MakeRect(m.left + 8, m.bottom - 14, W8ScreenW - 16, 6); }
+static BOOLEAN W8BarShown(VOID) { return !W8AppsOn && W8ContentW > W8ScreenW; }
+static RECT W8BarThumb(RECT m)
+{
+    RECT t = W8BarTrack(m);
+    LONG len = t.right - t.left, th = MAX(40, len * W8ScreenW / MAX(W8ContentW, 1));
+    LONG range = MAX(W8ContentW - W8ScreenW, 1);
+    return MakeRect(t.left + (len - th) * W8Scroll() / range, t.top, th, t.bottom - t.top);
+}
+
+/* ---------------------------------------------------------------- the layout's callbacks */
+static LONG W8W(VOID) { return (LONG)Apxw.Width; }
+static LONG W8H(VOID) { return (LONG)Apxw.Height; }
+static int W8ScreenKind(VOID) { return W8FadeIn() >= 256 ? SMSCREEN_OPAQUE : SMSCREEN_SHOWING; }
+
+static VOID W8Opened(VOID)
+{
+    W8OpenedAt = W8LastTick = KeQueryTickCount();
+    W8AppsOn = FALSE;
+    W8AppsFrom = 0;
+    W8AppsSince = 0;
+    ShEditSet(&W8Search, "", FALSE);
+    W8Sel = W8AppSel = -1;
+    W8ScrollTo = W8ScrollAt16 = 0;
+    W8AppsScrollTo = W8AppsScrollAt16 = 0;
+    W8DragTile = -1;
+    W8Dragging = W8DragBar = FALSE;
+    W8Placed = FALSE;
+    W8LiveAt = W8OpenedAt;
+    W8LiveFace = 0;
+}
+
+static VOID W8ShowApps(BOOLEAN On)
+{
+    if (W8AppsOn == On) return;
+    W8AppsFrom = W8AppsPos();
+    W8AppsOn = On;
+    W8AppsSince = KeQueryTickCount();
+    if (On) { W8AppSel = -1; W8AppsScrollTo = W8AppsScrollAt16 = 0; }
+    else { ShEditSet(&W8Search, "", FALSE); W8Sel = -1; }
+    ShInvalidateStartMenu();
+}
+
+static int W8HitTest(RECT m, LONG x, LONG y)
+{
+    W8Layout(m);
+    RECT a = W8ArrowRect(m);
+    if (PtInRect(&a, x, y)) return W8_ARROW;
+    if (W8AppsMoving()) return 0;
+    if (W8AppsOn) {
+        RECT sb = W8SearchRect(m);
+        if (PtInRect(&sb, x, y)) return W8_SEARCHBOX;
+        W8BuildApps();
+        for (int i = 0; i < W8ACount; i++) {
+            if (W8A[i].Kind != WA_PROGRAM) continue;
+            RECT r = W8AppRect(m, i);
+            if (PtInRect(&r, x, y)) return W8_APP + i;
+        }
+        return 0;
+    }
+    for (int id = W8_USER; id <= W8_FIND; id++) { RECT r = W8HeadButton(m, id); if (PtInRect(&r, x, y)) return id; }
+    if (W8BarShown()) { RECT t = W8BarTrack(m); t.top -= 10; t.bottom += 6; if (PtInRect(&t, x, y)) return W8_HBAR; }
+    for (int i = W8Count - 1; i >= 0; i--) {
+        RECT r = W8TileShown(m, i);
+        if (PtInRect(&r, x, y)) return W8_TILE + i;
+    }
+    return 0;
+}
+
+static VOID W8Invalidate(RECT m, int Id)
+{
+    if (Id >= W8_TILE && Id < W8_TILE + W8Count) { ShInvalidate(InflateRectR(W8TileShown(m, Id - W8_TILE), 6)); return; }
+    if (Id >= W8_APP && Id < W8_APP + W8ACount) { ShInvalidate(InflateRectR(W8AppRect(m, Id - W8_APP), 4)); return; }
+    if (Id >= W8_USER && Id <= W8_FIND) { ShInvalidate(InflateRectR(W8HeadButton(m, Id), 4)); return; }
+    if (Id == W8_ARROW) { ShInvalidate(InflateRectR(W8ArrowRect(m), 4)); return; }
+    if (Id == W8_HBAR) { RECT t = W8BarTrack(m); t.top -= 6; ShInvalidate(t); return; }
+    ShInvalidate(m);
+}
+
+/* ---------------------------------------------------------------- drawing */
+/* Metro's own background: the colour, and two ribbons of fine diagonal lines that drift slower than
+   the tiles as they scroll */
+static VOID W8PaintBack(PSURFACE s, RECT m, LONG Alpha)
+{
+    ULONG a = (ULONG)CLAMP(Alpha, 0, 255);
+    GdiFillRect(s, m, A(W8Back(), a));
+    ULONG line = ShDark ? A(Mix(W8Accent(), RGB(255, 255, 255), 90), a * 40 / 255) : A(W8Accent(), a * 46 / 255);
+    LONG w = W8ScreenW, h = W8ScreenH, par = W8Scroll() / 6;
+    for (int band = 0; band < 2; band++) {
+        LONG x0 = (band ? w * 5 / 8 : w / 5) - par, len = band ? h * 3 / 5 : h * 2 / 5, n = band ? 22 : 14, step = band ? 9 : 13;
+        LONG y0 = band ? h : h * 3 / 5;
+        for (LONG i = 0; i < n; i++) {
+            LONG x = m.left + x0 + i * step;
+            GdiLine(s, x, m.top + y0, x + len, m.top + y0 - len, line);
+        }
+    }
+}
+
+static VOID W8Arrow(PSURFACE s, RECT r, BOOLEAN Up, BOOLEAN Hot, ULONG Ink, ULONG Alpha)
+{
+    LONG cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    if (Hot) GdiFillRect(s, InflateRectR(r, -6), W8Hover());
+    Ring(s, cx, cy, 15, A(Ink, Alpha), FALSE);
+    LONG d = Up ? -1 : 1;
+    for (LONG k = 0; k < 2; k++) {
+        GdiLine(s, cx - 6, cy - 3 * d + k, cx, cy + 3 * d + k, A(Ink, Alpha));
+        GdiLine(s, cx, cy + 3 * d + k, cx + 6, cy - 3 * d + k, A(Ink, Alpha));
+    }
+}
+
+static VOID W8DayAndDate(PCHAR Day, ULONG DaySize, PCHAR Date, ULONG DateSize, PCHAR Time, ULONG TimeSize)
+{
+    static const PCSTR days[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    static const PCSTR months[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September",
+                                      "October", "November", "December" };
+    TIME_FIELDS tf;
+    HalQueryRealTimeClock(&tf);
+    int y = tf.Year, mo = CLAMP(tf.Month, 1, 12), d = tf.Day;              /* the day of the week (Sakamoto's) */
+    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+    int yy = mo < 3 ? y - 1 : y;
+    int wd = (yy + yy / 4 - yy / 100 + yy / 400 + t[mo - 1] + d) % 7;
+    if (Day) _snprintf(Day, DaySize, "%s", days[wd]);
+    if (Date) _snprintf(Date, DateSize, "%s %d", months[mo - 1], d);
+    if (Time) _snprintf(Time, TimeSize, "%u:%02u", tf.Hour % 12 ? tf.Hour % 12 : 12, tf.Minute);
+}
+
+/* one tile, in r, Alpha 0..255 */
+static VOID W8DrawTile(PSURFACE s, RECT r, int i, BOOLEAN Hot, BOOLEAN Pressed, BOOLEAN Sel, ULONG Alpha)
+{
+    const W8_TILE_T *t = &W8T[i];
+    if (Pressed) {                                               /* sinks a little */
+        LONG dx = (r.right - r.left) * 3 / 100 + 1, dy = (r.bottom - r.top) * 3 / 100 + 1;
+        r.left += dx; r.right -= dx; r.top += dy; r.bottom -= dy;
+    }
+    LONG tw = r.right - r.left, th = r.bottom - r.top;
+    if (tw <= 4 || th <= 4) return;
+    RECT clip = s->Clip, c;
+    if (!IntersectRect(&c, &clip, &r)) return;
+    GdiSetClip(s, &c);
+    BOOLEAN small = W8SizeW[t->Size] == 1 || tw < W8U * 3 / 2;
+    if (t->Prog == W8_DESKTOP) {
+        /* the wallpaper, as the desktop shows it */
+        if (Apxw.Wallpaper) {
+            LONG sw = Apxw.Wallpaper->Width, sh = Apxw.Wallpaper->Height;
+            LONG cw = sw, ch = sw * th / MAX(tw, 1);                 /* cropped to the tile's shape */
+            if (ch > sh) { ch = sh; cw = sh * tw / MAX(th, 1); }
+            RECT src = MakeRect((sw - cw) / 2, (sh - ch) / 2, cw, ch);
+            GdiStretchSurface(s, r, Apxw.Wallpaper, src, 0);
+            if (Alpha < 255) GdiFillRect(s, r, A(W8Back(), 255 - Alpha));
+        } else GdiFillRect(s, r, A(W8Accent(), Alpha));
+        GdiGradientRect(s, MakeRect(r.left, r.bottom - 34, tw, 34), ARGB(0, 0, 0, 0), ARGB(Alpha * 110 / 255, 0, 0, 0));
+        if (!small) FontDraw(s, Apxw.FontSmall, r.left + 10, r.bottom - 10, "Desktop", A(RGB(255, 255, 255), Alpha));
+    } else {
+        const SH_PROGRAM *p = &ShPrograms[t->Prog];
+        ULONG col = W8TileColor(t->Prog);
+        GdiFillRect(s, r, A(col, Alpha));
+        GdiGradientRect(s, r, ARGB(Alpha * 22 / 255, 255, 255, 255), ARGB(0, 255, 255, 255));   /* a faint sheen */
+        BOOLEAN live = !_stricmp(p->Exe, "timedate.cpl") && !small;
+        if (live) {
+            /* the live tile: the time, turning over to the date every few seconds */
+            CHAR day[16], date[24], tm[8];
+            W8DayAndDate(day, sizeof(day), date, sizeof(date), tm, sizeof(tm));
+            LONG flip = ShAnimations ? (LONG)MIN(KeQueryTickCount() - W8LiveAt, 600ULL) * 256 / 600 : 256;
+            LONG e = EaseInOut(flip), off = (W8LiveFace ? e : 256 - e) * th / 256;   /* face 1 slides up over face 0 */
+            ULONG white = A(RGB(255, 255, 255), Alpha), soft = A(RGB(255, 255, 255), Alpha * 200 / 255);
+            LONG y0 = r.top - off;                                   /* face 0: the time */
+            FontDraw(s, Apxw.FontDisplay, r.left + 12, y0 + th / 2 + 10, tm, white);
+            FontDraw(s, Apxw.FontUi, r.left + 14, y0 + th / 2 + 32, day, soft);
+            LONG y1 = y0 + th;                                       /* face 1: the date */
+            FontDraw(s, Apxw.FontDisplay, r.left + 12, y1 + th / 2 + 4, date, white);
+            FontDraw(s, Apxw.FontUi, r.left + 14, y1 + th / 2 + 28, day, soft);
+            FontDraw(s, Apxw.FontSmall, r.left + 10, r.bottom - 10, "", white);
+        } else {
+            LONG is = small ? MIN(32, tw - 12) : t->Size == TS_LARGE ? 72 : 48;
+            LONG iy = small ? r.top + (th - is) / 2 : r.top + (th - is) / 2 - 8;
+            GdiDrawImageScaled(s, *p->Icon, MakeRect(r.left + (tw - is) / 2, iy, is, is), Alpha);
+            if (!small) FontDrawFit(s, Apxw.FontSmall, r.left + 10, r.bottom - 10, p->Name, A(RGB(255, 255, 255), Alpha), tw - 20);
+        }
+    }
+    if (Hot) {
+        GdiFillRect(s, r, ARGB(Alpha * 34 / 255, 255, 255, 255));
+        GdiRoundFrame(s, r, 0, ARGB(Alpha * 150 / 255, 255, 255, 255));
+    }
+    GdiSetClip(s, &clip);
+    if (Sel) {                                                   /* the keyboard's: a white frame round it */
+        GdiRoundFrame(s, InflateRectR(r, 3), 0, A(W8Ink(), Alpha));
+        GdiRoundFrame(s, InflateRectR(r, 4), 0, A(W8Ink(), Alpha));
+    }
+}
+
+static VOID W8PaintStart(PSURFACE s, RECT m, int Hot, int Pressed, LONG Fade)
+{
+    LONG yoff = -W8AppsPos() * W8ScreenH / 256;
+    ULONG ink = W8Ink(), dim = W8Dim();
+    ULONG fa = (ULONG)CLAMP(Fade, 0, 255);
+    /* "Start", sliding in with the first column */
+    LONG e0 = EaseOut(W8Entrance(m.left + W8Left));
+    LONG hx = m.left + W8Left + (256 - e0) * 90 / 256;
+    ULONG ha = (ULONG)(e0 * 255 / 256);
+    FontDraw(s, Apxw.FontDisplay, hx, m.top + W8Top - 60 + yoff, "Start", A(ink, ha));
+    /* you, top right; search and power beside */
+    RECT u = W8HeadButton(m, W8_USER);
+    if (Hot == W8_USER) GdiFillRect(s, u, W8Hover());
+    LONG nw = FontMeasure(Apxw.FontUi, SmUserName());
+    FontDraw(s, Apxw.FontUi, u.left + 6, u.top + 30, SmUserName(), A(ink, ha));
+    UNREFERENCED_PARAMETER(nw);
+    GdiDrawImageScaled(s, ShUserPicture(ShUserPictureIndex), MakeRect(u.right - 46, u.top + 2, 44, 44), ha);
+    RECT pw = W8HeadButton(m, W8_POWER), fd = W8HeadButton(m, W8_FIND);
+    if (Hot == W8_POWER) GdiFillRect(s, pw, W8Hover());
+    if (Hot == W8_FIND) GdiFillRect(s, fd, W8Hover());
+    GlyphPower(s, (pw.left + pw.right) / 2, (pw.top + pw.bottom) / 2 + 1, A(ink, ha));
+    GlyphSearch(s, (fd.left + fd.right) / 2 - 6, (fd.top + fd.bottom) / 2 - 6, A(ink, ha));
+
+    /* the tiles: each sweeps in from the right, a column at a time, as it opens */
+    RECT clip = s->Clip;
+    RECT area = { m.left, m.top + W8Top - 8 + yoff, m.right, m.bottom - 20 + yoff }, ac;
+    if (IntersectRect(&ac, &clip, &area)) {
+        GdiSetClip(s, &ac);
+        for (int i = 0; i < W8Count; i++) {
+            if (W8Dragging && i == W8DragTile) {                 /* where it will land: an outline */
+                RECT tg = W8TileTarget(m, i);
+                tg.top += yoff; tg.bottom += yoff;
+                GdiRoundFrame(s, tg, 0, A(ink, 70));
+                continue;
+            }
+            RECT r = W8TileShown(m, i);
+            if (r.right < m.left || r.left > m.right) continue;
+            LONG e = EaseOut(W8Entrance(r.left));
+            if (e <= 0) continue;
+            LONG dx = (256 - e) * 220 / 256;
+            r.left += dx; r.right += dx;
+            ULONG al = (ULONG)MIN(255, e * fa / 256);
+            W8DrawTile(s, r, i, Hot == W8_TILE + i && !W8Dragging, Pressed == W8_TILE + i && !W8Dragging, W8Sel == i, al);
+        }
+        /* a new group: a bar in the gap it would go in */
+        if (W8Dragging && W8NewGroupAt >= 0) {
+            LONG gx = W8NewGroupAt < W8NumGroups ? W8GroupX[W8NewGroupAt] - W8GroupGap / 2
+                                                  : W8GroupX[W8NumGroups - 1] + W8GroupW[W8NumGroups - 1] + W8GroupGap / 2;
+            GdiFillRect(s, MakeRect(m.left + gx - W8Scroll() - 2, m.top + W8Top + yoff, 4, W8Cell(W8Rows)), A(ink, 150));
+        }
+        GdiSetClip(s, &clip);
+    }
+    /* the scroll bar */
+    if (W8BarShown()) {
+        RECT th = W8BarThumb(m);
+        th.top += yoff; th.bottom += yoff;
+        BOOLEAN hb = Hot == W8_HBAR || W8DragBar;
+        RECT tr = W8BarTrack(m);
+        tr.top += yoff; tr.bottom += yoff;
+        GdiFillRect(s, tr, A(ink, hb ? 40 : 20));
+        GdiFillRect(s, th, A(ink, hb ? 170 : 90));
+    }
+    UNREFERENCED_PARAMETER(dim);
+}
+
+static VOID W8PaintApps(PSURFACE s, RECT m, int Hot, int Pressed)
+{
+    UNREFERENCED_PARAMETER(Pressed);
+    LONG yoff = W8ScreenH - W8AppsPos() * W8ScreenH / 256;
+    ULONG ink = W8Ink(), dim = W8Dim();
+    W8BuildApps();
+    LONG hx = m.left + W8Left, hy = m.top + W8Top - 60 + yoff;
+    if (W8Search.Len) {
+        LONG x = hx + FontDraw(s, Apxw.FontDisplay, hx, hy, "Results", ink) + 14;
+        CHAR q[300];
+        _snprintf(q, sizeof(q), "for \"%s\"", W8Search.Text);
+        FontDrawFit(s, Apxw.FontUi, x, hy, q, dim, W8ScreenW / 2);
+    } else {
+        LONG x = FontDraw(s, Apxw.FontDisplay, hx, hy, "Apps", ink);
+        FontDraw(s, Apxw.FontUi, hx + x + 14, hy, "by name", dim);
+    }
+    /* the search box, top right */
+    RECT sb = W8SearchRect(m);
+    GdiFillRect(s, sb, ShDark ? RGB(255, 255, 255) : RGB(255, 255, 255));
+    GdiRoundFrame(s, sb, 0, Hot == W8_SEARCHBOX ? W8Accent() : ARGB(80, 0, 0, 0));
+    GlyphSearch(s, sb.right - 26, sb.top + 10, RGB(60, 60, 60));
+    if (W8Search.Len) {
+        LONG tx = sb.left + 10 + FontDrawFit(s, Apxw.FontUi, sb.left + 10, sb.top + 23, W8Search.Text, RGB(20, 20, 20), sb.right - sb.left - 50);
+        GdiFillRect(s, MakeRect(tx + 1, sb.top + 8, 1, 18), RGB(20, 20, 20));
+    } else {
+        FontDraw(s, Apxw.FontUi, sb.left + 10, sb.top + 23, "Search", RGB(120, 120, 120));
+        GdiFillRect(s, MakeRect(sb.left + 10, sb.top + 8, 1, 18), RGB(20, 20, 20));
+    }
+    /* the apps in columns */
+    RECT clip = s->Clip, area = { m.left, m.top + W8Top - 6 + yoff, m.right, m.bottom - 80 + yoff }, ac;
+    if (IntersectRect(&ac, &clip, &area)) {
+        GdiSetClip(s, &ac);
+        for (int i = 0; i < W8ACount; i++) {
+            RECT r = W8AppRect(m, i);
+            if (r.right < m.left || r.left > m.right) continue;
+            const W8_APP_T *a = &W8A[i];
+            if (a->Kind == WA_HEADER) { CHAR t[2] = { a->Letter, 0 }; FontDraw(s, Apxw.FontDisplay, r.left + 4, r.top + 36, t, ink); continue; }
+            if (a->Kind == WA_SECTION) { FontDraw(s, Apxw.FontUiBold, r.left + 4, r.top + 30, SectionName(a->Index), ink); continue; }
+            if (a->Kind == WA_EMPTY) { FontDraw(s, Apxw.FontUi, r.left + 4, r.top + 30, "No apps match your search.", dim); continue; }
+            const SH_PROGRAM *p = &ShPrograms[a->Index];
+            BOOLEAN hot = Hot == W8_APP + i, sel = W8AppSel == i;
+            if (hot || sel) GdiFillRect(s, r, W8Hover());
+            if (sel) GdiRoundFrame(s, r, 0, ink);
+            RECT box = MakeRect(r.left + 4, r.top + 3, 40, 40);
+            GdiFillRect(s, box, W8TileColor(a->Index));
+            GdiDrawImageScaled(s, *p->Icon, MakeRect(box.left + 6, box.top + 6, 28, 28), 255);
+            FontDrawFit(s, Apxw.FontUi, box.right + 12, r.top + 28, p->Name, ink, r.right - box.right - 16);
+        }
+        GdiSetClip(s, &clip);
+    }
+}
+
+static VOID W8Paint(PSURFACE s, RECT m, int Hot, int Pressed)
+{
+    W8Layout(m);
+    LONG fade = W8FadeIn();
+    W8PaintBack(s, m, fade * 255 / 256);
+    LONG ap = W8AppsPos();
+    if (ap < 256) W8PaintStart(s, m, Hot, Pressed, fade * 255 / 256);
+    if (ap > 0) W8PaintApps(s, m, Hot, Pressed);
+    /* the arrow, bottom left: turns over as the views change */
+    W8Arrow(s, W8ArrowRect(m), ap >= 128, Hot == W8_ARROW, W8Ink(), (ULONG)(EaseOut(W8Entrance(m.left)) * 255 / 256));
+    /* the tile being dragged, over everything, a little larger and see-through */
+    if (W8Dragging && W8DragTile >= 0 && W8DragTile < W8Count) {
+        const W8_TILE_T *t = &W8T[W8DragTile];
+        LONG w = t->Aw / 16, h = t->Ah / 16, gw = w / 20, gh = h / 20;
+        RECT r = MakeRect(W8DragX - W8GrabX - gw, W8DragY - W8GrabY - gh, w + 2 * gw, h + 2 * gh);
+        for (LONG k = 6; k >= 1; k--) GdiFillRect(s, (RECT){ r.left - k + 4, r.top - k + 6, r.right + k + 4, r.bottom + k + 6 }, ARGB(10, 0, 0, 0));
+        W8DrawTile(s, r, W8DragTile, FALSE, FALSE, FALSE, 225);
+    }
+}
+
+/* ---------------------------------------------------------------- doing */
+static VOID W8Launch(int Prog)
+{
+    if (Prog == W8_DESKTOP) { ShCloseStartMenu(); return; }
+    LaunchIndex(Prog);
+}
+
+static BOOLEAN W8Click(RECT m, int Id)
+{
+    W8Layout(m);
+    if (Id >= W8_TILE && Id < W8_TILE + W8Count) { W8Launch(W8T[Id - W8_TILE].Prog); return TRUE; }
+    if (Id >= W8_APP && Id < W8_APP + W8ACount) { if (W8A[Id - W8_APP].Kind == WA_PROGRAM) LaunchIndex(W8A[Id - W8_APP].Index); return TRUE; }
+    switch (Id) {
+    case W8_ARROW: W8ShowApps(!W8AppsOn); return TRUE;
+    case W8_FIND: W8ShowApps(TRUE); return TRUE;
+    case W8_POWER: { RECT r = W8HeadButton(m, W8_POWER); SmPowerMenu(r.left - 100, r.bottom + 4); return TRUE; }
+    case W8_USER: {
+        RECT r = W8HeadButton(m, W8_USER);
+        static SH_MENU_ITEM items[4];
+        BOOLEAN acc = ShAccountsAvailable();
+        items[0] = (SH_MENU_ITEM){ "Change account picture", SM_CMD_ACCOUNT };
+        items[1] = (SH_MENU_ITEM){ "Lock", SM_CMD_LOCK, !acc };
+        items[2] = (SH_MENU_ITEM){ "Sign out", SM_CMD_LOGOFF, !acc };
+        items[3] = (SH_MENU_ITEM){ "Switch user", SM_CMD_SWITCH, !acc };
+        ShShowPopupMenu(NULL, items, 4, r.right - 200, r.bottom + 4);
+        return TRUE;
+    }
+    case W8_SEARCHBOX: case W8_HBAR: return TRUE;
+    }
+    return FALSE;
+}
+
+/* the keyboard on the tiles: the nearest tile that way */
+static int W8Nearest(int From, int dx, int dy)
+{
+    if (From < 0 || From >= W8Count) return W8Count ? 0 : -1;
+    const W8_TILE_T *f = &W8T[From];
+    LONG fx = f->X + W8Cell(W8SizeW[f->Size]) / 2, fy = f->Y + W8Cell(W8SizeH[f->Size]) / 2;
+    int best = -1;
+    LONG bestD = 0x7FFFFFFF;
+    for (int i = 0; i < W8Count; i++) {
+        if (i == From) continue;
+        const W8_TILE_T *t = &W8T[i];
+        LONG tx = t->X + W8Cell(W8SizeW[t->Size]) / 2, ty = t->Y + W8Cell(W8SizeH[t->Size]) / 2;
+        LONG ddx = tx - fx, ddy = ty - fy;
+        if ((dx && ddx * dx <= 0) || (dy && ddy * dy <= 0)) continue;
+        LONG along = dx ? ABS(ddx) : ABS(ddy), across = dx ? ABS(ddy) : ABS(ddx);
+        LONG d = along + across * 3;
+        if (d < bestD) { bestD = d; best = i; }
+    }
+    return best < 0 ? From : best;
+}
+
+static VOID W8ScrollInto(RECT m, int i)
+{
+    UNREFERENCED_PARAMETER(m);
+    const W8_TILE_T *t = &W8T[i];
+    LONG l = t->X - W8Left, r = t->X + W8Cell(W8SizeW[t->Size]) + W8Left;
+    if (l < W8ScrollTo) W8ScrollTo = l;
+    else if (r > W8ScrollTo + W8ScreenW) W8ScrollTo = r - W8ScreenW;
+    W8ScrollTo = CLAMP(W8ScrollTo, 0, MAX(W8ContentW - W8ScreenW, 0));
+}
+
+static BOOLEAN W8Key(RECT m, PKEY_EVENT k)
+{
+    W8Layout(m);
+    BOOLEAN arrow = k->E0 && (k->Code == 0x48 || k->Code == 0x50 || k->Code == 0x4B || k->Code == 0x4D);
+    if (k->Ctrl && k->Code == 0x0F && !k->E0) { W8ShowApps(!W8AppsOn); return TRUE; }     /* Ctrl+Tab: Apps */
+    if (!W8AppsOn) {
+        if (arrow) {
+            int dx = k->Code == 0x4B ? -1 : k->Code == 0x4D ? 1 : 0, dy = k->Code == 0x48 ? -1 : k->Code == 0x50 ? 1 : 0;
+            W8Sel = W8Sel < 0 ? (W8Count ? 0 : -1) : W8Nearest(W8Sel, dx, dy);
+            if (W8Sel >= 0) W8ScrollInto(m, W8Sel);
+            ShInvalidateStartMenu();
+            return TRUE;
+        }
+        if (k->Code == 0x1C && !k->E0 && W8Sel >= 0 && W8Sel < W8Count) { W8Launch(W8T[W8Sel].Prog); return TRUE; }
+        if (k->Code == 0x47 && k->E0) { W8ScrollTo = 0; ShInvalidateStartMenu(); return TRUE; }                 /* Home, End */
+        if (k->Code == 0x4F && k->E0) { W8ScrollTo = MAX(W8ContentW - W8ScreenW, 0); ShInvalidateStartMenu(); return TRUE; }
+        if (k->Ch && (UCHAR)k->Ch > ' ' && !k->Ctrl && !k->Alt) {           /* typing: searches, in Apps */
+            W8ShowApps(TRUE);
+            SearchKey(&W8Search, k);
+            W8AppSel = -1;
+            ShInvalidateStartMenu();
+            return TRUE;
+        }
+        return FALSE;                                            /* Esc: shell.c closes it */
+    }
+    W8BuildApps();
+    if (k->Code == 0x01 && !k->E0) {
+        if (W8Search.Len) { ShEditSet(&W8Search, "", FALSE); W8AppSel = -1; W8AppsScrollTo = 0; ShInvalidateStartMenu(); }
+        else W8ShowApps(FALSE);
+        return TRUE;
+    }
+    if (k->Ch == '\b' && !W8Search.Len) { W8ShowApps(FALSE); return TRUE; }
+    if (arrow) {
+        int i = W8AppSel;
+        if (i < 0 || i >= W8ACount) {
+            for (i = 0; i < W8ACount && W8A[i].Kind != WA_PROGRAM; i++) { }
+        } else if (k->Code == 0x48 || k->Code == 0x50) {
+            int d = k->Code == 0x48 ? -1 : 1, j = i;
+            do j += d; while (j >= 0 && j < W8ACount && W8A[j].Kind != WA_PROGRAM);
+            if (j >= 0 && j < W8ACount) i = j;
+        } else {                                                 /* the same row, the next column */
+            int col = W8A[i].Col + (k->Code == 0x4B ? -1 : 1), best = -1;
+            for (int j = 0; j < W8ACount; j++)
+                if (W8A[j].Kind == WA_PROGRAM && W8A[j].Col == col && (best < 0 || ABS(W8A[j].Row - W8A[i].Row) < ABS(W8A[best].Row - W8A[i].Row))) best = j;
+            if (best >= 0) i = best;
+        }
+        if (i < W8ACount) {
+            W8AppSel = i;
+            LONG l = W8A[i].Col * W8_APPW, r = l + W8_APPW + 2 * W8Left;
+            if (l < W8AppsScrollTo) W8AppsScrollTo = l;
+            else if (r > W8AppsScrollTo + W8ScreenW) W8AppsScrollTo = r - W8ScreenW;
+        }
+        ShInvalidateStartMenu();
+        return TRUE;
+    }
+    if (k->Code == 0x1C && !k->E0) {
+        if (W8AppSel < 0 || W8AppSel >= W8ACount) for (int i = 0; i < W8ACount; i++) if (W8A[i].Kind == WA_PROGRAM) { W8AppSel = i; break; }
+        if (W8AppSel >= 0 && W8AppSel < W8ACount && W8A[W8AppSel].Kind == WA_PROGRAM) { LaunchIndex(W8A[W8AppSel].Index); return TRUE; }
+        RunSearchText(&W8Search);
+        return TRUE;
+    }
+    if (SearchKey(&W8Search, k)) {
+        W8AppSel = -1;
+        W8AppsScrollTo = 0;
+        ShInvalidateStartMenu();
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* the right-click menus: a tile's, and an app's */
+static VOID W8Context(RECT m, int Id, LONG x, LONG y)
+{
+    W8Layout(m);
+    static SH_MENU_ITEM items[8], sizes[4];
+    int n = 0, prog;
+    if (Id >= W8_TILE && Id < W8_TILE + W8Count) {
+        W8MenuTile = Id - W8_TILE;
+        prog = W8MenuProg = W8T[W8MenuTile].Prog;
+        for (int k = 0; k < 4; k++)
+            sizes[k] = (SH_MENU_ITEM){ W8SizeName[k], SM_CMD_W8 + W8C_SIZE + k, .Checked = W8T[W8MenuTile].Size == k, .Radio = TRUE };
+        items[n++] = (SH_MENU_ITEM){ "Open", SM_CMD_W8 + W8C_OPEN, .Bold = TRUE };
+        items[n++] = (SH_MENU_ITEM){ "Resize", 0, .Sub = sizes, .SubCount = 4 };
+        items[n++] = (SH_MENU_ITEM){ "Unpin from Start", SM_CMD_W8 + W8C_STARTUNPIN };
+    } else if (Id >= W8_APP && Id < W8_APP + W8ACount && W8A[Id - W8_APP].Kind == WA_PROGRAM) {
+        W8MenuTile = -1;
+        prog = W8MenuProg = W8A[Id - W8_APP].Index;
+        items[n++] = (SH_MENU_ITEM){ "Open", SM_CMD_W8 + W8C_OPEN, .Bold = TRUE };
+        items[n++] = W8FindTile(prog) >= 0 ? (SH_MENU_ITEM){ "Unpin from Start", SM_CMD_W8 + W8C_STARTUNPIN }
+                                          : (SH_MENU_ITEM){ "Pin to Start", SM_CMD_W8 + W8C_STARTPIN };
+    } else return;
+    if (prog >= 0) {
+        const SH_PROGRAM *p = &ShPrograms[prog];
+        items[n++] = ShIsPinnedToTaskbar(p->Exe) ? (SH_MENU_ITEM){ "Unpin from taskbar", SM_CMD_W8 + W8C_TBUNPIN }
+                                                 : (SH_MENU_ITEM){ "Pin to taskbar", SM_CMD_W8 + W8C_TBPIN };
+        items[n++] = (SH_MENU_ITEM){ NULL, 0 };
+        items[n++] = (SH_MENU_ITEM){ "Run as administrator", SM_CMD_W8 + W8C_RUNAS, !p->Window || ShCurrentAccount < 0 };
+        items[n++] = (SH_MENU_ITEM){ "Create shortcut on desktop", SM_CMD_W8 + W8C_SHORTCUT };
+    }
+    ShShowPopupMenu(NULL, items, (ULONG)n, x, y);
+}
+
+VOID SmWin8Command(int Cmd)
+{
+    int c = Cmd - SM_CMD_W8, prog = W8MenuProg;
+    if (prog == -2) return;
+    BOOLEAN real = prog >= 0 && (ULONG)prog < ShProgramCount;
+    if (c >= W8C_SIZE && c < W8C_SIZE + 4) {                     /* resized: it grows or shrinks into its new place */
+        int i = W8FindTile(prog);
+        if (i >= 0 && W8T[i].Size != c - W8C_SIZE) { W8T[i].Size = (UCHAR)(c - W8C_SIZE); W8Changed(); ShInvalidateStartMenu(); }
+        return;
+    }
+    switch (c) {
+    case W8C_OPEN: W8Launch(prog); break;
+    case W8C_RUNAS: if (real) { ShCloseStartMenu(); ShLaunchProgramElevated(&ShPrograms[prog]); } break;
+    case W8C_STARTPIN: {
+        int g = 0;
+        for (int i = 0; i < W8Count; i++) g = MAX(g, W8T[i].Group);
+        if (W8AddTile(prog, TS_MEDIUM, (UCHAR)g)) {
+            W8_TILE_T *t = &W8T[W8Count - 1];
+            t->Aw = t->Ah = 0;                                     /* grows from nothing, once it's placed */
+            t->Ax = t->Ay = W8_GROW;
+            W8Changed();
+        }
+        ShInvalidateStartMenu();
+        break;
+    }
+    case W8C_STARTUNPIN: {
+        int i = W8FindTile(prog);
+        if (i < 0) break;
+        for (int k = i; k < W8Count - 1; k++) W8T[k] = W8T[k + 1];
+        W8Count--;
+        if (W8Sel >= W8Count) W8Sel = -1;
+        W8Changed();
+        ShInvalidateStartMenu();
+        break;
+    }
+    case W8C_TBPIN: case W8C_TBUNPIN: if (real) ShPinToTaskbar(ShPrograms[prog].Exe, c == W8C_TBPIN); break;
+    case W8C_SHORTCUT:
+        if (real && !NT_SUCCESS(ShCreateDesktopShortcut(ShPrograms[prog].Name, ShPrograms[prog].Exe)))
+            ShErrorBox(NULL, "Create Shortcut", "The shortcut couldn't be made: the desktop folder isn't available.");
+        break;
+    }
+    W8MenuProg = -2;
+}
+
+static VOID W8Wheel(RECT m, LONG Delta)
+{
+    W8Layout(m);
+    if (W8AppsOn) { W8BuildApps(); W8AppsScrollTo -= Delta / 120 * 220; W8AppsScrollTo = CLAMP(W8AppsScrollTo, 0, MAX(W8Left * 2 + W8ACols * W8_APPW - W8ScreenW, 0)); }
+    else { W8ScrollTo -= Delta / 120 * 200; W8ScrollTo = CLAMP(W8ScrollTo, 0, MAX(W8ContentW - W8ScreenW, 0)); }
+    ShInvalidateStartMenu();
+}
+
+static VOID W8Thumb(RECT m, LONG y) { UNREFERENCED_PARAMETER(m); UNREFERENCED_PARAMETER(y); }
+
+/* ---------------------------------------------------------------- dragging tiles */
+static BOOLEAN W8DragBegin(RECT m, int Id, LONG x, LONG y)
+{
+    W8Layout(m);
+    if (Id == W8_HBAR && W8BarShown()) {
+        RECT th = W8BarThumb(m);
+        if (x < th.left || x >= th.right) {                      /* on the track: jump there, then drag */
+            W8ScrollTo = (x - (th.right - th.left) / 2 - W8BarTrack(m).left) * MAX(W8ContentW - W8ScreenW, 0) /
+                         MAX(W8BarTrack(m).right - W8BarTrack(m).left - (th.right - th.left), 1);
+            W8ScrollTo = CLAMP(W8ScrollTo, 0, MAX(W8ContentW - W8ScreenW, 0));
+            W8ScrollAt16 = W8ScrollTo * 16;
+            th = W8BarThumb(m);
+        }
+        W8DragBar = TRUE;
+        W8BarGrab = x - th.left;
+        ShInvalidateStartMenu();
+        return TRUE;
+    }
+    if (Id < W8_TILE || Id >= W8_TILE + W8Count || W8AppsOn) return FALSE;
+    W8DragTile = Id - W8_TILE;
+    RECT r = W8TileShown(m, W8DragTile);
+    W8GrabX = x - r.left;
+    W8GrabY = y - r.top;
+    W8DragX = x;
+    W8DragY = y;
+    W8Dragging = FALSE;
+    W8LastSwap = -2;
+    W8NewGroupAt = -1;
+    return TRUE;
+}
+
+/* how far the pointer is from the middle of tile i's place (across the content) */
+static LONG W8DragDistance(LONG cx, LONG cy, int i)
+{
+    const W8_TILE_T *t = &W8T[i];
+    LONG dx = t->X + W8Cell(W8SizeW[t->Size]) / 2 - cx, dy = t->Y + W8Cell(W8SizeH[t->Size]) / 2 - cy;
+    return ABS(dx) + ABS(dy);
+}
+
+/* where the dragged tile goes for the pointer at (cx, cy) across the content */
+static VOID W8DragPlace(RECT m)
+{
+    int d = W8DragTile;
+    if (d < 0 || d >= W8Count) return;
+    LONG cx = W8DragX - m.left + W8Scroll(), cy = W8DragY - m.top;
+    W8NewGroupAt = -1;
+    /* in a gap between groups, or before the first or past the last: a new group there */
+    BOOLEAN alone = TRUE;
+    for (int i = 0; i < W8Count; i++) if (i != d && W8T[i].Group == W8T[d].Group) alone = FALSE;
+    for (int g = 0; g <= W8NumGroups; g++) {
+        LONG l = g ? W8GroupX[g - 1] + W8GroupW[g - 1] + 10 : -100000, r = g < W8NumGroups ? W8GroupX[g] - 10 : 100000;
+        if (cx >= l && cx < r && cy >= W8Top - 20) {
+            BOOLEAN same = alone && (W8T[d].Group == g || W8T[d].Group + 1 == g);   /* it's alone already, just here */
+            if (!same) W8NewGroupAt = g;
+            return;
+        }
+    }
+    /* over a tile: it takes that one's place, and the rest move along */
+    int over = -1;
+    for (int i = 0; i < W8Count; i++) {
+        if (i == d) continue;
+        const W8_TILE_T *t = &W8T[i];
+        RECT r = MakeRect(t->X, t->Y, W8Cell(W8SizeW[t->Size]), W8Cell(W8SizeH[t->Size]));
+        if (PtInRect(&r, cx, cy)) { over = i; break; }
+    }
+    if (over < 0) {
+        W8LastSwap = -2;
+        /* within a group but over no tile: to the end of that group */
+        for (int g = 0; g < W8NumGroups; g++) {
+            if (cx < W8GroupX[g] - 10 || cx >= W8GroupX[g] + W8GroupW[g] + 10 || W8T[d].Group == g) continue;
+            W8_TILE_T t = W8T[d];
+            for (int k = d; k < W8Count - 1; k++) W8T[k] = W8T[k + 1];
+            t.Group = (UCHAR)g;
+            W8T[W8Count - 1] = t;
+            W8DragTile = W8Count - 1;
+            W8Layout(m);
+            return;
+        }
+        return;
+    }
+    if (W8T[over].Prog == W8LastSwap) return;
+    /* tried, and kept only if it brings the tile's place nearer the pointer: tiles of different
+       sizes could otherwise trade places back and forth under a still pointer */
+    static W8_TILE_T keep[W8_MAXTILES];
+    memcpy(keep, W8T, sizeof(W8_TILE_T) * W8Count);
+    LONG before = W8DragDistance(cx, cy, d);
+    SHORT overProg = W8T[over].Prog;
+    W8_TILE_T t = W8T[d];
+    t.Group = W8T[over].Group;
+    int to = over;
+    if (d < over) for (int k = d; k < over; k++) W8T[k] = W8T[k + 1];
+    else for (int k = d; k > over; k--) W8T[k] = W8T[k - 1];
+    W8T[to] = t;
+    W8Layout(m);
+    if (W8DragDistance(cx, cy, to) >= before) {
+        memcpy(W8T, keep, sizeof(W8_TILE_T) * W8Count);
+        W8Layout(m);
+        return;
+    }
+    W8LastSwap = overProg;
+    W8DragTile = to;
+}
+
+static VOID W8DragMove(RECT m, LONG x, LONG y)
+{
+    if (W8DragBar) {
+        RECT tr = W8BarTrack(m), th = W8BarThumb(m);
+        LONG len = tr.right - tr.left - (th.right - th.left);
+        if (len > 0) W8ScrollTo = (x - W8BarGrab - tr.left) * MAX(W8ContentW - W8ScreenW, 0) / len;
+        W8ScrollTo = CLAMP(W8ScrollTo, 0, MAX(W8ContentW - W8ScreenW, 0));
+        W8ScrollAt16 = W8ScrollTo * 16;
+        ShInvalidateStartMenu();
+        return;
+    }
+    if (W8DragTile < 0) return;
+    W8DragX = x;
+    W8DragY = y;
+    if (!W8Dragging) {
+        RECT r = W8TileShown(m, W8DragTile);
+        LONG sx = r.left + W8GrabX, sy = r.top + W8GrabY;
+        if (ABS(x - sx) < 6 && ABS(y - sy) < 6) return;
+        W8Dragging = TRUE;
+        W8Sel = -1;
+    }
+    W8Layout(m);
+    W8DragPlace(m);
+    ShInvalidateStartMenu();
+}
+
+static BOOLEAN W8DragEnd(RECT m, LONG x, LONG y)
+{
+    if (W8DragBar) { W8DragBar = FALSE; ShInvalidateStartMenu(); return TRUE; }
+    int d = W8DragTile;
+    W8DragTile = -1;
+    if (!W8Dragging || d < 0 || d >= W8Count) { W8Dragging = FALSE; return FALSE; }
+    W8Dragging = FALSE;
+    W8DragX = x;
+    W8DragY = y;
+    W8Layout(m);
+    W8_TILE_T *t = &W8T[d];
+    /* it glides from where it was let go to its place */
+    t->Ax = (x - W8GrabX - m.left + W8Scroll()) * 16;
+    t->Ay = (y - W8GrabY - m.top) * 16;
+    if (W8NewGroupAt >= 0) {
+        int g = W8NewGroupAt;
+        for (int i = 0; i < W8Count; i++) if (W8T[i].Group >= g) W8T[i].Group++;
+        t->Group = (UCHAR)g;
+        W8_TILE_T keep = *t;                                     /* last in the list: its group's only tile */
+        for (int k = d; k < W8Count - 1; k++) W8T[k] = W8T[k + 1];
+        W8T[W8Count - 1] = keep;
+    }
+    W8NewGroupAt = -1;
+    W8Changed();
+    W8Layout(m);
+    ShInvalidateStartMenu();
+    return TRUE;
+}
+
+/* ---------------------------------------------------------------- each turn of the loop */
+static BOOLEAN W8Tick(RECT m)
+{
+    W8Layout(m);
+    ULONGLONG now = KeQueryTickCount();
+    LONG dt = (LONG)MIN(now - W8LastTick, 100ULL);
+    W8LastTick = now;
+    BOOLEAN moving = FALSE;
+    LONG f = ShAnimations ? MIN(256, dt * 256 / 70) : 256;      /* how far toward the target this turn */
+    /* dragged to an edge: it scrolls */
+    if (W8Dragging) {
+        LONG old = W8ScrollTo;
+        if (W8DragX < m.left + 40) W8ScrollTo -= dt;
+        else if (W8DragX > m.right - 40) W8ScrollTo += dt;
+        W8ScrollTo = CLAMP(W8ScrollTo, 0, MAX(W8ContentW - W8ScreenW, 0));
+        if (old != W8ScrollTo) { W8ScrollAt16 = W8ScrollTo * 16; W8DragPlace(m); moving = TRUE; }
+    }
+    /* tiles gliding, growing and shrinking */
+    for (int i = 0; i < W8Count; i++) {
+        W8_TILE_T *t = &W8T[i];
+        LONG tw = W8Cell(W8SizeW[t->Size]) * 16, th = W8Cell(W8SizeH[t->Size]) * 16;
+        if (t->Ax == W8_GROW) { t->Ax = t->X * 16 + tw / 2; t->Ay = t->Y * 16 + th / 2; }   /* just pinned: from its middle */
+        LONG want[4] = { t->X * 16, t->Y * 16, tw, th }, *have[4] = { &t->Ax, &t->Ay, &t->Aw, &t->Ah };
+        for (int k = 0; k < 4; k++) {
+            LONG dlt = want[k] - *have[k];
+            if (!dlt) continue;
+            LONG step = dlt * f / 256;
+            if (!step) step = dlt > 0 ? MIN(dlt, 8) : MAX(dlt, -8);
+            *have[k] += step;
+            if (ABS(want[k] - *have[k]) < 4) *have[k] = want[k];
+            moving = TRUE;
+        }
+    }
+    /* scrolling eases */
+    LONG targets[2] = { W8ScrollTo * 16, W8AppsScrollTo * 16 }, *shown[2] = { &W8ScrollAt16, &W8AppsScrollAt16 };
+    for (int k = 0; k < 2; k++) {
+        LONG dlt = targets[k] - *shown[k];
+        if (!dlt) continue;
+        LONG step = dlt * f / 256;
+        if (!step) step = dlt;
+        *shown[k] += step;
+        if (ABS(targets[k] - *shown[k]) < 8) *shown[k] = targets[k];
+        moving = TRUE;
+    }
+    if (W8Entering() || W8AppsMoving() || W8Dragging || W8FadeIn() < 256) moving = TRUE;
+    static BOOLEAN was;
+    if (moving || was) ShInvalidate(m);                          /* once more after it settles */
+    was = moving;
+    /* the live tile: turns over every few seconds, and shows the new minute */
+    int lt = -1;
+    for (int i = 0; i < W8Count; i++)
+        if (W8T[i].Prog >= 0 && !_stricmp(ShPrograms[W8T[i].Prog].Exe, "timedate.cpl") && W8SizeW[W8T[i].Size] > 1) lt = i;
+    if (lt >= 0 && !moving && !W8AppsOn) {
+        TIME_FIELDS tf;
+        HalQueryRealTimeClock(&tf);
+        BOOLEAN flipping = now - W8LiveAt < 600;
+        if (now - W8LiveAt > 6000) { W8LiveAt = now; W8LiveFace ^= 1; flipping = TRUE; }
+        if (flipping || tf.Minute != W8LiveMinute) {
+            W8LiveMinute = tf.Minute;
+            ShInvalidate(W8TileShown(m, lt));
+            if (flipping) return TRUE;
+        }
+    }
+    return moving;
+}
+
+const SM_LAYOUT SmWin8Layout = { W8W, W8H, W8Opened, W8Paint, W8HitTest, W8Invalidate, W8Click, W8Key, W8Context, W8Wheel,
+                                 W8Thumb, W8Thumb, W8ScreenKind, W8DragBegin, W8DragMove, W8DragEnd, W8Tick };

@@ -69,7 +69,7 @@ BOOLEAN ShStartMenuSetting(PCSTR Key, PCSTR Value)
             if (!_stricmp(Key + 5, ShPrograms[i].Exe)) ShProgramUses[i] = MIN(v, 1000000u);
         return TRUE;
     }
-    return FALSE;
+    return SmWin8Setting(Key, Value);
 }
 
 ULONG ShStartMenuWriteSettings(PCHAR Out, ULONG Size)
@@ -77,6 +77,7 @@ ULONG ShStartMenuWriteSettings(PCHAR Out, ULONG Size)
     int n = _snprintf(Out, Size, "[StartMenu]\r\n");
     for (ULONG i = 0; i < ShProgramCount && n > 0 && (ULONG)n < Size; i++)
         if (ShProgramUses[i]) n += _snprintf(Out + n, Size - n, "Used.%s=%u\r\n", ShPrograms[i].Exe, ShProgramUses[i]);
+    if (n > 0 && (ULONG)n < Size) n += (int)SmWin8WriteSettings(Out + n, Size - n);
     return n > 0 ? (ULONG)n : 0;
 }
 
@@ -732,12 +733,13 @@ static const SM_LAYOUT StdLayout = { StdWidth, StdHeight, StdOpened, StdPaint, S
                                      StdContextMenu, StdWheel, StdThumbDown, StdThumbDrag };
 
 /* Taskbar Properties' "Start menu" choice: the theme's own (Classic's is the Windows 95 one), or Classic
-   whatever the theme. Aero and Kid's Toy have Windows 7's and XP's, Metro Windows 10's, Fluent 11's. */
+   whatever the theme. Aero and Kid's Toy have Windows 7's and XP's, Metro Light and Dark Windows 8's Start screen,
+   Metro 2015 Windows 10's menu, Fluent 11's. */
 int SmLayoutKind(VOID)
 {
     if (ShTaskbar.MenuStyle == SMS_CLASSIC || (ShTaskbar.MenuStyle == SMS_DEFAULT && ShStyle == STYLE_CLASSIC)) return SML_CLASSIC;
     if (ShStyle == STYLE_FLUENT) return SML_WIN11;
-    if (ShStyle == STYLE_METRO) return SML_WIN10;
+    if (ShStyle == STYLE_METRO) return ShLook == LOOK_METRO10 ? SML_WIN10 : SML_WIN8;   /* Metro 2015: Windows 10's */
     return SML_STD;
 }
 
@@ -747,6 +749,7 @@ static const SM_LAYOUT *L(VOID)
     case SML_CLASSIC: return &SmClassicLayout;
     case SML_WIN10: return &SmWin10Layout;
     case SML_WIN11: return &SmWin11Layout;
+    case SML_WIN8: return &SmWin8Layout;
     default: return &StdLayout;
     }
 }
@@ -763,3 +766,8 @@ VOID SmContextMenu(RECT m, int Id, LONG x, LONG y) { L()->Context(m, Id, x, y); 
 VOID SmWheel(RECT m, LONG Delta) { L()->Wheel(m, Delta); }
 VOID SmThumbDown(RECT m, LONG y) { L()->ThumbDown(m, y); }
 VOID SmThumbDrag(RECT m, LONG y) { L()->ThumbDrag(m, y); }
+int SmScreen(VOID) { return L()->Screen ? L()->Screen() : SMSCREEN_NONE; }
+BOOLEAN SmDragBegin(RECT m, int Id, LONG x, LONG y) { return L()->DragBegin && L()->DragBegin(m, Id, x, y); }
+VOID SmDragMove(RECT m, LONG x, LONG y) { if (L()->DragMove) L()->DragMove(m, x, y); }
+BOOLEAN SmDragEnd(RECT m, LONG x, LONG y) { return L()->DragEnd && L()->DragEnd(m, x, y); }
+BOOLEAN SmTick(RECT m) { return L()->Tick && L()->Tick(m); }

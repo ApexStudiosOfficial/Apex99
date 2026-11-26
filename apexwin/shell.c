@@ -36,7 +36,7 @@ enum {
 };
 enum { DK_COMPUTER, DK_USER, DK_EXPLORER, DK_SETUP, DK_GARBAGE, DK_ITEM };       /* desktop icon kinds (User, Explorer: Milestone 32) */
 typedef enum { CUR_ARROW, CUR_WE, CUR_NS, CUR_NWSE, CUR_NESW } CURSOR_KIND;
-typedef enum { DRAG_NONE, DRAG_MOVE_WIN, DRAG_RESIZE, DRAG_CLIENT, DRAG_VOLUME, DRAG_FILES, DRAG_DESKPRESS, DRAG_BAND, DRAG_MENUSCROLL, DRAG_ACSLIDER, DRAG_GADGET } DRAG_MODE;
+typedef enum { DRAG_NONE, DRAG_MOVE_WIN, DRAG_RESIZE, DRAG_CLIENT, DRAG_VOLUME, DRAG_FILES, DRAG_DESKPRESS, DRAG_BAND, DRAG_MENUSCROLL, DRAG_ACSLIDER, DRAG_GADGET, DRAG_MENUITEM } DRAG_MODE;
 
 typedef struct _HIT {
     HIT_PART Part;
@@ -637,7 +637,7 @@ NTSTATUS ShSaveSettings(VOID)
     NTSTATUS st = ZwCreateFile(&h, L"C:\\ApexOS", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL);
     if (NT_SUCCESS(st)) {
         ZwClose(h);
-        CHAR text[4096];
+        static CHAR text[8192];                         /* the Start screen's tiles made 4 KB tight */
         int n = _snprintf(text, sizeof(text),
                           "; ApexOS settings (the registry arrives later)\r\n"
                           "[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\nGlassIntensity=%u\r\nGlassTransparency=%u\r\n"
@@ -1059,6 +1059,7 @@ static RECT ClockRect(VOID)
 }
 static RECT MenuRect(VOID)
 {
+    if (SmScreen()) return MakeRect(0, 0, W, H);   /* Windows 8's Start screen: all of it, over the taskbar */
     LONG mw = SmWidth(), mh = SmHeight();
     LONG x = StyMenuCentered() ? W / 2 - mw / 2 : 0;
     LONG gap = StyMenuCentered() ? 10 : 0;
@@ -2204,7 +2205,7 @@ static ULONG MenuSlowMo = 1;                    /* Shift held as it opened: slow
 static ULONG MenuAnimMs(VOID) { return (ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO ? 220 : 160) * MenuSlowMo; }
 static BOOLEAN MenuAnimating(VOID)
 {
-    if (!MenuOpen || !ShAnimations || ShStyle == STYLE_CLASSIC) return FALSE;
+    if (!MenuOpen || !ShAnimations || ShStyle == STYLE_CLASSIC || SmScreen()) return FALSE;   /* the Start screen animates itself */
     return KeQueryTickCount() - MenuOpenedAt < MenuAnimMs();
 }
 static BOOLEAN MenuSlides(VOID) { return ShStyle == STYLE_FLUENT || ShStyle == STYLE_METRO; }
@@ -2758,6 +2759,14 @@ static VOID RenderRegion(RECT r)
     if (LogonActive) { LogonPaint(s, W, H); GdiSetClip(s, NULL); return; }
     if (UacBack) { GdiCopySurface(s, UacBack, r); UacPaint(s, W, H); GdiSetClip(s, NULL); return; }
     if (FullWin && IsVisible(FullWin)) { FullWin->Paint(FullWin, s, full); GdiSetClip(s, NULL); return; }
+    if (MenuOpen && !ShSetupMode && SmScreen() == SMSCREEN_OPAQUE) {    /* the Start screen hides everything else */
+        DrawStartMenu(s);
+        DrawPopup(s);
+        ShSwitcherPaint(s);
+        ShOsdPaint(s);
+        GdiSetClip(s, NULL);
+        return;
+    }
     /* occlusion: when the area lies inside the (opaque) frame of the topmost window that
        touches it, nothing underneath can show, so start compositing at that window. This keeps
        typing in Notepad from redrawing the wallpaper, the glass and every window below. */
@@ -3604,6 +3613,7 @@ static VOID DesktopCommand(int Cmd)
     case DESK_TASKMGR: ShOpenWindow(&TaskManagerWindow); break;
     case SM_CMD_SHUTDOWN: case SM_CMD_RESTART: case SM_CMD_LOGOFF: case SM_CMD_LOCK: case SM_CMD_SWITCH: ShPowerCommand(Cmd); break;
     case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: case SM_CMD_ACCOUNT: case SM_CMD_PIN: case SM_CMD_UNPIN: SmCommand(Cmd); break;
+    case SM_CMD_W8 ... SM_CMD_W8 + 19: SmWin8Command(Cmd); break;
     case DESK_TBPROPS: ShOpenWindow(&TaskbarPropsWindow); break;
     case DESK_DATETIME: ShOpenWindow(&DateTimeWindow); break;
     case DESK_CLOSEWIN: if (TbMenuWin && TbMenuWin->Open) ShRequestClose(TbMenuWin); break;
@@ -4578,6 +4588,7 @@ static VOID UpdateDrag(VOID)
     if (DragMode == DRAG_ACSLIDER) { ShAcSlide(ShMouseX); return; }
     if (DragMode == DRAG_GADGET) { ShGadgetMove(GadgetDrag, ShMouseX - DragDX, ShMouseY - DragDY); return; }
     if (DragMode == DRAG_MENUSCROLL) { if (MenuOpen) SmThumbDrag(MenuRect(), ShMouseY); return; }
+    if (DragMode == DRAG_MENUITEM) { if (MenuOpen) SmDragMove(MenuRect(), ShMouseX, ShMouseY); return; }
     if (DragMode == DRAG_FILES) { FileDragMoved(); return; }
     if (DragMode == DRAG_DESKPRESS) { DeskPressMoved(); return; }
     if (DragMode == DRAG_BAND) { DeskBandMoved(); return; }
@@ -4726,7 +4737,8 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
         Pressed = h;
         InvalidateHit(h);
         if (PopupOpen && h.Part != HP_POPUP && h.Part != HP_SUBPOPUP) ClosePopup();
-        if (MenuOpen && h.Part != HP_ORB && h.Part != HP_MENU && h.Part != HP_MENU_ITEM) ToggleMenu(FALSE);
+        if (MenuOpen && h.Part != HP_ORB && h.Part != HP_MENU && h.Part != HP_MENU_ITEM && h.Part != HP_POPUP && h.Part != HP_SUBPOPUP)
+            ToggleMenu(FALSE);                          /* its own right-click menu (Resize) leaves it open */
         if (VolOpen && h.Part != HP_VOLUME && h.Part != HP_SPEAKER) ToggleVolume(FALSE);
         if (NetFlyOpen && h.Part != HP_NETFLY && h.Part != HP_NETTRAY) ToggleNetFly(FALSE);
         if (BatFlyOpen && h.Part != HP_BATFLY && h.Part != HP_BATTRAY) ToggleBatFly(FALSE);
@@ -4745,6 +4757,7 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
             DragMode = DRAG_GADGET; GadgetDrag = h.Element; DragDX = ShMouseX - gr.left; DragDY = ShMouseY - gr.top;
         }
         if (h.Part == HP_MENU_ITEM && h.Element == SM_THUMB) { DragMode = DRAG_MENUSCROLL; SmThumbDown(MenuRect(), ShMouseY); }
+        else if (h.Part == HP_MENU_ITEM && SmDragBegin(MenuRect(), h.Element, ShMouseX, ShMouseY)) DragMode = DRAG_MENUITEM;   /* a tile */
         if (h.Part == HP_APPTRAY) AppTrayMouse(h.Element, 0x201 /* WM_LBUTTONDOWN */);
         DragStartX = ShMouseX;
         DragStartY = ShMouseY;
@@ -4768,8 +4781,17 @@ static VOID HandleMouse(PMOUSE_INPUT_DATA m)
         BOOLEAN wasMoving = DragMode == DRAG_MOVE_WIN || DragMode == DRAG_RESIZE;
         BOOLEAN wasFiles = DragMode == DRAG_FILES || (DragMode == DRAG_BAND && BandOn);
         BOOLEAN wasPress = DragMode == DRAG_DESKPRESS;
+        BOOLEAN wasItem = DragMode == DRAG_MENUITEM;
         BOOLEAN moved = DragMoved;
         if (DragMode != DRAG_NONE) EndDrag();
+        if (wasItem && MenuOpen && SmDragEnd(MenuRect(), ShMouseX, ShMouseY)) {    /* a tile moved: no click */
+            HIT was = Pressed;
+            Pressed = (HIT){ HP_NONE, NULL, 0 };
+            LastClick = Pressed;
+            InvalidateHit(was);
+            UpdateHot();
+            return;
+        }
         /* a plain click on one of several selected icons selects just that one */
         if (wasPress && !CtrlDown && !ShiftDown && DeskPress >= 0 && DeskSelCount() > 1) { DeskSelectOnly(DeskPress); InvalidateDesktop(); }
         DeskPress = -1;
@@ -5778,6 +5800,7 @@ VOID DesktopThread(PVOID Context)
             if (animating) { if (!MenuAnimFast()) ShInvalidate(MenuAnimArea()); ShWantFrames(); }
             else if (wasAnimating) ShInvalidate(InflateRectR(MenuRect(), 12));    /* once more at the end: the menu itself */
             wasAnimating = animating;
+            if (MenuOpen && SmTick(MenuRect())) ShWantFrames();                    /* the Start screen's own animations */
         }
         ShGameDesktopTick();
         HostDesktopTick();
