@@ -17,7 +17,10 @@
 #define ABS(x) ((x) < 0 ? -(x) : (x))
 #endif
 
-SH_APPEARANCE ShAppearance = { FALSE, RGB(40, 160, 230), WS_THEME, 0, L"", RGB(26, 72, 128), WP_FILL };
+SH_APPEARANCE ShAppearance = { FALSE, RGB(40, 160, 230), WS_THEME, 0, L"", RGB(26, 72, 128), WP_FILL, FALSE, RGB(30, 30, 34), SP_LINES, FALSE };
+const PCSTR ShStartPatterns[SP_COUNT] = { "Lines", "Circles", "Squares", "None" };
+
+BOOLEAN ShMetro8(VOID) { return ShStyle == STYLE_METRO && ShLook != LOOK_METRO10; }
 
 const PCSTR ShWallPositions[5] = { "Fill", "Fit", "Stretch", "Tile", "Center" };
 
@@ -153,6 +156,9 @@ BOOLEAN ShAppearanceSetting(PCSTR Key, PCSTR Value)
     }
     else if (!_stricmp(Key, "BackgroundColor")) a->WallColor = ParseHex(Value);
     else if (!_stricmp(Key, "PicturePosition")) a->WallPos = MIN(v, (ULONG)WP_CENTER);
+    else if (!_stricmp(Key, "StartBackground")) { a->StartCustom = !!_stricmp(Value, "theme"); if (a->StartCustom) a->StartColor = ParseHex(Value); }
+    else if (!_stricmp(Key, "StartPattern")) a->StartPattern = MIN(v, (ULONG)SP_COUNT - 1);
+    else if (!_stricmp(Key, "StartTiles")) a->StartTilesAccent = v == 1;
     else return FALSE;
     return TRUE;
 }
@@ -162,10 +168,13 @@ ULONG ShAppearanceWriteSettings(PCHAR Out, ULONG Size)
     SH_APPEARANCE *a = &ShAppearance;
     CHAR path[300];
     ShUtf16ToUtf8(path, sizeof(path), a->WallPath, (ULONG)wcslen(a->WallPath));
+    CHAR sb[8];
+    if (a->StartCustom) _snprintf(sb, sizeof(sb), "%06X", a->StartColor & 0xFFFFFF); else strcpy(sb, "theme");
     return (ULONG)_snprintf(Out, Size, "[Appearance]\r\nCustomColor=%u\r\nColor=%06X\r\nBackground=%u\r\nBackgroundPicture=%u\r\n"
-                            "BackgroundFile=%s\r\nBackgroundColor=%06X\r\nPicturePosition=%u\r\n",
+                            "BackgroundFile=%s\r\nBackgroundColor=%06X\r\nPicturePosition=%u\r\n"
+                            "StartBackground=%s\r\nStartPattern=%u\r\nStartTiles=%u\r\n",
                             a->CustomColor ? 1 : 0, a->Color & 0xFFFFFF, a->WallSource, a->WallIndex, path,
-                            a->WallColor & 0xFFFFFF, a->WallPos);
+                            a->WallColor & 0xFFFFFF, a->WallPos, sb, a->StartPattern, a->StartTilesAccent ? 1 : 0);
 }
 
 /* ================================================================ Desktop Background */
@@ -428,10 +437,38 @@ static ULONG Mh, Ms, Mv;                    /* the mixer's colour */
 static ULONG SavedIntensity;
 static BOOLEAN SavedTransp, ColorChanged;
 
-static RECT WcSwatch(RECT c, int i) { return MakeRect(c.left + 24 + (i % 8) * 64, c.top + 70 + (i / 8) * 66, 54, 40); }
+/* Metro Light and Dark (Windows 8's look) get Windows 8's page instead: flat colours, and the Start
+   screen's background, pattern and tiles */
+static BOOLEAN WcMetro;
+enum { MC_START = 50, MC_PATTERN = 70, MC_TILES = 80 };
+#define MCOLORS 16
+static const ULONG MetroWindow[MCOLORS] = {
+    0, RGB(0, 130, 153), RGB(0, 120, 215), RGB(30, 90, 190), RGB(28, 40, 110), RGB(88, 52, 176), RGB(140, 80, 200),
+    RGB(180, 50, 150), RGB(170, 28, 66), RGB(200, 40, 40), RGB(214, 76, 36), RGB(220, 150, 0), RGB(120, 170, 30),
+    RGB(0, 138, 0), RGB(0, 120, 100), RGB(70, 70, 78),
+};
+static const ULONG MetroStart[MCOLORS] = {
+    0, RGB(30, 30, 34), RGB(24, 18, 40), RGB(10, 40, 80), RGB(14, 50, 30), RGB(60, 20, 80), RGB(70, 14, 40),
+    RGB(0, 90, 100), RGB(30, 70, 160), RGB(80, 40, 150), RGB(150, 20, 50), RGB(190, 70, 20), RGB(90, 100, 20),
+    RGB(232, 236, 240), RGB(240, 230, 210), RGB(248, 222, 230),
+};
+static RECT McStart(RECT c, int i) { return MakeRect(c.left + 24 + i * 36, c.top + 306, 30, 30); }
+static RECT McPattern(RECT c, int i) { return MakeRect(c.left + 24 + i * 124, c.top + 372, 110, 62); }
+static RECT McTiles(RECT c) { return MakeRect(c.left + 24, c.top + 470, 300, 18); }
+static RECT McPreview(RECT c) { return MakeRect(c.right - 24 - 250, c.top + 70, 250, 156); }
+
+static RECT WcSwatch(RECT c, int i)
+{
+    if (WcMetro) return MakeRect(c.left + 24 + (i % 8) * 40, c.top + 70 + (i / 8) * 40, 34, 34);
+    return MakeRect(c.left + 24 + (i % 8) * 64, c.top + 70 + (i / 8) * 66, 54, 40);
+}
 static RECT WcTransp(RECT c) { return MakeRect(c.left + 24, c.top + 214, 200, 18); }
 static RECT WcTrack(RECT c, int Id)
 {
+    if (WcMetro) {
+        LONG y = Id == WC_HUE ? 172 : Id == WC_SAT ? 202 : 232;
+        return (RECT){ c.left + 130, c.top + y, c.left + 340, c.top + y + 6 };
+    }
     LONG y = Id == WC_INTENSITY ? 252 : Id == WC_HUE ? 314 : Id == WC_SAT ? 346 : 378;
     return (RECT){ c.left + 150, c.top + y, c.right - 40, c.top + y + 6 };
 }
@@ -472,8 +509,79 @@ static VOID PaintSlider(PSHWINDOW w, PSURFACE s, RECT c, int Id, PCSTR Label, LO
     GdiRoundFrame(s, thumb, 3, hot ? ShColors.SelBorder : RGB(112, 112, 112));
 }
 
+static VOID FlatSwatch(PSURFACE s, RECT r, ULONG Col, BOOLEAN Sel, BOOLEAN Hot)
+{
+    GdiFillRect(s, r, Col | 0xFF000000);
+    GdiRoundFrame(s, r, 0, ARGB(60, 0, 0, 0));
+    if (Sel || Hot) {
+        GdiRoundFrame(s, InflateRectR(r, 3), 0, Sel ? RGB(20, 20, 20) : RGB(140, 140, 140));
+        if (Sel) GdiRoundFrame(s, InflateRectR(r, 2), 0, RGB(20, 20, 20));
+    }
+}
+
+static VOID PaintMetro(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    ULONG head = RGB(30, 30, 34), soft = RGB(96, 100, 108);
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 28, "Colours for your windows, taskbar and Start screen", head);
+    FontDraw(s, Apxw.FontUi, c.left + 24, c.top + 48, "Pick a colour, or mix your own. The first ones are the theme's.", soft);
+    /* the window colour */
+    ULONG cur = ShAppearance.CustomColor ? ShAppearance.Color & 0xFFFFFF : 0;
+    for (int i = 0; i < MCOLORS; i++) {
+        RECT r = WcSwatch(c, i);
+        BOOLEAN sel = i == 0 ? !ShAppearance.CustomColor : ShAppearance.CustomColor && cur == MetroWindow[i];
+        FlatSwatch(s, r, i == 0 ? ThemeTint() : MetroWindow[i], sel, w->Hot == WC_SWATCH + i);
+        if (i == 0) FontDraw(s, Apxw.FontSmall, r.left + 3, r.bottom - 5, "Auto", RGB(255, 255, 255));
+    }
+    PaintSlider(w, s, c, WC_HUE, "Hue:", (LONG)Mh, 359);
+    PaintSlider(w, s, c, WC_SAT, "Saturation:", (LONG)Ms, 100);
+    PaintSlider(w, s, c, WC_BRI, "Brightness:", (LONG)Mv, 100);
+    /* what it looks like */
+    RECT pv = McPreview(c);
+    SmWin8PaintPreview(s, pv);
+    GdiRoundFrame(s, InflateRectR(pv, 1), 0, RGB(160, 160, 160));
+    /* the Start screen */
+    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 286, "Start screen background", head);
+    GdiFillRect(s, MakeRect(c.left + 200, c.top + 281, c.right - c.left - 224, 1), RGB(220, 220, 224));
+    for (int i = 0; i < MCOLORS; i++) {
+        RECT r = McStart(c, i);
+        BOOLEAN sel = i == 0 ? !ShAppearance.StartCustom : ShAppearance.StartCustom && (ShAppearance.StartColor & 0xFFFFFF) == MetroStart[i];
+        ULONG col = MetroStart[i];
+        if (i == 0) {                                            /* the theme's: a shade of the accent */
+            ULONG a = ShColors.Accent | 0xFF000000;
+            col = ShDark ? ShMix(a, RGB(12, 10, 16), 200) : ShMix(a, RGB(255, 255, 255), 214);
+        }
+        FlatSwatch(s, r, col, sel, w->Hot == MC_START + i);
+        if (i == 0) FontDraw(s, Apxw.FontSmall, r.left + 2, r.bottom - 4, "Auto", ShDark ? RGB(255, 255, 255) : RGB(30, 30, 30));
+    }
+    FontDraw(s, Apxw.FontUi, c.left + 24, c.top + 362, "Pattern:", head);
+    for (int i = 0; i < SP_COUNT; i++) {
+        RECT r = McPattern(c, i);
+        r.top += 4;
+        ULONG keep = ShAppearance.StartPattern;
+        ShAppearance.StartPattern = (ULONG)i;                    /* each drawn in its own pattern */
+        RECT pr = MakeRect(r.left, r.top, r.right - r.left, r.bottom - r.top - 18);
+        RECT clip = s->Clip, cc;
+        if (IntersectRect(&cc, &clip, &pr)) { SmWin8PaintPreview(s, pr); }
+        ShAppearance.StartPattern = keep;
+        BOOLEAN sel = ShAppearance.StartPattern == (ULONG)i, hot = w->Hot == MC_PATTERN + i;
+        if (sel || hot) GdiRoundFrame(s, InflateRectR(pr, 3), 0, sel ? RGB(20, 20, 20) : RGB(140, 140, 140));
+        if (sel) GdiRoundFrame(s, InflateRectR(pr, 2), 0, RGB(20, 20, 20));
+        FontDraw(s, Apxw.FontSmall, r.left, r.bottom + 2, ShStartPatterns[i], RGB(40, 40, 46));
+    }
+    RECT ck = McTiles(c);
+    ShDrawCheckbox(s, ck.left, ck.top + 1, ShAppearance.StartTilesAccent, w->Hot == MC_TILES);
+    FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 13, "Show every tile in the accent colour", RGB(20, 20, 20));
+
+    RECT f = { c.left, c.bottom - 50, c.right, c.bottom };
+    GdiFillRect(s, f, RGB(240, 240, 240));
+    GdiFillRect(s, MakeRect(f.left, f.top, f.right - f.left, 1), RGB(223, 223, 223));
+    ShDrawButton(s, WcButton(c, WC_SAVE), "Save changes", w->Hot == WC_SAVE, w->Pressed == WC_SAVE);
+    ShDrawButton(s, WcButton(c, WC_CANCEL), "Cancel", w->Hot == WC_CANCEL, w->Pressed == WC_CANCEL);
+}
+
 static VOID PaintWc(PSHWINDOW w, PSURFACE s, RECT c)
 {
+    if (WcMetro) { PaintMetro(w, s, c); return; }
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 28, "Change the colour of your windows, Start menu and taskbar", ShColors.Heading);
     FontDraw(s, Apxw.FontUi, c.left + 24, c.top + 48, "Click a colour, or mix your own below.", RGB(96, 110, 126));
     ULONG cur = ShAppearance.CustomColor ? ShAppearance.Color & 0xFFFFFF : 0;
@@ -514,6 +622,15 @@ static int HitWc(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
     RECT r;
+    if (WcMetro) {
+        for (int i = 0; i < MCOLORS; i++) { r = WcSwatch(c, i); if (PtInRect(&r, x, y)) return WC_SWATCH + i; }
+        for (int i = 0; i < MCOLORS; i++) { r = McStart(c, i); if (PtInRect(&r, x, y)) return MC_START + i; }
+        for (int i = 0; i < SP_COUNT; i++) { r = McPattern(c, i); if (PtInRect(&r, x, y)) return MC_PATTERN + i; }
+        r = McTiles(c); if (PtInRect(&r, x, y)) return MC_TILES;
+        for (int id = WC_HUE; id <= WC_BRI; id++) { r = WcHit(c, id); if (PtInRect(&r, x, y)) return id; }
+        for (int id = WC_SAVE; id <= WC_CANCEL; id++) { r = WcButton(c, id); if (PtInRect(&r, x, y)) return id; }
+        return 0;
+    }
     for (int i = 0; i < COLORS; i++) { r = WcSwatch(c, i); if (PtInRect(&r, x, y)) return WC_SWATCH + i; }
     r = WcTransp(c); if (PtInRect(&r, x, y)) return WC_TRANSP;
     for (int id = WC_INTENSITY; id <= WC_BRI; id++) { r = WcHit(c, id); if (PtInRect(&r, x, y)) return id; }
@@ -552,6 +669,10 @@ static VOID RestoreColor(VOID)
 {
     ShAppearance.CustomColor = SavedLook.CustomColor;
     ShAppearance.Color = SavedLook.Color;
+    ShAppearance.StartCustom = SavedLook.StartCustom;
+    ShAppearance.StartColor = SavedLook.StartColor;
+    ShAppearance.StartPattern = SavedLook.StartPattern;
+    ShAppearance.StartTilesAccent = SavedLook.StartTilesAccent;
     ShApplyGlass(SavedIntensity, SavedTransp);
     ShApplyAppearance(FALSE);
 }
@@ -559,7 +680,21 @@ static VOID RestoreColor(VOID)
 static VOID ClickWc(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
-    if (id >= WC_SWATCH && id < WC_SWATCH + COLORS) {
+    if (WcMetro && id >= WC_SWATCH && id < WC_SWATCH + MCOLORS) {
+        if (id == WC_SWATCH) { ShAppearance.CustomColor = FALSE; ColorChanged = TRUE; ShApplyAppearance(FALSE); }
+        else SetColor(MetroWindow[id - WC_SWATCH]);
+        SyncMixer();
+    } else if (WcMetro && id >= MC_START && id < MC_START + MCOLORS) {
+        ShAppearance.StartCustom = id != MC_START;
+        ShAppearance.StartColor = MetroStart[id - MC_START];
+        ColorChanged = TRUE;
+    } else if (WcMetro && id >= MC_PATTERN && id < MC_PATTERN + SP_COUNT) {
+        ShAppearance.StartPattern = (ULONG)(id - MC_PATTERN);
+        ColorChanged = TRUE;
+    } else if (WcMetro && id == MC_TILES) {
+        ShAppearance.StartTilesAccent = !ShAppearance.StartTilesAccent;
+        ColorChanged = TRUE;
+    } else if (id >= WC_SWATCH && id < WC_SWATCH + COLORS) {
         if (id == WC_SWATCH) { ShAppearance.CustomColor = FALSE; ColorChanged = TRUE; ShApplyAppearance(FALSE); }
         else SetColor(Presets[id - WC_SWATCH].Color);
         SyncMixer();
@@ -597,12 +732,17 @@ static VOID KeyWc(PSHWINDOW w, PKEY_EVENT k)
 
 static VOID OpenedWc(PSHWINDOW w)
 {
-    UNREFERENCED_PARAMETER(w);
     SavedLook = ShAppearance;
     SavedIntensity = ShSettings.Intensity;
     SavedTransp = ShSettings.Transparency;
     ColorChanged = FALSE;
     SyncMixer();
+    /* Metro Light and Dark: Windows 8's page, a little bigger, with the Start screen's colours */
+    WcMetro = ShMetro8();
+    LONG cw = WcMetro ? 640 : 560, ch = WcMetro ? 560 : 460;
+    w->Title = WcMetro ? "Colour and Appearance" : "Window Color and Appearance";
+    LONG top = MIN(w->Rect.top, MAX(0, (LONG)Apxw.Height - 48 - ch - TITLE_H - FRAME));
+    w->Rect = MakeRect(w->Rect.left, top, cw + 2 * FRAME, ch + TITLE_H + FRAME);
 }
 
 VOID AppearanceInitialize(VOID)

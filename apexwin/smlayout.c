@@ -1414,8 +1414,8 @@ enum { TS_SMALL, TS_MEDIUM, TS_WIDE, TS_LARGE };
 static const UCHAR W8SizeW[4] = { 1, 2, 4, 4 }, W8SizeH[4] = { 1, 2, 2, 4 };
 static const PCSTR W8SizeName[4] = { "Small", "Medium", "Wide", "Large" };
 
-enum { W8_TILE = 4000, W8_USER = 4100, W8_POWER, W8_FIND, W8_ARROW, W8_HBAR, W8_SEARCHBOX, W8_APP = 4200 };
-enum { W8C_OPEN, W8C_RUNAS, W8C_STARTPIN, W8C_STARTUNPIN, W8C_TBPIN, W8C_TBUNPIN, W8C_SHORTCUT, W8C_SIZE = 8 };   /* + SM_CMD_W8 */
+enum { W8_TILE = 4000, W8_USER = 4100, W8_POWER, W8_FIND, W8_ARROW, W8_HBAR, W8_SEARCHBOX, W8_BACK, W8_APP = 4200 };
+enum { W8C_OPEN, W8C_RUNAS, W8C_STARTPIN, W8C_STARTUNPIN, W8C_TBPIN, W8C_TBUNPIN, W8C_SHORTCUT, W8C_SIZE = 8, W8C_PERSONALIZE = 12 };   /* + SM_CMD_W8 */
 
 typedef struct {
     SHORT Prog;                         /* ShPrograms index, or W8_DESKTOP */
@@ -1483,10 +1483,20 @@ static ULONG Mix(ULONG a, ULONG b, ULONG t)            /* t 0..256: a to b */
     return RGB(r, g, bl);
 }
 static ULONG W8Accent(VOID) { return ShColors.Accent | 0xFF000000; }
-static ULONG W8Back(VOID) { return ShDark ? Mix(W8Accent(), RGB(12, 10, 16), 200) : Mix(W8Accent(), RGB(255, 255, 255), 214); }
-static ULONG W8Ink(VOID) { return ShDark ? RGB(255, 255, 255) : RGB(24, 24, 28); }
-static ULONG W8Dim(VOID) { return ShDark ? RGB(180, 180, 188) : RGB(84, 84, 92); }
-static ULONG W8Hover(VOID) { return ShDark ? ARGB(36, 255, 255, 255) : ARGB(26, 0, 0, 0); }
+/* the background: the theme's (a deep or a pale shade of the accent), or your own from Window Color */
+static ULONG W8Back(VOID)
+{
+    if (ShAppearance.StartCustom) return ShAppearance.StartColor | 0xFF000000;
+    return ShDark ? Mix(W8Accent(), RGB(12, 10, 16), 200) : Mix(W8Accent(), RGB(255, 255, 255), 214);
+}
+static BOOLEAN W8DarkBack(VOID)                         /* white writing on it */
+{
+    ULONG b = W8Back();
+    return (GetR(b) * 30 + GetG(b) * 59 + GetB(b) * 11) / 100 < 150;
+}
+static ULONG W8Ink(VOID) { return W8DarkBack() ? RGB(255, 255, 255) : RGB(24, 24, 28); }
+static ULONG W8Dim(VOID) { return W8DarkBack() ? RGB(180, 180, 188) : RGB(84, 84, 92); }
+static ULONG W8Hover(VOID) { return W8DarkBack() ? ARGB(36, 255, 255, 255) : ARGB(26, 0, 0, 0); }
 
 /* each program keeps a colour of its own, the way Windows 8's tiles had theirs */
 static ULONG W8TileColor(int Prog)
@@ -1494,7 +1504,7 @@ static ULONG W8TileColor(int Prog)
     static const ULONG pal[] = { RGB(0, 138, 0), RGB(0, 130, 153), RGB(30, 90, 190), RGB(88, 52, 176), RGB(170, 28, 66),
                                  RGB(214, 76, 36), RGB(0, 112, 192), RGB(140, 92, 40), RGB(0, 120, 100), RGB(180, 50, 150),
                                  RGB(50, 110, 60), RGB(200, 112, 0) };
-    if (Prog < 0 || (ULONG)Prog >= ShProgramCount) return W8Accent();
+    if (Prog < 0 || (ULONG)Prog >= ShProgramCount || ShAppearance.StartTilesAccent) return W8Accent();
     ULONG h = 5381;
     for (PCSTR q = ShPrograms[Prog].Exe; *q; q++) h = h * 33 + (UCHAR)(*q | 0x20);
     return pal[h % ARRAYSIZE(pal)];
@@ -1875,11 +1885,12 @@ static int W8HitTest(RECT m, LONG x, LONG y)
         RECT r = W8TileShown(m, i);
         if (PtInRect(&r, x, y)) return W8_TILE + i;
     }
-    return 0;
+    return W8_BACK;                                             /* the background: its own right-click menu */
 }
 
 static VOID W8Invalidate(RECT m, int Id)
 {
+    if (Id == W8_BACK) return;
     if (Id >= W8_TILE && Id < W8_TILE + W8Count) { ShInvalidate(InflateRectR(W8TileShown(m, Id - W8_TILE), 6)); return; }
     if (Id >= W8_APP && Id < W8_APP + W8ACount) { ShInvalidate(InflateRectR(W8AppRect(m, Id - W8_APP), 4)); return; }
     if (Id >= W8_USER && Id <= W8_FIND) { ShInvalidate(InflateRectR(W8HeadButton(m, Id), 4)); return; }
@@ -1889,22 +1900,94 @@ static VOID W8Invalidate(RECT m, int Id)
 }
 
 /* ---------------------------------------------------------------- drawing */
-/* Metro's own background: the colour, and two ribbons of fine diagonal lines that drift slower than
-   the tiles as they scroll */
+/* Metro's own background: the colour, and a pattern that drifts slower than the tiles as they
+   scroll - two ribbons of fine diagonal lines (the first), rings, or squares like faint tiles */
+static VOID W8Circle(PSURFACE s, LONG cx, LONG cy, LONG r, ULONG c)
+{
+    LONG px = cx + r, py = cy;
+    for (LONG k = 1; k <= 64; k++) {
+        LONG x = cx + r * GdiCos(k * 16) / 4096, y = cy + r * GdiSin(k * 16) / 4096;
+        GdiLine(s, px, py, x, y, c);
+        px = x; py = y;
+    }
+}
+
+static VOID W8PaintPattern(PSURFACE s, RECT m, ULONG a, LONG par)
+{
+    ULONG line = W8DarkBack() ? A(Mix(W8Accent(), RGB(255, 255, 255), 90), a * 40 / 255) : A(W8Accent(), a * 46 / 255);
+    LONG w = m.right - m.left, h = m.bottom - m.top;
+    switch (ShAppearance.StartPattern) {
+    case SP_CIRCLES: {
+        LONG cx = m.left + w * 4 / 5 - par, cy = m.top + h + h / 10, step = MAX(4, w / 40);
+        for (LONG r = step * 4; r < w * 3 / 4; r += step) W8Circle(s, cx, cy, r, line);
+        cx = m.left + w / 6 - par / 2; cy = m.top - h / 8;
+        for (LONG r = step * 3; r < w / 4; r += step * 2) W8Circle(s, cx, cy, r, line);
+        break;
+    }
+    case SP_SQUARES: {
+        LONG sz = MAX(6, w / 18), gap = MAX(2, sz / 8);
+        ULONG fill = A(line, (line >> 24) / 2);
+        for (LONG j = 0; j < 7; j++)
+            for (LONG i = 0; i < 9; i++) {
+                if (i + j > 9 || i * j < 2) continue;    /* gathering toward the bottom right */
+                ULONG k = (ULONG)(i * 7 + j * 13 + i * j) % 5;
+                if (k == 0) continue;
+                RECT r = MakeRect(m.right - par - (i + 1) * (sz + gap), m.bottom - (j + 1) * (sz + gap), sz, sz);
+                if (k == 1) GdiFillRect(s, r, fill); else GdiRoundFrame(s, r, 0, line);
+            }
+        break;
+    }
+    case SP_NONE: break;
+    default:
+        for (int band = 0; band < 2; band++) {
+            LONG x0 = (band ? w * 5 / 8 : w / 5) - par, len = band ? h * 3 / 5 : h * 2 / 5, n = band ? 22 : 14;
+            LONG step = MAX(2, (band ? 9 : 13) * w / 1024), y0 = band ? h : h * 3 / 5;
+            for (LONG i = 0; i < n; i++) {
+                LONG x = m.left + x0 + i * step;
+                GdiLine(s, x, m.top + y0, x + len, m.top + y0 - len, line);
+            }
+        }
+        break;
+    }
+}
+
 static VOID W8PaintBack(PSURFACE s, RECT m, LONG Alpha)
 {
     ULONG a = (ULONG)CLAMP(Alpha, 0, 255);
     GdiFillRect(s, m, A(W8Back(), a));
-    ULONG line = ShDark ? A(Mix(W8Accent(), RGB(255, 255, 255), 90), a * 40 / 255) : A(W8Accent(), a * 46 / 255);
-    LONG w = W8ScreenW, h = W8ScreenH, par = W8Scroll() / 6;
-    for (int band = 0; band < 2; band++) {
-        LONG x0 = (band ? w * 5 / 8 : w / 5) - par, len = band ? h * 3 / 5 : h * 2 / 5, n = band ? 22 : 14, step = band ? 9 : 13;
-        LONG y0 = band ? h : h * 3 / 5;
-        for (LONG i = 0; i < n; i++) {
-            LONG x = m.left + x0 + i * step;
-            GdiLine(s, x, m.top + y0, x + len, m.top + y0 - len, line);
-        }
+    W8PaintPattern(s, m, a, W8Scroll() / 6);
+}
+
+/* a little Start screen, for Window Color's preview: the background, its pattern, a few tiles, and
+   a window in front in the window colour */
+VOID SmWin8PaintPreview(PSURFACE s, RECT r)
+{
+    RECT clip = s->Clip, c;
+    if (!IntersectRect(&c, &clip, &r)) return;
+    GdiSetClip(s, &c);
+    LONG w = r.right - r.left, h = r.bottom - r.top, u = h / 9, g = MAX(1, u / 8);
+    GdiFillRect(s, r, W8Back());
+    W8PaintPattern(s, r, 255, 0);
+    BOOLEAN tiny = h < 100;                                     /* the pattern choices' thumbnails */
+    if (!tiny) FontDraw(s, Apxw.FontUi, r.left + u, r.top + u + 8, "Start", W8Ink());
+    static const PCSTR exes[] = { "explorer.exe", "iexplore.exe", "mspaint.exe", "photos.exe", "wmplayer.exe", "sol.exe" };
+    static const signed char at[6][4] = { { 0, 0, 2, 2 }, { 2, 0, 2, 2 }, { 0, 2, 4, 2 }, { 5, 0, 4, 2 }, { 5, 2, 2, 2 }, { 7, 2, 2, 2 } };
+    LONG x0 = r.left + u, y0 = tiny ? r.top + u * 2 : r.top + u * 2 + 4;
+    for (int i = 0; i < 6; i++) {
+        const SH_PROGRAM *p = ShFindProgram(exes[i]);
+        ULONG col = W8TileColor(p ? (int)(p - ShPrograms) : -1);
+        if (i == 0) col = W8Accent();
+        RECT t = MakeRect(x0 + at[i][0] * (u + g), y0 + at[i][1] * (u + g), at[i][2] * (u + g) - g, at[i][3] * (u + g) - g);
+        GdiFillRect(s, t, col);
+        if (p) GdiDrawImageScaled(s, *p->Icon, MakeRect((t.left + t.right) / 2 - u / 2, (t.top + t.bottom) / 2 - u / 2, u, u), 255);
     }
+    if (tiny) { GdiSetClip(s, &clip); return; }
+    /* a window, in front */
+    RECT win = MakeRect(r.left + w * 11 / 20, r.top + h * 11 / 20, w * 2 / 5, h * 2 / 5);
+    GdiFillRect(s, win, ShColors.TitleBar | 0xFF000000);
+    GdiFillRect(s, MakeRect(win.left + 3, win.top + 14, win.right - win.left - 6, win.bottom - win.top - 17), RGB(255, 255, 255));
+    GdiFillRect(s, MakeRect(win.right - 16, win.top + 3, 12, 8), RGB(199, 80, 80));
+    GdiSetClip(s, &clip);
 }
 
 static VOID W8Arrow(PSURFACE s, RECT r, BOOLEAN Up, BOOLEAN Hot, ULONG Ink, ULONG Alpha)
@@ -2163,7 +2246,7 @@ static BOOLEAN W8Click(RECT m, int Id)
         ShShowPopupMenu(NULL, items, 4, r.right - 200, r.bottom + 4);
         return TRUE;
     }
-    case W8_SEARCHBOX: case W8_HBAR: return TRUE;
+    case W8_SEARCHBOX: case W8_HBAR: case W8_BACK: return TRUE;
     }
     return FALSE;
 }
@@ -2275,6 +2358,12 @@ static VOID W8Context(RECT m, int Id, LONG x, LONG y)
     W8Layout(m);
     static SH_MENU_ITEM items[8], sizes[4];
     int n = 0, prog;
+    if (Id == W8_BACK) {                                        /* Windows 8.1's "Personalize" */
+        W8MenuProg = W8_DESKTOP;
+        items[0] = (SH_MENU_ITEM){ "Personalize colours...", SM_CMD_W8 + W8C_PERSONALIZE, .Bold = TRUE };
+        ShShowPopupMenu(NULL, items, 1, x, y);
+        return;
+    }
     if (Id >= W8_TILE && Id < W8_TILE + W8Count) {
         W8MenuTile = Id - W8_TILE;
         prog = W8MenuProg = W8T[W8MenuTile].Prog;
@@ -2312,6 +2401,7 @@ VOID SmWin8Command(int Cmd)
         return;
     }
     switch (c) {
+    case W8C_PERSONALIZE: ShCloseStartMenu(); ShOpenWindow(&WindowColorWindow); break;
     case W8C_OPEN: W8Launch(prog); break;
     case W8C_RUNAS: if (real) { ShCloseStartMenu(); ShLaunchProgramElevated(&ShPrograms[prog]); } break;
     case W8C_STARTPIN: {

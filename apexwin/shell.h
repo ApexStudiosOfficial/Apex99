@@ -861,7 +861,16 @@ typedef struct _SH_APPEARANCE {
     ULONG WallSource, WallIndex;
     WCHAR WallPath[260];
     ULONG WallColor, WallPos;
+    /* Metro Light and Dark's Start screen (Windows 8's): its own background, pattern and tiles */
+    BOOLEAN StartCustom;        /* the background is StartColor instead of the theme's */
+    ULONG StartColor;
+    ULONG StartPattern;         /* SP_* */
+    BOOLEAN StartTilesAccent;   /* every tile in the accent colour, not each app's own */
 } SH_APPEARANCE;
+enum { SP_LINES, SP_CIRCLES, SP_SQUARES, SP_NONE, SP_COUNT };
+extern const PCSTR ShStartPatterns[SP_COUNT];
+VOID    SmWin8PaintPreview(PSURFACE s, RECT r);      /* smlayout.c: a little Start screen, for Window Color */
+BOOLEAN ShMetro8(VOID);                             /* Metro Light or Dark (Windows 8's look), not Metro 2015 */
 extern SH_APPEARANCE ShAppearance;
 extern const PCSTR ShWallPositions[5];
 PSURFACE ShBuildWallpaper(VOID);                    /* NULL = use the theme's */

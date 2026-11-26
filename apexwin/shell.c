@@ -892,6 +892,7 @@ VOID ShApplyTheme(ULONG Index, BOOLEAN Animate)
     if (Index >= SH_THEME_COUNT) Index = 0;
     /* a theme brings its own picture and colour, like Windows */
     ShAppearance.CustomColor = FALSE;
+    ShAppearance.StartCustom = FALSE;
     ShAppearance.WallSource = WS_THEME;
     ShSettings.Theme = Index;
     InstallWallpaper(ShLoadWallpaper(Index), Animate);
