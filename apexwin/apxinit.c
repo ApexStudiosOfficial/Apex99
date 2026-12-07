@@ -2,7 +2,8 @@
  * apxinit.c - ApexWin initialization, framebuffer presentation, boot splash
  */
 #include "apxwin.h"
-extern ULONG ShColorDepth;                     /* (Apex99: depth.c) */
+extern BOOLEAN ShSetupMode;
+extern ULONG ShColorDepth, ShDepthOverride;    /* (Apex99: depth.c) */
 ULONG ShReduceColor(ULONG c, LONG X, LONG Y);
 extern BOOLEAN ShNightLight;      /* actioncenter.c */
 
@@ -127,7 +128,7 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
         for (LONG y = R.top; y < R.bottom; y++) {
             PULONG dst = (PULONG)(fb + y * pitch) + R.left;
             PULONG src = Src->Bits + y * Src->Stride + R.left;
-            if (ShColorDepth <= 256) {                  /* Apex99's 2, 16 and 256 colours (depth.c) */
+            if ((ShDepthOverride ? ShDepthOverride : ShColorDepth) <= 256) {   /* Apex99's 2, 16 and 256 colours (depth.c) */
                 for (LONG x = 0; x < w; x++) {
                     ULONG c = ShReduceColor(src[x], R.left + x, y);
                     dst[x] = swap ? (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16) : c;
@@ -719,38 +720,36 @@ static VOID ClassicSplash(VOID)
    with "Starting ApexOS..." and a sunken bar that fills with blocks */
 static VOID Y2kSplash(VOID)
 {
+    /* Apex99's boot screen is always in 16 colours (the VGA's own, drawn solid: no gradients, no glows) */
+    ShDepthOverride = 16;
     PSURFACE s = Apxw.Back;
     LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
     RECT full = { 0, 0, W, H };
     LONG bh = H * 60 / 100;
     GdiSetClip(s, NULL);
-    GDI_GRADIENT g = { 0 };
-    g.Count = 3; g.Angle = 100;
-    g.Color[0] = RGB(6, 18, 70); g.Color[1] = RGB(18, 60, 150); g.Color[2] = RGB(52, 120, 210);
-    g.Pos[0] = 0; g.Pos[1] = 550; g.Pos[2] = 1000;
-    GdiGradient(s, MakeRect(0, 0, W, bh), 0, &g);
-    /* the swoosh: thin chrome curves sweeping up across the banner */
-    for (int k = 0; k < 6; k++)
+    GdiFillRect(s, MakeRect(0, 0, W, bh), RGB(0, 0, 128));
+    /* the swoosh: thin curves sweeping up across the banner, in the VGA's blues and white */
+    static const ULONG swoosh[5] = { RGB(0, 0, 255), RGB(0, 128, 128), RGB(255, 255, 255), RGB(0, 128, 128), RGB(0, 0, 255) };
+    for (int k = 0; k < 5; k++)
         for (LONG x = 0; x < W; x += 2) {
-            LONG y = bh - bh / 5 - k * 7 - (LONG)((LONGLONG)bh * 45 / 100 * GdiSin((LONG)(x * 400 / MAX(W, 1)) + 60) / 4096 / 1) + k * k;
-            GdiFillRect(s, MakeRect(x, y, 2, 1), ARGB(k == 2 ? 150 : 60 - k * 6, 230, 240, 255));
+            LONG y = bh - bh / 5 - k * 7 - (LONG)((LONGLONG)bh * 45 / 100 * GdiSin((LONG)(x * 400 / MAX(W, 1)) + 60) / 4096) + k * k;
+            GdiFillRect(s, MakeRect(x, y, 2, 1), swoosh[k]);
         }
-    GdiSoftGlow(s, W * 3 / 4, bh / 3, W / 3, ARGB(50, 160, 200, 255));
     PAPXIMAGE mark = Apxw.Logo ? Apxw.Logo : Apxw.OrbBig;
     PAPXFONT big = BigFont(H >= 700 ? 48 : 40, TRUE);
     if (!big) big = Apxw.FontDisplay;
     LONG nw = FontMeasure(big, "Apex99"), lw = 84 + 20 + nw, lx = cx - lw / 2, ly = bh / 2 - 56;
     if (mark) GdiDrawImageScaled(s, mark, MakeRect(lx, ly, 84, 84), 255);
-    FontDraw(s, Apxw.FontUi, lx + 106, ly + 6, "ApexSoft", RGB(200, 215, 240));
-    FontDrawGlow(s, big, lx + 104, ly + 66, "Apex99", RGB(255, 255, 255), ARGB(120, 0, 0, 40));
+    FontDraw(s, Apxw.FontUi, lx + 106, ly + 6, "ApexSoft", RGB(192, 192, 192));
+    FontDraw(s, big, lx + 104, ly + 66, "Apex99", RGB(255, 255, 255));
     GdiFillRect(s, MakeRect(0, bh, W, 2), RGB(255, 255, 255));
-    GdiFillRect(s, MakeRect(0, bh + 2, W, 3), RGB(240, 190, 60));
-    GdiFillRect(s, MakeRect(0, bh + 5, W, H - bh - 5), RGB(212, 208, 200));
+    GdiFillRect(s, MakeRect(0, bh + 2, W, 3), RGB(0, 128, 128));
+    GdiFillRect(s, MakeRect(0, bh + 5, W, H - bh - 5), RGB(192, 192, 192));
     PCSTR start = "Starting Apex99...";
     LONG pw = W * 30 / 100, sw = FontMeasure(Apxw.FontUi, start), gx = cx - (sw + 14 + pw) / 2, gy = bh + (H - bh) / 2 - 20;
     FontDraw(s, Apxw.FontUi, gx, gy + 15, start, RGB(0, 0, 0));
     RECT bar = MakeRect(gx + sw + 14, gy, pw, 20);
-    FontDraw(s, Apxw.FontSmall, cx - FontMeasure(Apxw.FontSmall, "Copyright (C) 1983-1999 ApexSoft") / 2, H - 22, "Copyright (C) 1983-1999 ApexSoft", RGB(80, 80, 80));
+    FontDraw(s, Apxw.FontSmall, cx - FontMeasure(Apxw.FontSmall, "Copyright (C) 1983-1999 ApexSoft") / 2, H - 22, "Copyright (C) 1983-1999 ApexSoft", RGB(128, 128, 128));
     ApxwPresent(s, full);
     ULONG frame = 0;
     while (SplashRunning) {
@@ -759,17 +758,18 @@ static VOID Y2kSplash(VOID)
         SceneBevel(s, bar, FALSE);
         RECT in = InflateRectR(bar, -3);
         LONG blk = 8, gap = 2, slots = (in.right - in.left) / (blk + gap), filled = (LONG)(frame / 4) % (slots + 6);
-        for (LONG k = 0; k < MIN(filled, slots); k++) GdiFillRect(s, MakeRect(in.left + k * (blk + gap), in.top, blk, in.bottom - in.top), RGB(16, 48, 160));
+        for (LONG k = 0; k < MIN(filled, slots); k++) GdiFillRect(s, MakeRect(in.left + k * (blk + gap), in.top, blk, in.bottom - in.top), RGB(0, 0, 128));
         ApxwPresent(s, bar);
         if (SplashNote[0]) {
             RECT note = MakeRect(0, bar.bottom + 10, W, 24);
-            GdiFillRect(s, note, RGB(212, 208, 200));
+            GdiFillRect(s, note, RGB(192, 192, 192));
             NoteLine(s, W, note.top + 17, RGB(0, 0, 0));
             ApxwPresent(s, note);
         }
         frame++;
         KeSleepMs(33);
     }
+    if (!ShSetupMode) ShDepthOverride = 0;     /* the desktop in its own depth (Setup keeps 16: shell.c) */
 }
 
 /* Classic 80s (Apex Plus): black, cyan, magenta and white - big pixel letters, a ruled band above and
@@ -904,62 +904,22 @@ static VOID SetupSplashBackground(PSURFACE S, RECT Clip)
     }
 }
 
+/* Apex99 Setup has no boot screen: the screen stays black (16 colours) until Setup's own screen appears */
 static VOID SetupSplashThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
+    ShDepthOverride = 16;
     PSURFACE s = Apxw.Back;
-    LONG W = Apxw.Width, H = Apxw.Height, cx = W / 2;
-    RECT full = { 0, 0, W, H };
-    LONG barW = MIN(W - 160, 520), barH = 14, barY = H / 2 + 40;
-    RECT bar = MakeRect(cx - barW / 2, barY, barW, barH);
-    RECT stage = MakeRect(0, H / 2 - 160, W, 300);
-    PCSTR title = "Apex99 Setup", sub = "Apex99 is loading files...";
-    SetupSplashBackground(s, full);
+    RECT full = { 0, 0, Apxw.Width, Apxw.Height };
     GdiSetClip(s, NULL);
+    GdiFillRect(s, full, RGB(0, 0, 0));
     ApxwPresent(s, full);
-    ULONG frame = 0;
     while (SplashRunning) {
-        if (DisplayTakenOver || frame % 15 == 0) {              /* see SplashThread: the display may have changed modes */
-            DisplayTakenOver = FALSE;
-            SetupSplashBackground(s, full);
-            GdiSetClip(s, NULL);
-            ApxwPresent(s, full);
-        }
-        SetupSplashBackground(s, stage);
-        GdiSetClip(s, &stage);
-        ULONG a = MIN(frame * 10, 255u);
-        if (Apxw.LogoBlack) {                               /* the black logo, on a pool of light so it shows on the blue */
-            GdiSoftGlow(s, cx, H / 2 - 110, 70, ARGB(a * 3 / 4, 200, 225, 255));
-            GdiDrawImageScaled(s, Apxw.LogoBlack, MakeRect(cx - 40, H / 2 - 150, 80, 80), a);
-        } else if (Apxw.OrbBig) GdiDrawImageScaled(s, Apxw.OrbBig, MakeRect(cx - 40, H / 2 - 150, 80, 80), a);
-        LONG tw = FontMeasure(Apxw.FontDisplay, title);
-        FontDrawGlow(s, Apxw.FontDisplay, cx - tw / 2, H / 2 - 22, title, ARGB(a, 240, 248, 255), ARGB(a / 2, 20, 90, 180));
-        FontDraw(s, Apxw.FontUi, bar.left, barY - 10, sub, ARGB(a, 170, 205, 235));
-        /* the bar: fills towards 90% while the drivers start (it can't know how long they'll take) */
-        ULONG ms = (ULONG)(KeQueryTickCount() - SplashStartTick);
-        LONG fill = (LONG)((ULONGLONG)(barW - 4) * 900 / 1000 * ms / (ms + 2600));
-        GdiRoundRect(s, bar, 7, ARGB(160, 10, 30, 60), ARGB(160, 20, 50, 90));
-        GdiRoundFrame(s, bar, 7, ARGB(200, 90, 150, 210));
-        if (fill > 6) {
-            RECT f = MakeRect(bar.left + 2, bar.top + 2, fill, barH - 4);
-            GdiRoundRect(s, f, 5, RGB(120, 230, 140), RGB(30, 160, 70));
-            GdiRoundRect(s, MakeRect(f.left, f.top, fill, (barH - 4) / 2), 5, ARGB(110, 255, 255, 255), ARGB(20, 255, 255, 255));
-            RECT clip = f;
-            GdiSetClip(s, &clip);
-            LONG sx = f.left + (LONG)((frame * 12) % (ULONG)(fill + 160)) - 80;
-            GdiSoftGlow(s, sx, f.top + 5, 50, ARGB(120, 255, 255, 255));
-            GdiSetClip(s, &stage);
-        }
-        CHAR buf[96];
-        strcpy(buf, SplashText);
-        LONG w = FontMeasure(Apxw.FontSmall, buf);
-        FontDraw(s, Apxw.FontSmall, cx - w / 2, barY + barH + 26, buf, ARGB(a, 120, 160, 200));
-        ApxwPresent(s, stage);
-        GdiSetClip(s, NULL);
-        frame++;
-        KeSleepMs(33);
+        if (DisplayTakenOver) { DisplayTakenOver = FALSE; GdiSetClip(s, NULL); GdiFillRect(s, full, RGB(0, 0, 0)); ApxwPresent(s, full); }
+        KeSleepMs(50);
     }
     KeSetEvent(&SplashStopped, 0, FALSE);
+    (void)SetupSplashBackground;
 }
 
 /* F8 "Show boot messages": the messages are the boot screen; this only answers "stopped" */
@@ -1056,7 +1016,7 @@ VOID ApxwStartDesktop(VOID)
     }
 
     ULONGLONG elapsed = KeQueryTickCount() - SplashStartTick;
-    if (elapsed < 3400) KeSleepMs((ULONG)(3400 - elapsed));      /* let the animation finish */
+    if (elapsed < 3400 && !KeHasBootOption("/BOOTMEDIA=CD")) KeSleepMs((ULONG)(3400 - elapsed));   /* let the boot screen show (Setup has none) */
     { extern BOOLEAN KdBootLogOn; KdBootLogOn = FALSE; }         /* the desktop takes the screen */
     SplashRunning = FALSE;
     KeWaitForSingleObject(&SplashStopped, Executive, KernelMode, FALSE, NULL);

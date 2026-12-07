@@ -99,6 +99,8 @@ enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SL
        LOOK_GLASSCORE, LOOK_MAC84, LOOK_MAC99 };   /* the last three: Apex Plus, Milestone 39 */
 extern ULONG ShLook;
 extern ULONG ShColorDepth;      /* Apex99: 2, 16, 256, 24 or 32 (depth.c) */
+extern ULONG ShDepthOverride;   /* Apex99: 16 for the boot screen and Setup, else 0 (depth.c) */
+#define SH_DEPTH (ShDepthOverride ? ShDepthOverride : ShColorDepth)   /* the depth on the screen now */
 ULONG ShReduceColor(ULONG c, LONG X, LONG Y);
 BOOLEAN ShColorDepthValid(ULONG Depth);
 PCSTR ShColorDepthName(ULONG Depth);

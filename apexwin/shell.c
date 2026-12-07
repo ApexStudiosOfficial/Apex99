@@ -328,7 +328,8 @@ ULONG ShEffectiveIconSet(VOID)
 
 static BOOLEAN IconSetPath(PCWSTR Path, PWCHAR Out, ULONG Chars)
 {
-    PCWSTR dir = IconSetDirs[ShEffectiveIconSet()];
+    ULONG set = ShEffectiveIconSet();
+    PCWSTR dir = set == ICONSET_CLASSIC ? (ShColorDepth <= 16 ? L"W2K16" : L"W2K") : IconSetDirs[set];   /* Apex99: 2000's icons, 16- or 256-colour */
     SIZE_T n = wcslen(Path);
     if (!dir || n < 5 || n + 24 >= Chars || _wcsicmp(Path + n - 4, L".AIM")) return FALSE;
     PCWSTR leaf = wcsrchr(Path, L'\\');
@@ -435,6 +436,7 @@ static VOID ShRefreshIcons(VOID)
     if (!ShIcons.Folder) return;                         /* not loaded yet (early in start-up) */
     ULONG set = ShEffectiveIconSet();
     if (set == ICONSET_MATCH) set = ICONSET_FLUENT;
+    if (set == ICONSET_CLASSIC && ShColorDepth <= 16) set = ICONSET_LUNA;     /* (Apex99: the 16-colour icons' own slot) */
     if (IconsShown == (ULONG)-1) { IconsShown = set == ICONSET_FLUENT ? set : ICONSET_FLUENT; memcpy(IconCache[ICONSET_FLUENT], &ShIcons, sizeof(ShIcons)); }
     if (set == IconsShown) return;
     PAPXIMAGE old[ICON_SLOTS];
@@ -450,6 +452,7 @@ static VOID ShRefreshIcons(VOID)
     ShInvalidate(MakeRect(0, 0, W, H));
     DbgPrint("Shell: icons: %s\n", ShIconSetNames[set]);
 }
+VOID ShRefreshIconsForDepth(VOID) { ShRefreshIcons(); }
 
 VOID ShSetIconSet(ULONG Set)
 {
@@ -3369,10 +3372,28 @@ static ULONG DeskSelectedPaths(WCHAR (*Buf)[260], PCWSTR *Ptrs, ULONG Max)
 }
 
 /* "Try ApexOS without installing": from the Setup environment to the desktop */
+static BOOLEAN SavedAnimations = TRUE, InSetupLook;
+static VOID SetupLook(BOOLEAN On)
+{
+    if (On) {
+        if (!InSetupLook) SavedAnimations = ShAnimations;
+        InSetupLook = TRUE;
+        ShSetupMode = TRUE;                     /* (before the boot screen's end looks: it keeps the 16 colours) */
+        ShDepthOverride = 16;
+        ShAnimations = FALSE;
+        return;
+    }
+    if (!InSetupLook) return;
+    InSetupLook = FALSE;
+    ShDepthOverride = 0;
+    ShAnimations = SavedAnimations;
+}
+
 VOID ShLeaveSetupMode(VOID)
 {
     if (!ShSetupMode) return;
     ShSetupMode = FALSE;
+    SetupLook(FALSE);
     /* the disc's edition may not have Setup's Fluent (Server, Embedded: Classic) */
     if (!ShThemeAllowed(ShSettings.Theme)) ShApplyTheme(ShFirstAllowedTheme(ShEffectiveEdition()), FALSE);
     ShApplyAppearance(TRUE);                     /* the real wallpaper */
@@ -5198,6 +5219,8 @@ VOID ShFirstBootDone(BOOLEAN HasPassword)
     ShLoadIdentity();
     ShLoadAccounts();
     ShSetupMode = FALSE;
+    SetupLook(FALSE);
+    ShInvalidate(MakeRect(0, 0, W, H));
     if (!ShAccountCount) { ShLeaveSetupMode(); return; }
     BeginLogon(LOGON_WELCOME);
     LogonSetBusy(TRUE);
@@ -5211,30 +5234,17 @@ VOID ShFirstBootDone(BOOLEAN HasPassword)
 /* the First Boot screen: the Setup background with the orb, while ApexOS gets ready for first use */
 static VOID FirstBootIntro(VOID)
 {
+    /* Apex99: one still screen (16 colours, nothing moving) */
     PSURFACE bg = SetupBuildBackground(W, H);
     if (!bg) return;
-    PCSTR t1 = "Apex99 is getting ready for first use", t2 = "This will only take a moment";
-    for (ULONG f = 0; f < 70; f++) {
-        GdiCopySurface(Apxw.Back, bg, MakeRect(0, 0, W, H));
-        GdiSetClip(Apxw.Back, NULL);
-        LONG cx = W / 2, cy = H / 2 - 60;
-        ULONG a = MIN(f * 12, 255u), ph = f % 40, pulse = ph < 20 ? ph : 40 - ph;
-        GdiSoftGlow(Apxw.Back, cx, cy, 90 + (LONG)pulse * 2, ARGB(a / 4 + pulse * 2, 80, 190, 255));
-        PAPXIMAGE logo = Apxw.LogoBlack ? Apxw.LogoBlack : Apxw.OrbBig;
-        if (Apxw.LogoBlack) GdiSoftGlow(Apxw.Back, cx, cy, 100, ARGB(a * 3 / 4, 200, 225, 255));
-        if (logo) GdiDrawImageScaled(Apxw.Back, logo, MakeRect(cx - 64, cy - 64, 128, 128), a);
-        FontDrawGlow(Apxw.Back, Apxw.FontDisplay, cx - FontMeasure(Apxw.FontDisplay, t1) / 2, cy + 120, t1, ARGB(a, 255, 255, 255), ARGB(a / 2, 0, 30, 70));
-        FontDrawGlow(Apxw.Back, Apxw.FontUi, cx - FontMeasure(Apxw.FontUi, t2) / 2, cy + 152, t2, ARGB(a, 220, 236, 255), ARGB(a / 2, 0, 30, 70));
-        for (LONG i = 0; i < 5; i++) {                  /* the gliding dots */
-            LONG d = (LONG)((f * 9) % 400) - i * 18;
-            if (d < 0 || d > 256) continue;
-            LONG x = cx - 90 + d * 180 / 256;
-            GdiSoftGlow(Apxw.Back, x, cy + 186, 7, ARGB(120, 120, 210, 255));
-            GdiRoundRect(Apxw.Back, MakeRect(x - 3, cy + 183, 6, 6), 3, RGB(235, 248, 255), RGB(170, 220, 255));
-        }
-        ApxwPresent(Apxw.Back, MakeRect(0, 0, W, H));
-        KeSleepMs(40);
-    }
+    PCSTR t1 = "Apex99 is getting ready for first use", t2 = "Please wait...";
+    GdiCopySurface(Apxw.Back, bg, MakeRect(0, 0, W, H));
+    GdiSetClip(Apxw.Back, NULL);
+    LONG cx = W / 2, cy = H / 2;
+    FontDraw(Apxw.Back, Apxw.FontDisplay, cx - FontMeasure(Apxw.FontDisplay, t1) / 2, cy, t1, RGB(255, 255, 255));
+    FontDraw(Apxw.Back, Apxw.FontUi, cx - FontMeasure(Apxw.FontUi, t2) / 2, cy + 30, t2, RGB(255, 255, 255));
+    ApxwPresent(Apxw.Back, MakeRect(0, 0, W, H));
+    KeSleepMs(2000);
     GdiFreeSurface(bg);
 }
 
@@ -5655,6 +5665,7 @@ VOID DesktopThread(PVOID Context)
     if (!FromDisc) ShMakeMissingShortcuts();
     ReloadDesktop();
     BOOLEAN firstBoot = !FromDisc && ShFirstBoot && !ShAccountCount;
+    if (FromDisc || firstBoot) SetupLook(TRUE);           /* Apex99: Setup in 16 colours, nothing animated */
     if (FromDisc) {                                       /* like booting a Windows disc: the Setup environment */
         ShSetupMode = TRUE;
         InstallWallpaper(SetupBuildBackground(W, H), FALSE);
@@ -5674,7 +5685,7 @@ VOID DesktopThread(PVOID Context)
     ClearDirty();
     PSURFACE fade = GdiCreateSurface(W, H);
     if (!ShSetupMode) ShPlaySound(SND_STARTUP);           /* not in Setup or First Boot: like Windows, the sound is for the desktop */
-    if (fade) {
+    if (fade && FALSE) {                                  /* Apex99: no fade (Windows 2000's desktop just appears) */
         for (ULONG t = 16; t <= 256; t += 24) {
             GdiCrossfade(fade, Apxw.Scratch, Apxw.Back, t);
             ApxwPresent(fade, MakeRect(0, 0, W, H));

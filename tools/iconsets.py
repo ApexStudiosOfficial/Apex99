@@ -16,7 +16,7 @@ import os
 import numpy as np
 from PIL import Image, ImageFilter
 
-SETS = ('CLASSIC', 'LUNA', 'AERO', 'M8', 'M10')
+SETS = ('W2K', 'W2K16')             # Apex99: Windows 2000's look, in 256 colours and in 16
 
 # the 9x era's 256-colour palette: the 6 x 6 x 6 colour cube and the system greys
 _PAL = np.array([(r, g, b) for r in range(0, 256, 51) for g in range(0, 256, 51) for b in range(0, 256, 51)] +
@@ -86,9 +86,44 @@ def _flat(arr, colors, smooth):
     return out
 
 
+_VGA16 = np.array([(0, 0, 0), (128, 0, 0), (0, 128, 0), (128, 128, 0), (0, 0, 128), (128, 0, 128), (0, 128, 128), (192, 192, 192),
+                   (128, 128, 128), (255, 0, 0), (0, 255, 0), (255, 255, 0), (0, 0, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255)],
+                  np.float32) / 255
+# Apex99's 256: the colour cube, the 16, Apex99's own colours and greys (apexwin/depth.c's palette)
+_HALF = np.concatenate([np.array([(r, g, b) for r in range(0, 256, 51) for g in range(0, 256, 51) for b in range(0, 256, 51)], np.float32) / 255,
+                        _VGA16,
+                        np.array([(212, 208, 200), (58, 110, 165), (10, 36, 106), (166, 202, 240), (64, 64, 64), (236, 233, 216),
+                                  (240, 240, 240), (16, 48, 160), (240, 190, 60)], np.float32) / 255,
+                        np.array([(v, v, v) for v in (np.arange(1, 22) * 255 // 25)], np.float32) / 255])
+_BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16 - 0.47
+
+
+def _w2k(arr, size, pal, dither):
+    """Windows 2000's icons: soft shading kept, a little more colour, a crisp dark edge, the shape
+       cut out (no half-see-through edge), every pixel one of the palette's colours"""
+    a = arr.copy()
+    a[..., :3] = _sat(a[..., :3], 1.12, 1.02)
+    a = _resize(a, size)
+    a = _outline(a, 0.32, 1) if size > 16 else a
+    a = _shadow(a, 1, 1, 0.6, 0.35) if size > 16 else a
+    alpha = (a[..., 3] > 0.5).astype(np.float32)
+    rgb = a[..., :3]
+    if dither:
+        h, w = rgb.shape[:2]
+        t = np.tile(_BAYER, (h // 4 + 1, w // 4 + 1))[:h, :w][..., None] * dither
+        rgb = np.clip(rgb + t, 0, 1)
+    d = ((rgb[:, :, None, :] - pal[None, None, :, :]) ** 2 * np.array([3, 4, 2], np.float32)).sum(-1)
+    rgb = pal[d.argmin(-1)]
+    return np.concatenate([rgb, alpha[..., None]], -1)
+
+
 def variant(im, set_name, size):
     """the icon (a PIL RGBA picture, any size) in a style, as a straight-alpha float array at size"""
     arr = _arr(im)
+    if set_name == 'W2K':
+        return _w2k(arr, size, _HALF, 0.12)
+    if set_name == 'W2K16':
+        return _w2k(arr, size, _VGA16, 0.28)
     if set_name == 'CLASSIC':
         # draw it small, in the system palette with hard edges, then make each pixel a square
         grid = 16 if size <= 16 else 24 if size < 40 else 32 if size < 64 else size // 2

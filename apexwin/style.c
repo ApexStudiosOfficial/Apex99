@@ -483,7 +483,7 @@ VOID StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right)
         GdiFillRect(s, r, Face());
         StyBevel(s, r, TRUE);
         RECT bar = { r.left + 4, r.top + 4, r.right - 4, r.top + 24 };
-        if (ShLook == LOOK_Y2K && ShColorDepth <= 256) GdiFillRect(s, bar, Active ? RGB(10, 36, 106) : RGB(128, 128, 128));   /* (no gradients in 256 colours or fewer) */
+        if (ShLook == LOOK_Y2K && SH_DEPTH <= 256) GdiFillRect(s, bar, Active ? RGB(10, 36, 106) : RGB(128, 128, 128));   /* (no gradients in 256 colours or fewer) */
         else if (ShLook == LOOK_Y2K) {                             /* the turn of the century's longer fade */
             if (Active) HGradient(s, bar, RGB(10, 36, 106), RGB(166, 202, 240));
             else HGradient(s, bar, RGB(128, 128, 128), RGB(192, 192, 192));
@@ -971,7 +971,7 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
         if (Mac84()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 0));
         else if (Mac99()) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(153, 153, 221), RGB(51, 51, 153));
         else if (Eighties()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 170));
-        else if (ShLook == LOOK_Y2K && ShColorDepth <= 256) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(10, 36, 106));
+        else if (ShLook == LOOK_Y2K && SH_DEPTH <= 256) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(10, 36, 106));
         else if (ShLook == LOOK_Y2K) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(58, 110, 165), RGB(10, 36, 106));
         else GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(16, 132, 208), RGB(0, 0, 128));
         GdiDrawImage(s, Logo(LG_CLASSIC), m.left + 6, m.bottom - 22, 255);

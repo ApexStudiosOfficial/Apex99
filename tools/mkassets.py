@@ -1316,6 +1316,123 @@ def icon_mediacenter(N=256):
     return im
 
 
+# ---------------------------------------------------------------- Apex99's own shell icons (Windows 2000's era)
+# A beige computer with a CRT, a manila folder, a wire-mesh bin...: drawn at 48 units, shaded softly
+# from the top left, dark edges - the look of their time. make_icons uses these for Apex99.
+def _w2k_box(d, s, box, top, bottom, edge=(60, 60, 60, 255), r=0.0):
+    x0, y0, x1, y1 = [v * s for v in box]
+    n = max(1, int(y1 - y0))
+    for i in range(n):
+        t = i / max(1, n - 1)
+        c = tuple(int(top[k] + (bottom[k] - top[k]) * t) for k in range(3)) + (255,)
+        d.line([(x0, y0 + i), (x1, y0 + i)], fill=c)
+    d.rectangle([x0, y0, x1, y1], outline=edge, width=max(1, int(s * 0.7)))
+
+
+def w2k_computer(N=256):
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0)); d = ImageDraw.Draw(im); s = N / 48
+    # the case, behind, and the CRT in front
+    _w2k_box(d, s, (27, 14, 45, 42), (236, 232, 214), (186, 180, 158))
+    for k in range(3): d.line([(30*s, (32 + k * 2.2)*s), (42*s, (32 + k * 2.2)*s)], fill=(140, 134, 112, 255), width=max(1, int(s * 0.6)))
+    d.rectangle([30*s, 18*s, 42*s, 20*s], fill=(120, 116, 100, 255))
+    _w2k_box(d, s, (3, 6, 33, 32), (240, 236, 220), (192, 186, 164))
+    _w2k_box(d, s, (6, 9, 30, 27), (30, 70, 140), (0, 128, 128), edge=(40, 40, 40, 255))
+    d.polygon([(7*s, 10*s), (20*s, 10*s), (7*s, 18*s)], fill=(120, 170, 220, 120))
+    d.polygon([(12*s, 32*s), (24*s, 32*s), (27*s, 36*s), (9*s, 36*s)], fill=(196, 190, 168, 255), outline=(60, 60, 60, 255))
+    _w2k_box(d, s, (4, 37, 30, 42), (226, 222, 204), (176, 170, 148))
+    d.ellipse([39*s, 38*s, 41*s, 40*s], fill=(40, 200, 60, 255))
+    return im
+
+
+def w2k_folder(N=256, page=False):
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0)); d = ImageDraw.Draw(im); s = N / 48
+    e = (90, 70, 10, 255); w = max(1, int(s * 0.7))
+    d.polygon([(4*s, 10*s), (17*s, 10*s), (20*s, 13*s), (42*s, 13*s), (42*s, 38*s), (4*s, 38*s)], fill=(214, 172, 60, 255), outline=e)
+    if page:
+        _w2k_box(d, s, (10, 7, 36, 30), (255, 255, 255), (232, 232, 232), edge=(100, 100, 100, 255))
+        for k in range(5): d.line([(13*s, (11 + k * 3.5)*s), (33*s, (11 + k * 3.5)*s)], fill=(60, 80, 160, 255), width=w)
+    n = int(24 * s)
+    for i in range(n):
+        t = i / n
+        y = 17*s + i
+        x0 = 4*s - (t * 0) ; c = (int(255 - 20 * t), int(226 - 40 * t), int(120 - 50 * t), 255)
+        d.line([(6*s + (1 - t) * -1.5*s, y), (46*s - t * 4*s, y)], fill=c)
+    d.polygon([(4.5*s, 17*s), (46*s, 17*s), (42*s, 41*s), (3*s, 41*s)], outline=e, width=w)
+    d.line([(6*s, 18.5*s), (44.5*s, 18.5*s)], fill=(255, 248, 200, 255), width=w)
+    return im
+
+
+def w2k_bin(N=256, full=False):
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0)); d = ImageDraw.Draw(im); s = N / 48
+    w = max(1, int(s * 0.7)); e = (50, 60, 70, 255)
+    if full:
+        for k, (x, y, c) in enumerate([(14, 6, (255, 255, 255)), (22, 4, (230, 230, 200)), (29, 7, (250, 250, 250)), (18, 9, (200, 220, 255))]):
+            d.polygon([(x*s, y*s), ((x + 9)*s, (y - 1)*s), ((x + 10)*s, (y + 7)*s), ((x + 1)*s, (y + 8)*s)], fill=c + (255,), outline=(120, 120, 120, 255))
+    d.ellipse([10*s, 9*s, 38*s, 15*s], fill=(150, 162, 176, 255), outline=e, width=w)
+    d.polygon([(10*s, 12*s), (38*s, 12*s), (34*s, 43*s), (14*s, 43*s)], fill=(190, 200, 212, 140), outline=e)
+    for k in range(9):
+        x = 12*s + k * 3*s
+        d.line([(x, 13*s), (14*s + k * 2.5*s, 43*s)], fill=(90, 104, 120, 255), width=w)
+    for k in range(5):
+        y = 17*s + k * 5.5*s
+        t = (y / s - 12) / 31
+        d.line([((10 + 4 * t)*s, y), ((38 - 4 * t)*s, y)], fill=(90, 104, 120, 255), width=w)
+    d.ellipse([14*s, 41*s, 34*s, 45*s], outline=e, width=w)
+    return im
+
+
+def w2k_drive(N=256, kind='hdd'):
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0)); d = ImageDraw.Draw(im); s = N / 48
+    if kind == 'floppy':
+        _w2k_box(d, s, (8, 6, 40, 42), (70, 70, 80), (30, 30, 36), edge=(0, 0, 0, 255))
+        _w2k_box(d, s, (14, 6, 34, 18), (210, 214, 220), (160, 166, 176), edge=(40, 40, 40, 255))
+        d.rectangle([27*s, 8*s, 31*s, 16*s], fill=(40, 40, 40, 255))
+        _w2k_box(d, s, (12, 24, 36, 42), (250, 250, 250), (220, 220, 220), edge=(80, 80, 80, 255))
+        for k in range(3): d.line([(15*s, (29 + k * 4)*s), (33*s, (29 + k * 4)*s)], fill=(60, 80, 160, 255), width=max(1, int(s * 0.6)))
+        return im
+    _w2k_box(d, s, (3, 22, 45, 38), (226, 222, 210), (170, 166, 150))
+    d.line([(4*s, 23*s), (44*s, 23*s)], fill=(250, 248, 240, 255), width=max(1, int(s * 0.7)))
+    if kind == 'cd':
+        d.rectangle([7*s, 27*s, 33*s, 30*s], fill=(110, 106, 92, 255))
+        d.ellipse([10*s, 4*s, 34*s, 28*s], fill=(214, 220, 232, 255), outline=(90, 96, 110, 255), width=max(1, int(s * 0.7)))
+        for k, c in enumerate([(240, 160, 200), (160, 220, 240), (230, 230, 150)]):
+            d.arc([(13 + k * 2)*s, (7 + k * 2)*s, (31 - k * 2)*s, (25 - k * 2)*s], 200, 300, fill=c + (255,), width=max(1, int(s)))
+        d.ellipse([19.5*s, 13.5*s, 24.5*s, 18.5*s], fill=(250, 250, 250, 255), outline=(90, 96, 110, 255))
+    else:
+        d.rectangle([7*s, 30*s, 30*s, 33*s], fill=(110, 106, 92, 255))
+    d.ellipse([38*s, 30*s, 41*s, 33*s], fill=(40, 200, 60, 255))
+    return im
+
+
+def w2k_network(N=256):
+    im = w2k_computer(N).resize((N * 2 // 3, N * 2 // 3), Image.LANCZOS)
+    out = Image.new('RGBA', (N, N), (0, 0, 0, 0)); d = ImageDraw.Draw(out); s = N / 48
+    d.ellipse([22*s, 2*s, 46*s, 26*s], fill=(40, 110, 200, 255), outline=(20, 40, 90, 255), width=max(1, int(s * 0.7)))
+    for poly in ([(27, 9), (33, 6), (36, 11), (31, 16), (27, 14)], [(36, 16), (42, 14), (43, 20), (38, 23)]):
+        d.polygon([(x*s, y*s) for x, y in poly], fill=(60, 170, 70, 255))
+    d.line([(16*s, 34*s), (16*s, 44*s), (40*s, 44*s), (40*s, 26*s)], fill=(30, 30, 30, 255), width=max(1, int(s)))
+    out.alpha_composite(im, (0, N // 3 - N // 16))
+    return out
+
+
+def w2k_cpanel(N=256):
+    im = Image.new('RGBA', (N, N), (0, 0, 0, 0)); d = ImageDraw.Draw(im); s = N / 48
+    base = w2k_folder(N)
+    im.alpha_composite(base)
+    d = ImageDraw.Draw(im)
+    _w2k_box(d, s, (12, 20, 26, 36), (240, 236, 220), (190, 184, 162))
+    _w2k_box(d, s, (14, 22, 24, 30), (30, 70, 140), (0, 128, 128), edge=(40, 40, 40, 255))
+    d.ellipse([28*s, 22*s, 40*s, 34*s], fill=(200, 60, 50, 255), outline=(60, 20, 20, 255), width=max(1, int(s * 0.7)))
+    d.line([(34*s, 24*s), (34*s, 28*s)], fill=(255, 255, 255, 255), width=max(1, int(s)))
+    d.polygon([(30*s, 36*s), (38*s, 30*s), (42*s, 34*s), (34*s, 40*s)], fill=(230, 200, 60, 255), outline=(80, 60, 10, 255))
+    return im
+
+
+W2K_ICONS = {'PC': w2k_computer, 'FOLDER': w2k_folder, 'FDOCS': lambda: w2k_folder(page=True), 'GARBAGE': w2k_bin,
+             'GARBFULL': lambda: w2k_bin(full=True), 'HDD': w2k_drive, 'CD': lambda: w2k_drive(kind='cd'),
+             'FLOPPY': lambda: w2k_drive(kind='floppy'), 'NETWORK': w2k_network, 'CPANEL': w2k_cpanel}
+
+
 def make_icons(root):
     global ICON_SETS
     ICON_SETS = True
@@ -1323,12 +1440,12 @@ def make_icons(root):
     for name, fn in (('FOLDER', icon_folder), ('DOC', lambda: icon_document(lines=False)),
                      ('TXT', lambda: icon_document(lines=True)), ('HDD', lambda: icon_drive(cd=False)),
                      ('CD', lambda: icon_drive(cd=True)), ('PC', icon_computer), ('NOTE', icon_notepad), ('CMD', icon_cmd), ('MINE', icon_mine), ('SETUP', icon_setup)):
-        big = fn()
+        big = W2K_ICONS.get(name, fn)()
         _finish_icon(big, 48, os.path.join(root, name + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, name + '16.AIM'))
     for name, fn in (('SPEAKER', icon_speaker), ('COPY', icon_copy), ('DISPLAY', icon_display), ('SCRSAVE', icon_scrsave),
                      ('TASKBAR', icon_taskbar), ('PALETTE', icon_palette), ('PICTURE', icon_picture), ('CPANEL', icon_cpanel)):
-        big = fn()
+        big = W2K_ICONS.get(name, fn)()
         _finish_icon(big, 48, os.path.join(root, name + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, name[:4] + '16.AIM'))
     big = icon_taskmgr()
@@ -1338,7 +1455,7 @@ def make_icons(root):
     _finish_icon(big, 48, os.path.join(root, 'USERS.AIM'))
     _finish_icon(big, 16, os.path.join(root, 'USERS16.AIM'))
     for full, name in ((False, 'GARBAGE'), (True, 'GARBFULL')):
-        big = icon_garbage(full)
+        big = W2K_ICONS[name]()
         _finish_icon(big, 48, os.path.join(root, name + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, ('GARB16' if not full else 'GARBF16') + '.AIM'))
     big = icon_paint()
@@ -1364,12 +1481,12 @@ def make_icons(root):
                      (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16'), (icon_ease, 'EASE', 'EASE16'),
                      (icon_pos, 'POS', 'POS16'), (icon_rdp, 'RDP', 'RDP16'), (icon_inventory, 'INVENT', 'INVEN16'),
                      (icon_policy, 'POLICY', 'POLIC16'), (icon_classroom, 'CLASS', 'CLASS16')):
-        big = fn()
+        big = W2K_ICONS.get(a, fn)()
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))
     for kind, a, b in (('desktop', 'FDESK', 'FDESK16'), ('downloads', 'FDOWN', 'FDOWN16'), ('documents', 'FDOCS', 'FDOCS16'),
                        ('music', 'FMUSIC', 'FMUS16'), ('pictures', 'FPICS', 'FPICS16'), ('videos', 'FVIDS', 'FVIDS16')):
-        big = icon_special_folder(kind)
+        big = W2K_ICONS[a]() if a in W2K_ICONS else icon_special_folder(kind)
         _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
         _finish_icon(big, 16, os.path.join(root, b + '.AIM'))
     big = icon_shield()

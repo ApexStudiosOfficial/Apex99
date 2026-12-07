@@ -21,8 +21,11 @@
  * that (ShColorDepth > 256), as Windows 2000 did.
  */
 #include "shell.h"
+VOID ShRefreshIconsForDepth(VOID);       /* shell.c */
 
-ULONG ShColorDepth = 32;                    /* settings.ini [Display] Colors= (16 when it isn't there; 32 before the settings are read: the boot screen, Setup) */
+ULONG ShColorDepth = 32;                    /* settings.ini [Display] Colors= (16 when it isn't there; 32 before the settings are read) */
+ULONG ShDepthOverride = 16;                 /* the boot screen and Setup are always in 16 colours, whatever the desktop's
+                                               depth (0: the desktop's own; Setup's end and the splash's end clear it) */
 
 static const UCHAR Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 
@@ -83,18 +86,21 @@ static ULONG Clamp(LONG v) { return v < 0 ? 0 : v > 255 ? 255 : (ULONG)v; }
 ULONG ShReduceColor(ULONG c, LONG X, LONG Y)
 {
     c &= 0xFFFFFF;
-    if (ShColorDepth > 256) return c;
+    ULONG depth = SH_DEPTH;
+    if (depth > 256) return c;
     if (!Built) Build();
     LONG t = (LONG)Bayer[Y & 3][X & 3] * 2 - 15;          /* -15 .. +15 */
-    if (ShColorDepth <= 2) {
+    if (depth <= 2) {
         if (c == RGB(255, 255, 255) || c == RGB(212, 208, 200) || c == RGB(192, 192, 192) || c == RGB(240, 240, 240)) return RGB(255, 255, 255);
         if (c == RGB(0, 0, 0) || c == RGB(10, 36, 106)) return RGB(0, 0, 0);
         LONG l = (LONG)(GetR(c) * 30 + GetG(c) * 59 + GetB(c) * 11) / 100;
         return l + t * 8 >= 128 ? RGB(255, 255, 255) : RGB(0, 0, 0);
     }
-    for (ULONG i = 0; i < ARRAYSIZE(Own); i++) if (c == Own[i][0]) return ShColorDepth <= 16 ? Own[i][1] : c;
-    if (ShColorDepth <= 16) {
+    for (ULONG i = 0; i < ARRAYSIZE(Own); i++) if (c == Own[i][0]) return depth <= 16 ? Own[i][1] : c;
+    if (depth <= 16) {
         for (ULONG i = 0; i < 16; i++) if (c == Vga16[i]) return c;
+        ULONG n = Vga16[Lut16[(R5(c) << 10) | (G5(c) << 5) | B5(c)]];
+        if (Dist(c, n) < 2400) return n;                   /* near enough to one of the 16 (a pale grey, a soft navy): solid */
         LONG k = t * 3;
         ULONG d = RGB(Clamp((LONG)GetR(c) + k), Clamp((LONG)GetG(c) + k), Clamp((LONG)GetB(c) + k));
         return Vga16[Lut16[(R5(d) << 10) | (G5(d) << 5) | B5(d)]];
@@ -123,6 +129,7 @@ VOID ShSetColorDepth(ULONG Depth)
 {
     if (!ShColorDepthValid(Depth)) return;
     ShColorDepth = Depth;
+    ShRefreshIconsForDepth();               /* (16 colours or fewer: the 16-colour icons) */
     ShApplyAppearance(TRUE);                /* (gradients on or off) */
     ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
     ShSaveSettings();
