@@ -5669,7 +5669,7 @@ VOID DesktopThread(PVOID Context)
     if (FromDisc) {                                       /* like booting a Windows disc: the Setup environment */
         ShSetupMode = TRUE;
         InstallWallpaper(SetupBuildBackground(W, H), FALSE);
-        ShOpenWindow(&SetupWindow);
+        SetupStartTextMode();                             /* Apex99: Windows 2000's blue text screens first, then the wizard */
     } else if (firstBoot) {                               /* installed, never started: First Boot (Windows' OOBE) */
         ShSetupMode = TRUE;
         InstallWallpaper(SetupBuildBackground(W, H), FALSE);

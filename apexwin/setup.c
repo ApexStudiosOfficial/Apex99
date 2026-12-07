@@ -1633,6 +1633,26 @@ static VOID SummaryLine(PSURFACE s, LONG x, LONG *y, LONG w, PCSTR Label, PCSTR 
     *y = MAX(ny, *y + 22) + 2;
 }
 
+static const CHAR LicText[] =
+    "APEX99 LICENSE TERMS\n"
+    "These terms are an agreement between you and the authors of Apex99. Please read them. They apply to "
+    "Apex99, the software on this disc, and to its updates.\n"
+    "1. WHAT YOU MAY DO. You may install and use any number of copies of Apex99 on your own computers and "
+    "virtual machines, look at how it works, change it, and share it with others.\n"
+    "2. THE PRODUCT KEY. Setup asks for the product key that came with your copy of Apex99. "
+    "It's a checksum, not copy protection; any of the keys that come with Apex99 will do.\n"
+    "3. OTHER PEOPLE'S WORK. Apex99 includes and works with software by others: BearSSL, the Space Cadet "
+    "pinball decompilation, LLVM's C++ runtime, musl, ClassiCube, RetroArch and its cores, and UZDoom. Each "
+    "keeps its own license; see the README and the folders under ext.\n"
+    "4. NO WARRANTY. Apex99 is a hobby operating system. It is provided \"as is\", without warranty of any "
+    "kind. It is not meant to keep important data safe: keep copies of your files elsewhere. The authors are "
+    "not liable for any damage, data loss or bad hair days arising from its use.\n"
+    "5. INSTALLING. Setup can change the partitions on your disks. Deleting or formatting a partition erases "
+    "what's on it. Install to a virtual machine, or to a disk you don't need for anything else.\n"
+    "6. ENTIRE AGREEMENT. These terms are the whole agreement for Apex99. If you don't accept them, don't "
+    "install Apex99; you can still try it from the disc.\n"
+    "By checking the box below, you accept these terms.";
+
 static BOOLEAN Exterior(VOID)
 {
     return Page == PG_WELCOME || Page == PG_DONE || Page == PG_FAILED || Page == PG_FB_WELCOME || Page == PG_FB_THANKS;
@@ -1726,29 +1746,11 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         RECT lr = LicRect(c);
         GdiFillRect(s, lr, RGB(255, 255, 255));
         Sunken(s, lr);
-        static const CHAR lic[] =
-            "APEXOS LICENSE TERMS\n"
-            "These terms are an agreement between you and the authors of Apex99. Please read them. They apply to "
-            "Apex99, the software on this disc, and to its updates.\n"
-            "1. WHAT YOU MAY DO. You may install and use any number of copies of Apex99 on your own computers and "
-            "virtual machines, look at how it works, change it, and share it with others.\n"
-            "2. THE PRODUCT KEY. Setup asks for a product key to pick your edition (Home, Professional or Workstation). "
-            "It's a checksum, not copy protection; any of the keys that come with Apex99 will do.\n"
-            "3. OTHER PEOPLE'S WORK. Apex99 includes and works with software by others: BearSSL, the Space Cadet "
-            "pinball decompilation, LLVM's C++ runtime, musl, ClassiCube, RetroArch and its cores, and UZDoom. Each "
-            "keeps its own license; see the README and the folders under ext.\n"
-            "4. NO WARRANTY. Apex99 is a hobby operating system. It is provided \"as is\", without warranty of any "
-            "kind. It is not meant to keep important data safe: keep copies of your files elsewhere. The authors are "
-            "not liable for any damage, data loss or bad hair days arising from its use.\n"
-            "5. INSTALLING. Setup can change the partitions on your disks. Deleting or formatting a partition erases "
-            "what's on it. Install to a virtual machine, or to a disk you don't need for anything else.\n"
-            "6. ENTIRE AGREEMENT. These terms are the whole agreement for Apex99. If you don't accept them, don't "
-            "install Apex99; you can still try it from the disc.\n"
-            "By checking the box below, you accept these terms.";
+
         RECT clip = s->Clip, tc, inner = InflateRectR(lr, -2);
         IntersectRect(&tc, &clip, &inner);
         GdiSetClip(s, &tc);
-        LONG end = Wrapped(s, Apxw.FontUi, lr.left + 10, lr.top + 22 - LicScroll, lr.right - lr.left - 40, lic, TEXT);
+        LONG end = Wrapped(s, Apxw.FontUi, lr.left + 10, lr.top + 22 - LicScroll, lr.right - lr.left - 40, LicText, TEXT);
         LicHeight = end - (lr.top + 22 - LicScroll);
         GdiSetClip(s, &clip);
         LONG view = lr.bottom - lr.top - 8;
@@ -2291,6 +2293,9 @@ static VOID NetCheckThread(PVOID Ctx)
 }
 
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl);
+static VOID BackToText(int Screen);
+static BOOLEAN FromText;
+static int OpenAtPage;
 static BOOLEAN ActNow;                  /* Next carrying out the chosen option (Click with it set acts, not selects) */
 static VOID Next(VOID)
 {
@@ -2318,7 +2323,8 @@ static VOID Next(VOID)
     }
     switch (Page) {
     case PG_KEY:
-        if (KeyEdition != ED_NONE) GoTo(PG_LICENSE);
+        if (KeyEdition != ED_NONE && FromText) GoTo(Upgrade ? PG_SUMMARY : PG_FEATURES);   /* the licence and the partition: the text screens */
+        else if (KeyEdition != ED_NONE) GoTo(PG_LICENSE);
         else if (KeyWrongDisc) {
             CHAR m[300];
             KeyWrongText(m, sizeof(m));
@@ -2360,10 +2366,11 @@ static VOID Back(VOID)
         return;
     }
     switch (Page) {
-    case PG_KEY: GoTo(PG_WELCOME); break;
-    case PG_REPAIR: RepairText[0] = 0; GoTo(PG_WELCOME); break;
+    case PG_KEY: if (FromText) BackToText(Upgrade ? 2 : 3); else GoTo(PG_WELCOME); break;
+    case PG_REPAIR: RepairText[0] = 0; if (FromText) BackToText(0); else GoTo(PG_WELCOME); break;
     case PG_DISK: if (DiskUtilityOnly) { DiskUtilityOnly = FALSE; GoTo(PG_REPAIR); } else GoTo(PG_TYPE); break;
-    case PG_SUMMARY: GoTo(Upgrade ? PG_TYPE : IconsPage() ? PG_ICONS : PG_FEATURES); break;
+    case PG_SUMMARY: GoTo(Upgrade ? (FromText ? PG_KEY : PG_TYPE) : IconsPage() ? PG_ICONS : PG_FEATURES); break;
+    case PG_FEATURES: GoTo(FromText ? PG_KEY : PG_DISK); break;
     default: if (Page > PG_KEY && Page <= PG_SUMMARY) GoTo(Page - 1); break;
     }
 }
@@ -2381,7 +2388,8 @@ static VOID LeaveAnswer(PVOID Ctx, int Button)
 static VOID CancelAnswer(PVOID Ctx, int Button)
 {
     UNREFERENCED_PARAMETER(Ctx);
-    if (Button == 0) { Upgrade = FALSE; DiskUtilityOnly = FALSE; GoTo(PG_WELCOME); }
+    if (Button == 0 && FromText) BackToText(0);
+    else if (Button == 0) { Upgrade = FALSE; DiskUtilityOnly = FALSE; GoTo(PG_WELCOME); }
 }
 
 static VOID ApplyNew(VOID)
@@ -2700,6 +2708,7 @@ static VOID WindowOpened(PSHWINDOW w)
 {
     w->Dialog = ShSetupMode;                   /* no minimize button: there's no taskbar to come back from */
     if (FirstBoot) return;
+    if (OpenAtPage >= 0) { int p = OpenAtPage; OpenAtPage = -1; GoTo(p); return; }    /* from the text screens */
     if (!Busy && Page != PG_DONE && Page != PG_INSTALL) { Page = PG_WELCOME; DiskUtilityOnly = FALSE; Upgrade = FALSE; }
 }
 
@@ -2846,6 +2855,483 @@ static VOID CompleteFirstBoot(VOID)
     ShCloseWindow(&SetupWindow);
     Restarting = FALSE;
     ShFirstBootDone(PwEdit.Len > 0);
+}
+
+/* ================================================================ text-mode Setup
+ *
+ * Booted from the disc, Apex99 Setup starts the way Windows 2000's did: a blue, full-screen text
+ * screen (80 columns by 25 rows, stretched to fill the screen) that welcomes you, shows the licence,
+ * offers to upgrade an Apex99 it finds, and lets you pick, make, delete and format the partition.
+ * The keys are listed in the silver status bar along the bottom. Then the graphical wizard takes over
+ * for the product key, the components and the copying.
+ */
+enum { TM_WELCOME, TM_LICENSE, TM_UPGRADE, TM_PART, TM_CREATE, TM_DELETE, TM_FORMAT, TM_FMTCONFIRM, TM_WORKING, TM_QUIT };
+static SHWINDOW TextWindow;
+static int Tm, TmBeforeQuit, TmLicTop, TmFmt, TmFirstLine;
+static BOOLEAN FromText;                 /* the wizard was opened from the text screens (Back and Cancel go back to them) */
+static int OpenAtPage = -1;             /* the wizard's page when it opens */
+static CHAR TmSize[8], TmMsg[240];
+static UCHAR TmOpDisk; static ULONG TmOpPart; static ULONGLONG TmOpStart;
+static PSURFACE TmSurf;
+static LONG TmCw, TmCh;
+
+#define TM_BG    RGB(0, 0, 128)
+#define TM_TEXT  RGB(192, 192, 192)
+#define TM_HI    RGB(255, 255, 255)
+
+static VOID TmPut(LONG Col, LONG Row, PCSTR Text, ULONG Color)
+{
+    PAPXFONT f = Apxw.FontMono;
+    LONG base = Row * TmCh + (TmCh - f->LineHeight) / 2 + f->Ascent;
+    for (LONG i = 0; Text[i] && Col + i < 80; i++) {          /* one character to a cell, as a text screen does */
+        CHAR one[2] = { Text[i], 0 };
+        FontDraw(TmSurf, f, (Col + i) * TmCw, base, one, Color);
+    }
+}
+
+static VOID TmBar(LONG Col, LONG Row, LONG Len, ULONG Color) { GdiFillRect(TmSurf, MakeRect(Col * TmCw, Row * TmCh, Len * TmCw, TmCh), Color); }
+
+/* Text, wrapped to Width columns from (Col, Row); the row after it */
+static LONG TmWrap(LONG Col, LONG Row, LONG Width, PCSTR Text, ULONG Color)
+{
+    CHAR line[96];
+    PCSTR p = Text;
+    while (*p) {
+        if (*p == '\n') { Row++; p++; continue; }
+        LONG n = 0, cut = -1;
+        while (p[n] && p[n] != '\n' && n < Width) { if (p[n] == ' ') cut = n; n++; }
+        if (p[n] && p[n] != '\n' && cut > 0) n = cut;
+        memcpy(line, p, n); line[n] = 0;
+        TmPut(Col, Row++, line, Color);
+        p += n;
+        while (*p == ' ') p++;
+    }
+    return Row;
+}
+
+/* a bullet point: a small square, then the text */
+static LONG TmBullet(LONG Col, LONG Row, PCSTR Text, ULONG Color)
+{
+    GdiFillRect(TmSurf, MakeRect(Col * TmCw + TmCw / 2 - 2, Row * TmCh + TmCh / 2 - 2, 4, 4), Color);
+    return TmWrap(Col + 3, Row, 74 - Col, Text, Color);
+}
+
+static VOID TmBox(LONG Col, LONG Row, LONG W, LONG H)
+{
+    LONG x0 = Col * TmCw + TmCw / 2, y0 = Row * TmCh + TmCh / 2, x1 = (Col + W - 1) * TmCw + TmCw / 2, y1 = (Row + H - 1) * TmCh + TmCh / 2;
+    GdiFillRect(TmSurf, MakeRect(x0, y0, x1 - x0 + 1, 1), TM_TEXT);
+    GdiFillRect(TmSurf, MakeRect(x0, y1, x1 - x0 + 1, 1), TM_TEXT);
+    GdiFillRect(TmSurf, MakeRect(x0, y0, 1, y1 - y0 + 1), TM_TEXT);
+    GdiFillRect(TmSurf, MakeRect(x1, y0, 1, y1 - y0 + 1), TM_TEXT);
+}
+
+static ULONG DiskMb(UCHAR Disk)
+{
+    ULONGLONG n = 0;
+    for (int i = 0; i < RowCount; i++) if (Rows[i].Disk == Disk) n += Rows[i].Sectors;
+    return Mb(n);
+}
+
+/* how a partition reads in the list: "C:  Partition 1 [FAT32] LABEL" */
+static VOID TmPartName(const DROW *d, PCHAR b, ULONG Size)
+{
+    if (d->Free) { _snprintf(b, Size, "Unpartitioned space"); return; }
+    _snprintf(b, Size, "%c%s Partition %u [%s]%s%s", d->Letter ? (CHAR)d->Letter : ' ', d->Letter ? ":" : " ", d->Part,
+              d->Type == 0xEF ? "Reserved" : !d->Formatted ? "Unformatted" : d->Fs[0] ? d->Fs : "FAT", d->Label[0] ? " " : "", d->Label);
+}
+
+static VOID TmPaint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    PAPXFONT f = Apxw.FontMono;
+    if (!TmSurf) {
+        TmCw = MAX(1, FontMeasure(f, "M"));
+        TmCh = MAX(16, f->LineHeight + 2);
+        TmSurf = GdiCreateSurface(80 * TmCw, 25 * TmCh);
+        if (!TmSurf) return;
+    }
+    GdiSetClip(TmSurf, NULL);
+    GdiFillRect(TmSurf, MakeRect(0, 0, TmSurf->Width, TmSurf->Height), TM_BG);
+    TmPut(1, 1, "Apex99 Setup", TM_HI);
+    GdiFillRect(TmSurf, MakeRect(TmCw, 2 * TmCh + 1, 12 * TmCw, 1), TM_HI);      /* the double rule under the title */
+    GdiFillRect(TmSurf, MakeRect(TmCw, 2 * TmCh + 4, 12 * TmCw, 1), TM_HI);
+    CHAR b[300], nm[80];
+    PCSTR status = "";
+    LONG y;
+    DROW *d = RowSel >= 0 && RowSel < RowCount ? &Rows[RowSel] : NULL;
+    switch (Tm) {
+    case TM_WELCOME:
+        TmPut(3, 4, "Welcome to Setup.", TM_HI);
+        y = TmWrap(3, 6, 74, "This portion of the Setup program prepares Apex99 to run on your computer.", TM_TEXT) + 2;
+        y = TmBullet(5, y, "To set up Apex99 now, press ENTER.", TM_TEXT) + 1;
+        y = TmBullet(5, y, "To repair an Apex99 installation, press R.", TM_TEXT) + 1;
+        y = TmBullet(5, y, "To try Apex99 from this disc without installing it, press T.", TM_TEXT) + 1;
+        TmBullet(5, y, "To quit Setup without installing Apex99, press F3.", TM_TEXT);
+        status = "ENTER=Continue  R=Repair  T=Try Apex99  F3=Quit";
+        break;
+    case TM_LICENSE: {
+        TmPut(3, 4, "Apex99 Licensing Agreement", TM_HI);
+        /* the whole text, wrapped, then the screenful from TmLicTop (the last sentence is the wizard's) */
+        static CHAR lines[80][76];
+        int n = 0;
+        PCSTR p = LicText, end = strstr(LicText, "By checking");
+        while (p < end && n < 80) {
+            if (*p == '\n') { lines[n++][0] = 0; p++; continue; }
+            LONG k = 0, cut = -1;
+            while (p + k < end && p[k] != '\n' && k < 74) { if (p[k] == ' ') cut = k; k++; }
+            if (p + k < end && p[k] != '\n' && cut > 0) k = cut;
+            memcpy(lines[n], p, k); lines[n][k] = 0; n++;
+            p += k;
+            while (*p == ' ') p++;
+            if (*p == '\n') p++;
+        }
+        TmLicTop = MAX(0, MIN(TmLicTop, n - 16));
+        for (int i = 0; i < 16 && TmLicTop + i < n; i++) TmPut(3, 6 + i, lines[TmLicTop + i], TM_TEXT);
+        status = TmLicTop + 16 < n ? (TmLicTop ? "F8=I agree  ESC=I do not agree  PAGE DOWN=Next Page  PAGE UP=Previous Page"
+                                               : "F8=I agree  ESC=I do not agree  PAGE DOWN=Next Page")
+                                   : "F8=I agree  ESC=I do not agree  PAGE UP=Previous Page";
+        break;
+    }
+    case TM_UPGRADE: {
+        int i = FindInstalled();
+        if (i >= 0) TmPartName(&Rows[i], nm, sizeof(nm)); else strcpy(nm, "?");
+        y = TmWrap(3, 4, 74, "Setup found Apex99 on this computer:", TM_TEXT) + 1;
+        _snprintf(b, sizeof(b), "%s on %u MB Disk 0", nm, DiskMb(0));
+        TmPut(7, y, b, TM_HI);
+        y += 2;
+        y = TmBullet(5, y, "To upgrade this Apex99, keeping your files, settings and programs, press U.", TM_TEXT) + 1;
+        TmBullet(5, y, "To install a fresh copy of Apex99 instead, press ESC.", TM_TEXT);
+        status = "U=Upgrade  ESC=Install a fresh copy  F3=Quit";
+        break;
+    }
+    case TM_PART: {
+        y = TmWrap(3, 4, 74, "The following list shows the existing partitions and unpartitioned space on this computer.", TM_TEXT) + 1;
+        y = TmWrap(3, y, 74, "Use the UP and DOWN ARROW keys to select an item in the list.", TM_TEXT) + 1;
+        y = TmBullet(5, y, "To set up Apex99 on the selected item, press ENTER.", TM_TEXT);
+        y = TmBullet(5, y, "To create a partition in the unpartitioned space, press C.", TM_TEXT);
+        y = TmBullet(5, y, "To delete the selected partition, press D.", TM_TEXT) + 1;
+        LONG top = y, rows = 21 - top;                       /* the list's box, to the row above the message */
+        TmBox(3, top, 74, rows + 1);
+        /* the lines: a heading for each disk, its partitions under it */
+        int lineOf[MAX_ROWS], line = 0, sel = 0;
+        for (UCHAR dk = 0; dk < 4; dk++) {
+            BOOLEAN any = FALSE;
+            for (int i = 0; i < RowCount; i++) {
+                if (Rows[i].Disk != dk) continue;
+                if (!any) { line++; any = TRUE; }
+                lineOf[i] = line++;
+                if (i == RowSel) sel = lineOf[i];
+            }
+            if (any) line++;
+        }
+        LONG vis = rows - 1;
+        if (sel < TmFirstLine) TmFirstLine = sel;
+        if (sel >= TmFirstLine + vis) TmFirstLine = sel - vis + 1;
+        line = 0;
+        for (UCHAR dk = 0; dk < 4; dk++) {
+            BOOLEAN any = FALSE;
+            for (int i = 0; i < RowCount; i++) {
+                if (Rows[i].Disk != dk) continue;
+                if (!any) {
+                    LONG r = top + 1 + line - TmFirstLine;
+                    _snprintf(b, sizeof(b), "%u MB Disk %u", DiskMb(dk), dk);
+                    if (r > top && r < top + rows) TmPut(5, r, b, TM_TEXT);
+                    line++; any = TRUE;
+                }
+                LONG r = top + 1 + lineOf[i] - TmFirstLine;
+                if (r <= top || r >= top + rows) continue;
+                const DROW *q = &Rows[i];
+                TmPartName(q, nm, sizeof(nm));
+                CHAR sz[40];
+                if (q->Free) _snprintf(sz, sizeof(sz), "%8u MB", Mb(q->Sectors));
+                else if (q->Formatted) _snprintf(sz, sizeof(sz), "%8u MB (%7u MB free)", Mb(q->Sectors), (ULONG)(q->FreeBytes / (1024 * 1024)));
+                else _snprintf(sz, sizeof(sz), "%8u MB", Mb(q->Sectors));
+                _snprintf(b, sizeof(b), "    %-36.36s %s", nm, sz);
+                if (i == RowSel) { TmBar(5, r, 70, TM_TEXT); TmPut(5, r, b, TM_BG); }
+                else TmPut(5, r, b, TM_TEXT);
+                line = lineOf[i] + 1;
+            }
+            if (any) line++;
+        }
+        if (!RowCount) TmPut(7, top + 2, DiskCount ? "No partitions or unpartitioned space were found." : "Setup did not find any hard disks on this computer.", TM_TEXT);
+        if (TmMsg[0]) TmWrap(3, 22, 74, TmMsg, TM_HI);
+        status = d && d->Free ? "ENTER=Install  C=Create Partition  F3=Quit" : d ? "ENTER=Install  D=Delete Partition  F3=Quit" : "F3=Quit";
+        break;
+    }
+    case TM_CREATE: {
+        ULONG max = d ? Mb(d->Sectors) : 0;
+        _snprintf(b, sizeof(b), "You asked Setup to create a new partition on %u MB Disk %u.", d ? DiskMb(d->Disk) : 0, d ? d->Disk : 0);
+        y = TmWrap(3, 4, 74, b, TM_TEXT) + 1;
+        y = TmBullet(5, y, "To create the new partition, enter a size below and press ENTER.", TM_TEXT) + 1;
+        y = TmBullet(5, y, "To go back to the previous screen without creating the partition, press ESC.", TM_TEXT) + 1;
+        _snprintf(b, sizeof(b), "The minimum size for the new partition is 35 megabytes (MB). The maximum size for the new partition is %u megabytes (MB).", max);
+        y = TmWrap(3, y, 74, b, TM_TEXT) + 1;
+        TmPut(3, y, "Create partition of size (in MB):", TM_TEXT);
+        TmBar(38, y, 8, TM_TEXT);
+        _snprintf(b, sizeof(b), "%s_", TmSize);
+        TmPut(39, y, b, TM_BG);
+        if (TmMsg[0]) TmWrap(3, y + 2, 74, TmMsg, TM_HI);
+        status = "ENTER=Create  ESC=Cancel";
+        break;
+    }
+    case TM_DELETE:
+        if (d) TmPartName(d, nm, sizeof(nm)); else nm[0] = 0;
+        y = TmWrap(3, 4, 74, "You asked Setup to delete the partition", TM_TEXT) + 1;
+        _snprintf(b, sizeof(b), "%s  %u MB on %u MB Disk %u", nm, d ? Mb(d->Sectors) : 0, d ? DiskMb(d->Disk) : 0, d ? d->Disk : 0);
+        TmPut(7, y, b, TM_HI);
+        y += 2;
+        y = TmBullet(5, y, "To delete this partition, press L. CAUTION: All data on this partition will be lost.", TM_TEXT) + 1;
+        TmBullet(5, y, "To return to the previous screen without deleting the partition, press ESC.", TM_TEXT);
+        if (d && d->HasApex) TmWrap(3, 18, 74, "This partition has Apex99 installed on it.", TM_HI);
+        status = "L=Delete  ESC=Cancel";
+        break;
+    case TM_FORMAT: case TM_FMTCONFIRM: {
+        if (d) TmPartName(d, nm, sizeof(nm)); else nm[0] = 0;
+        if (Tm == TM_FMTCONFIRM) {
+            y = TmWrap(3, 4, 74, "WARNING: Formatting this partition will delete all files on it.", TM_HI) + 1;
+            _snprintf(b, sizeof(b), "%s  %u MB on %u MB Disk %u", nm, d ? Mb(d->Sectors) : 0, d ? DiskMb(d->Disk) : 0, d ? d->Disk : 0);
+            TmPut(7, y, b, TM_HI);
+            y += 2;
+            y = TmBullet(5, y, "To format the partition, press F.", TM_TEXT) + 1;
+            TmBullet(5, y, "To select a different partition, press ESC.", TM_TEXT);
+            status = "F=Format  ESC=Cancel";
+            break;
+        }
+        if (d && d->Free) _snprintf(b, sizeof(b), "Setup will make a new partition in the unpartitioned space on %u MB Disk %u and install Apex99 on it.", DiskMb(d->Disk), d->Disk);
+        else _snprintf(b, sizeof(b), "Setup will install Apex99 on partition\n\n    %s  %u MB on %u MB Disk %u.", nm, d ? Mb(d->Sectors) : 0, d ? DiskMb(d->Disk) : 0, d ? d->Disk : 0);
+        y = TmWrap(3, 4, 74, b, TM_TEXT) + 1;
+        y = TmWrap(3, y, 74, "Use the UP and DOWN ARROW keys to select the file system you want, and then press ENTER.", TM_TEXT) + 1;
+        if (!(d && d->Free)) y = TmWrap(3, y, 74, "If you want to select a different partition for Apex99, press ESC.", TM_TEXT) + 1;
+        int n = d && !d->Free && d->Formatted ? 4 : 3;
+        TmBox(3, y, 74, n + 2);
+        for (int i = 0; i < n; i++) {
+            if (i < 3) _snprintf(b, sizeof(b), "%s the partition using the %s file system", d && d->Free ? "Make" : "Format", FsNames[i]);
+            else strcpy(b, "Leave the current file system intact (no changes)");
+            if (i == 0) strcat(b, " (Recommended)");
+            if (i == TmFmt) { TmBar(5, y + 1 + i, 70, TM_TEXT); TmPut(6, y + 1 + i, b, TM_BG); }
+            else TmPut(6, y + 1 + i, b, TM_TEXT);
+        }
+        if (TmMsg[0]) TmWrap(3, y + n + 3, 74, TmMsg, TM_HI);
+        status = d && d->Free ? "ENTER=Continue  ESC=Cancel  F3=Quit" : "ENTER=Continue  ESC=Cancel";
+        break;
+    }
+    case TM_WORKING:
+        TmWrap(3, 6, 74, Op == OP_FORMAT ? "Please wait while Setup formats the partition..." : Op == OP_DELETE ? "Please wait while Setup deletes the partition..."
+               : "Please wait while Setup creates and formats the partition...", TM_TEXT);
+        status = "Please wait...";
+        break;
+    case TM_QUIT:
+        TmBar(10, 7, 60, TM_TEXT);
+        TmBar(10, 8, 60, TM_TEXT); TmBar(10, 9, 60, TM_TEXT); TmBar(10, 10, 60, TM_TEXT); TmBar(10, 11, 60, TM_TEXT);
+        TmBar(10, 12, 60, TM_TEXT); TmBar(10, 13, 60, TM_TEXT); TmBar(10, 14, 60, TM_TEXT); TmBar(10, 15, 60, TM_TEXT);
+        TmPut(12, 8, "Apex99 is not completely set up on your computer.", TM_BG);
+        TmWrap(12, 10, 56, "If you quit Setup now, you will need to run Setup again to set up Apex99.", TM_BG);
+        TmPut(14, 13, "To continue Setup, press ENTER.", TM_BG);
+        TmPut(14, 14, "To quit Setup, press F3.", TM_BG);
+        status = "F3=Quit  ENTER=Continue";
+        break;
+    }
+    TmBar(0, 24, 80, TM_TEXT);
+    TmPut(2, 24, status, RGB(0, 0, 0));
+    GdiStretchSurface(s, c, TmSurf, MakeRect(0, 0, TmSurf->Width, TmSurf->Height), 0);
+}
+
+static VOID OpenWizardAt(int P);
+static VOID TmGo(int T) { Tm = T; TmMsg[0] = 0; ShInvalidateWindow(&TextWindow); }
+
+/* the row a partition operation was about, found again after the disks are read once more */
+static VOID TmReselect(VOID)
+{
+    for (int i = 0; i < RowCount; i++)
+        if (Rows[i].Disk == TmOpDisk && ((!Rows[i].Free && Rows[i].Part == TmOpPart) || (TmOpPart == 0 && Rows[i].Start >= TmOpStart && !Rows[i].Free))) { RowSel = i; return; }
+}
+
+/* the chosen partition is ready: on to the wizard (the product key, the components, the copying) */
+static VOID TmToWizard(VOID)
+{
+    if (!CheckTarget()) { strcpy(TmMsg, DiskMsg); Tm = TM_PART; ShInvalidateWindow(&TextWindow); return; }
+    Target = RowSel;
+    TargetRow = Rows[RowSel];
+    Upgrade = FALSE;
+    OpenWizardAt(PG_KEY);
+}
+
+static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
+{
+    UNREFERENCED_PARAMETER(w);
+    if (Busy || Tm == TM_WORKING) return;
+    BOOLEAN enter = k->Code == 0x1C, esc = k->Code == 0x01 && !k->E0, f3 = k->Code == 0x3D, f8 = k->Code == 0x42;
+    BOOLEAN up = k->E0 && k->Code == 0x48, down = k->E0 && k->Code == 0x50, pgup = k->E0 && k->Code == 0x49, pgdn = k->E0 && k->Code == 0x51;
+    CHAR ch = k->Ch >= 'a' && k->Ch <= 'z' ? (CHAR)(k->Ch - 32) : k->Ch;
+    if (f3 && Tm != TM_QUIT && Tm != TM_CREATE) { TmBeforeQuit = Tm; Tm = TM_QUIT; ShInvalidateWindow(&TextWindow); return; }
+    switch (Tm) {
+    case TM_QUIT:
+        if (f3) Restart();
+        else if (enter) { Tm = TmBeforeQuit; ShInvalidateWindow(&TextWindow); }
+        return;
+    case TM_WELCOME:
+        if (enter) { TmLicTop = 0; TmGo(TM_LICENSE); }
+        else if (ch == 'R') { RepairText[0] = 0; OpenWizardAt(PG_REPAIR); }
+        else if (ch == 'T') { ShCloseWindow(&TextWindow); ShLeaveSetupMode(); }
+        return;
+    case TM_LICENSE:
+        if (f8) { Accepted = TRUE; ScanDisks(); MeasureFeatures(); TmGo(FindInstalled() >= 0 ? TM_UPGRADE : TM_PART); CheckTarget(); }
+        else if (esc) { TmBeforeQuit = TM_LICENSE; TmGo(TM_QUIT); }
+        else if (pgdn || down) { TmLicTop += pgdn ? 16 : 1; ShInvalidateWindow(&TextWindow); }
+        else if (pgup || up) { TmLicTop = MAX(0, TmLicTop - (pgup ? 16 : 1)); ShInvalidateWindow(&TextWindow); }
+        return;
+    case TM_UPGRADE:
+        if (ch == 'U') {
+            int i = FindInstalled();
+            if (i < 0) { TmGo(TM_PART); return; }
+            Upgrade = TRUE;
+            Target = i;
+            TargetRow = Rows[i];
+            LoadOldComponents(Rows[i].Letter);
+            OpenWizardAt(PG_KEY);
+        } else if (esc) TmGo(TM_PART);
+        return;
+    case TM_PART: {
+        DROW *d = RowSel >= 0 && RowSel < RowCount ? &Rows[RowSel] : NULL;
+        if ((up || down) && RowCount) {
+            RowSel = RowSel < 0 ? 0 : MAX(0, MIN(RowCount - 1, RowSel + (down ? 1 : -1)));
+            TmMsg[0] = 0;
+            ShInvalidateWindow(&TextWindow);
+        } else if (enter && d) {
+            if (d->Disk != 0 || d->Type == 0xEF) { CheckTarget(); strcpy(TmMsg, DiskMsg); ShInvalidateWindow(&TextWindow); return; }
+            TmFmt = d->Free || !d->Formatted ? 0 : 3;            /* a new partition: FAT32; one already formatted: as it is */
+            TmGo(TM_FORMAT);
+        } else if (ch == 'C' && d) {
+            if (!d->Free) { strcpy(TmMsg, "Select unpartitioned space to create a partition in."); ShInvalidateWindow(&TextWindow); return; }
+            _snprintf(TmSize, sizeof(TmSize), "%u", Mb(d->Sectors));
+            TmGo(TM_CREATE);
+        } else if (ch == 'D' && d) {
+            if (d->Free) { strcpy(TmMsg, "Select a partition to delete."); ShInvalidateWindow(&TextWindow); return; }
+            TmGo(TM_DELETE);
+        }
+        return;
+    }
+    case TM_CREATE: {
+        SIZE_T n = strlen(TmSize);
+        if (esc) TmGo(TM_PART);
+        else if (k->Ch == '\b') { if (n) TmSize[n - 1] = 0; ShInvalidateWindow(&TextWindow); }
+        else if (k->Ch >= '0' && k->Ch <= '9' && n < 6) { TmSize[n] = k->Ch; TmSize[n + 1] = 0; ShInvalidateWindow(&TextWindow); }
+        else if (enter && RowSel >= 0 && Rows[RowSel].Free) {
+            ULONG mb = 0;
+            for (PCSTR p = TmSize; *p; p++) mb = mb * 10 + (ULONG)(*p - '0');
+            ULONGLONG sectors = (ULONGLONG)mb * 2048;
+            if (sectors > Rows[RowSel].Sectors) sectors = Rows[RowSel].Sectors;
+            if (sectors < MIN_PART_SECTORS) { strcpy(TmMsg, "The partition must be at least 35 megabytes (MB)."); ShInvalidateWindow(&TextWindow); return; }
+            TmOpDisk = Rows[RowSel].Disk; TmOpPart = 0; TmOpStart = Rows[RowSel].Start;
+            OpSectors = sectors;
+            FsChoice = IO_FS_FAT32;                     /* Apex99's file system (the format screen can change it) */
+            StartOp(OP_CREATE, RowSel);
+            TmGo(TM_WORKING);
+        }
+        return;
+    }
+    case TM_DELETE:
+        if (esc) TmGo(TM_PART);
+        else if (ch == 'L' && RowSel >= 0 && !Rows[RowSel].Free) {
+            TmOpDisk = Rows[RowSel].Disk; TmOpPart = 0xFFFF; TmOpStart = 0;
+            StartOp(OP_DELETE, RowSel);
+            TmGo(TM_WORKING);
+        }
+        return;
+    case TM_FORMAT: {
+        DROW *d = RowSel >= 0 && RowSel < RowCount ? &Rows[RowSel] : NULL;
+        int n = d && !d->Free && d->Formatted ? 4 : 3;
+        if (up || down) { TmFmt = (TmFmt + (down ? 1 : n - 1)) % n; ShInvalidateWindow(&TextWindow); }
+        else if (esc) TmGo(TM_PART);
+        else if (enter && d) {
+            if (TmFmt < 3) FsChoice = (ULONG)TmFmt;
+            if (d->Free || TmFmt == 3) TmToWizard();
+            else TmGo(TM_FMTCONFIRM);
+        }
+        return;
+    }
+    case TM_FMTCONFIRM:
+        if (esc) TmGo(TM_PART);
+        else if (ch == 'F' && RowSel >= 0) {
+            TmOpDisk = Rows[RowSel].Disk; TmOpPart = Rows[RowSel].Part; TmOpStart = 0;
+            StartOp(OP_FORMAT, RowSel);
+            TmGo(TM_WORKING);
+        }
+        return;
+    }
+}
+
+static VOID TmTick(PSHWINDOW w)
+{
+    UNREFERENCED_PARAMETER(w);
+    if (!OpDone) return;
+    OpDone = FALSE;
+    int op = Op;
+    Op = OP_NONE;
+    ScanDisks();
+    if (!NT_SUCCESS(OpStatus)) {
+        _snprintf(TmMsg, sizeof(TmMsg), op == OP_FORMAT ? "Setup could not format the partition (status %08X)."
+                  : op == OP_DELETE ? "Setup could not delete the partition (status %08X)." : "Setup could not create the partition (status %08X).", OpStatus);
+        Tm = TM_PART;
+    } else if (op == OP_FORMAT) {                       /* formatted: on with the installation */
+        TmReselect();
+        Tm = TM_PART;
+        TmToWizard();
+    } else {
+        if (op == OP_CREATE) TmReselect();
+        Tm = TM_PART;
+        TmMsg[0] = 0;
+    }
+    if (RowSel >= RowCount) RowSel = RowCount - 1;
+    ShInvalidateWindow(&TextWindow);
+}
+
+static int TmHitTest(PSHWINDOW w, LONG x, LONG y, RECT c) { UNREFERENCED_PARAMETER(w); UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(c); return 0; }
+static BOOLEAN TmQueryClose(PSHWINDOW w) { UNREFERENCED_PARAMETER(w); return TRUE; }
+
+/* the text screens, from the start (or at Screen) */
+static VOID TextModeAt(int Screen)
+{
+    SHWINDOW *t = &TextWindow;
+    t->Title = "Apex99 Setup";
+    t->Rect = MakeRect(0, 0, Apxw.Width, Apxw.Height);
+    t->Frameless = TRUE;
+    t->FixedSize = TRUE;
+    t->Dialog = TRUE;
+    t->Quiet = TRUE;
+    t->Paint = TmPaint;
+    t->HitTest = TmHitTest;
+    t->Key = TmKey;
+    t->Tick = TmTick;
+    t->QueryClose = TmQueryClose;
+    static BOOLEAN registered;
+    if (!registered) { ShRegisterWindow(t); registered = TRUE; }
+    Tm = Screen;
+    TmMsg[0] = 0;
+    FromText = FALSE;
+    if (Screen == TM_PART) { ScanDisks(); MeasureFeatures(); CheckTarget(); }
+    ShOpenWindow(t);
+    ShInvalidateWindow(t);
+}
+
+VOID SetupStartTextMode(VOID) { TextModeAt(TM_WELCOME); }
+
+/* from the text screens to the wizard, at page P */
+static VOID OpenWizardAt(int P)
+{
+    ShCloseWindow(&TextWindow);
+    FromText = TRUE;
+    OpenAtPage = P;
+    ShOpenWindow(&SetupWindow);
+}
+
+/* the wizard's Back from its first page, or Cancel: back to the text screens */
+static VOID BackToText(int Screen)
+{
+    ShCloseWindow(&SetupWindow);
+    Upgrade = FALSE;
+    DiskUtilityOnly = FALSE;
+    TextModeAt(Screen);
 }
 
 VOID SetupInitialize(VOID)

@@ -684,6 +684,7 @@ extern BOOLEAN ShFirstBoot;                  /* setup.ini FirstBoot=1: the accou
 VOID SetupBeginFirstBoot(VOID);              /* setup.c: the First Boot pages, in the Setup environment */
 VOID ShFirstBootSelectUser(PCSTR Name);      /* shell.c: First Boot's new account, before Ultimate's extras go in */
 VOID ShFirstBootDone(BOOLEAN HasPassword);   /* shell.c: load what First Boot saved and go to the desktop */
+VOID SetupStartTextMode(VOID);      /* Apex99: Setup from the disc starts in its text screens (setup.c) */
 PSURFACE SetupBuildBackground(LONG W, LONG H);
 /* product keys (prodkey.c) */
 enum { ED_NONE = -1, ED_HOME, ED_PROFESSIONAL, ED_WORKSTATION, ED_SERVER, ED_MEDIACENTER, ED_ULTIMATE, ED_STARTER /* Milestone 30 */,

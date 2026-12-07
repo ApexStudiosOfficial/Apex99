@@ -134,7 +134,7 @@ def make_all(root, save_apxi):
     save_apxi(aero(40), os.path.join(s32, 'ORB.AIM'))
     save_apxi(aero(40, True), os.path.join(s32, 'ORBHOT.AIM'))
     save_apxi(aero(128), os.path.join(s32, 'ORBBIG.AIM'))
-    save_apxi(flat(128), os.path.join(s32, 'LOGO.AIM'))
+    save_apxi(apex97(128), os.path.join(s32, 'LOGO.AIM'))      # Apex99: Apex97's mark with its trail of diamonds
     fl = ((0x5F, 0xC8, 0xFF), (0x00, 0x5F, 0xD8))
     save_apxi(flat(48, grad=fl), os.path.join(logos, 'FLUENT.AIM'))
     save_apxi(flat(48, grad=((0x8A, 0xDA, 0xFF), (0x1A, 0x80, 0xF0))), os.path.join(logos, 'FLUENTH.AIM'))
@@ -146,3 +146,41 @@ def make_all(root, save_apxi):
     save_apxi(flat(48, mono=(160, 220, 255)), os.path.join(logos, 'METROH.AIM'))
     save_apxi(luna(48), os.path.join(logos, 'LUNA.AIM'))
     save_apxi(classic(16), os.path.join(logos, 'CLASSIC.AIM'))
+
+
+def apex97(size=128):
+    """Apex99's logo, as Apex97 drew it on its start-up screen: the mark with a black outline, tilted a little,
+       with a trail of outlined diamonds (orange, blue, green and gold) streaking away to its left"""
+    S = size * 4
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    trail = [(255, 120, 40), (40, 160, 255), (40, 200, 90), (255, 210, 40)]
+    k4 = S / 136 * 0.98                         # Apex97's 136-pixel mark, made this size
+    mx, my = S * 0.30, S * 0.06
+    for row in range(4):                        # smaller and fewer away from the mark
+        for k in range(7 - row):
+            sz = (7 - k) * k4
+            if 7 - k < 2: continue
+            cx, cy = mx + (18 - k * 15 - row * 4) * k4, my + (46 + row * 16 + k * 2) * k4
+            if cx - sz < 0: continue
+            d.polygon([(cx, cy - sz), (cx + sz, cy), (cx, cy + sz), (cx - sz, cy)], fill=(0, 0, 0, 255))
+            e = 2 * k4
+            d.polygon([(cx, cy - sz + e), (cx + sz - e, cy), (cx, cy + sz - e), (cx - sz + e, cy)], fill=trail[(row + k) % 4] + (255,))
+    mk = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    md = ImageDraw.Draw(mk)
+    M = S * 0.62
+    def draw(ox, oy, colour=None):
+        P = lambda pts: [(ox + x * M, oy + y * M) for x, y in pts]
+        for poly, rgb in [(P([(0.22, 0.66), (0.80, 0.585), (0.83, 0.70), (0.19, 0.78)]), GOLD),
+                          (P([(0.05, 0.95), (0.445, 0.20), (0.50, 0.31), (0.27, 0.95)]), BLUE),
+                          (P([(0.555, 0.20), (0.95, 0.95), (0.73, 0.95), (0.50, 0.31)]), GREEN),
+                          (P([(0.50, 0.00), (0.565, 0.095), (0.50, 0.19), (0.435, 0.095)]), RED)]:
+            md.polygon(poly, fill=(colour or rgb) + (255,))
+    bx, by, o = S * 0.34, S * 0.08, S * 0.016
+    for dx, dy in [(-o, 0), (o, 0), (0, -o), (0, o), (-o, -o), (o, o), (-o, o), (o, -o)]:
+        draw(bx + dx, by + dy, (0, 0, 0))
+    draw(bx, by)
+    mk = mk.rotate(-8, resample=Image.BICUBIC, center=(bx + M / 2, by + M / 2))
+    im.alpha_composite(mk)
+    a = np.asarray(im.resize((size, size), Image.LANCZOS)).astype(np.float32) / 255
+    return a
