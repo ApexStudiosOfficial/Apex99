@@ -93,6 +93,29 @@ APX_THEME ShThemes[SH_THEME_COUNT] = {
        (Apex Plus 97's, in Apex99) and custom themes follow. */
     { "Classic Y2K", "Warm grey buttons and a fading blue title bar, as at the turn of the century", NULL, L"\\SystemRoot\\WEB\\THUMB13.AIM",
       { 10, 36, 106 }, { 212, 208, 200 }, { 10, 36, 106 }, STYLE_CLASSIC, FALSE, .Background = 0xFF3A6EA5, .Look = LOOK_Y2K },
+    /* the Desktop Themes from Apex Plus 97, redrawn for Apex99: each one's colours and a new, larger picture */
+    { "Cyberspace", "A neon sun sinking over the grid (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSCYB.JPG", NULL,
+      { 102, 0, 153 }, { 204, 204, 255 }, { 153, 0, 204 }, STYLE_CLASSIC, FALSE, .Background = 0xFF140028, .Look = LOOK_Y2K, .Title2 = { 255, 0, 204 } },
+    { "Deep Space", "Ringed planets among the nebulae (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSSPC.JPG", NULL,
+      { 0, 0, 51 }, { 170, 170, 190 }, { 0, 0, 102 }, STYLE_CLASSIC, FALSE, .Background = 0xFF000014, .Look = LOOK_Y2K, .Title2 = { 51, 102, 204 } },
+    { "Ocean Floor", "Fish, coral and shafts of sunlight (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSSEA.JPG", NULL,
+      { 0, 102, 153 }, { 180, 220, 220 }, { 0, 102, 153 }, STYLE_CLASSIC, FALSE, .Background = 0xFF003366, .Look = LOOK_Y2K, .Title2 = { 0, 204, 204 } },
+    { "Rainforest", "A parrot in the leaves (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSJNG.JPG", NULL,
+      { 0, 102, 0 }, { 200, 210, 170 }, { 0, 128, 0 }, STYLE_CLASSIC, FALSE, .Background = 0xFF00501E, .Look = LOOK_Y2K, .Title2 = { 102, 204, 51 } },
+    { "Haunted Manor", "A full moon over the old house (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSHAU.JPG", NULL,
+      { 51, 0, 51 }, { 180, 170, 190 }, { 102, 0, 102 }, STYLE_CLASSIC, FALSE, .Background = 0xFF14001E, .Look = LOOK_Y2K, .Title2 = { 153, 51, 153 } },
+    { "Memphis Party", "Squiggles, triangles and confetti (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSMEM.JPG", NULL,
+      { 255, 51, 153 }, { 230, 230, 220 }, { 153, 51, 255 }, STYLE_CLASSIC, FALSE, .Background = 0xFF00B4AA, .Look = LOOK_Y2K, .Title2 = { 0, 204, 204 } },
+    { "Circuit Board", "Inside your computer (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSPCB.JPG", NULL,
+      { 0, 102, 51 }, { 190, 200, 190 }, { 0, 128, 64 }, STYLE_CLASSIC, FALSE, .Background = 0xFF005A28, .Look = LOOK_Y2K, .Title2 = { 204, 170, 51 } },
+    { "Arcade", "Little aliens, row on row (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSARC.JPG", NULL,
+      { 0, 0, 153 }, { 200, 200, 200 }, { 255, 51, 0 }, STYLE_CLASSIC, FALSE, .Background = 0xFF000000, .Look = LOOK_Y2K, .Title2 = { 255, 0, 0 } },
+    { "Dinosaurs", "A long neck by the volcano (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSDIN.JPG", NULL,
+      { 102, 51, 0 }, { 210, 195, 160 }, { 153, 76, 0 }, STYLE_CLASSIC, FALSE, .Background = 0xFF5A3C1E, .Look = LOOK_Y2K, .Title2 = { 204, 153, 51 } },
+    { "Desert Highway", "The road into the sunset (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSDSR.JPG", NULL,
+      { 153, 51, 51 }, { 220, 200, 170 }, { 204, 102, 51 }, STYLE_CLASSIC, FALSE, .Background = 0xFF965032, .Look = LOOK_Y2K, .Title2 = { 255, 153, 51 } },
+    { "Mainframe", "READY. in green on black (from Apex Plus 97)", L"\\SystemRoot\\WEB\\PLUSMFR.JPG", NULL,
+      { 0, 80, 0 }, { 170, 190, 170 }, { 0, 102, 0 }, STYLE_CLASSIC, FALSE, .Background = 0xFF001400, .Look = LOOK_Y2K, .Title2 = { 0, 160, 0 } },
 };
 ULONG ShLook;
 
@@ -685,6 +708,12 @@ static VOID ShComputeColors(VOID)
     ShStyle = t->Style;
     ShDark = t->Dark;
     ShLook = t->Look;
+    if (ShStyle == STYLE_CLASSIC && ShLook == LOOK_Y2K) {          /* Apex99: the theme's own Classic colours */
+        ShY2kTitle = RGB(t->Tint[0], t->Tint[1], t->Tint[2]);
+        ShY2kFace = RGB(t->Taskbar[0], t->Taskbar[1], t->Taskbar[2]);
+        ShY2kHot = RGB(t->Accent[0], t->Accent[1], t->Accent[2]);
+        ShY2kTitle2 = t->Title2[0] | t->Title2[1] | t->Title2[2] ? RGB(t->Title2[0], t->Title2[1], t->Title2[2]) : RGB(166, 202, 240);
+    }
     ShCrashScreenUpdate();                         /* a stop now looks like this family's */
     ShColors.TitleText = RGB(8, 16, 28);
     ShColors.TitleTextInactive = RGB(70, 84, 100);
@@ -717,7 +746,7 @@ static VOID ShComputeColors(VOID)
         break;
     }
     case STYLE_CLASSIC:
-        ShColors.TitleBar = ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(102, 102, 204) : RGB(0, 0, 128);
+        ShColors.TitleBar = ShLook == LOOK_Y2K ? ShY2kTitle : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(102, 102, 204) : RGB(0, 0, 128);
         ShColors.TitleBarInactive = RGB(128, 128, 128);
         ShColors.TitleText = RGB(255, 255, 255);
         ShColors.TitleTextInactive = RGB(212, 208, 200);

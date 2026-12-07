@@ -980,7 +980,7 @@ static VOID DrawRenameText(PSURFACE s, LONG x, LONG y, LONG Width)
     GdiSetClip(s, &clip);
 }
 
-#define FACE   RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW RGB(128, 128, 128)
 #define DARK   RGB(64, 64, 64)
 static VOID Edge(PSURFACE s, RECT r, ULONG Tl, ULONG Br)
@@ -1185,7 +1185,7 @@ static VOID PaintNav(PSHWINDOW w, PSURFACE s, RECT c)
         if (icon) GdiDrawImage(s, icon, r.left + 2 + indent, r.top + 1, 255);
         LONG tw = MIN(FontMeasure(Apxw.FontUi, t), r.right - r.left - 24 - indent);
         RECT tb = MakeRect(r.left + 20 + indent, r.top + 1, tw + 4, 17);
-        if (current || drop) GdiFillRect(s, tb, RGB(10, 36, 106));
+        if (current || drop) GdiFillRect(s, tb, ShY2kHot);
         FontDrawFit(s, Apxw.FontUi, tb.left + 2, r.top + 14, t, current || drop ? RGB(255, 255, 255) : RGB(0, 0, 0), r.right - r.left - 26 - indent);
         (void)w;
     }
@@ -1329,10 +1329,10 @@ static VOID PaintComputer(PSHWINDOW w, PSURFACE s, RECT c)
         PAPXIMAGE ic = i < DriveCount ? DriveIcon(&Drives[i], TRUE) : ShIcons.CPanel;
         RECT ir = MakeRect(r.left + (r.right - r.left - 32) / 2, r.top + 6, 32, 32);
         if (ic) GdiDrawImageScaled(s, ic, ir, 255);
-        if (sel || drop) for (LONG y = ir.top; y < ir.bottom; y++) for (LONG x = ir.left + (y & 1); x < ir.right; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), RGB(10, 36, 106));
+        if (sel || drop) for (LONG y = ir.top; y < ir.bottom; y++) for (LONG x = ir.left + (y & 1); x < ir.right; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), ShY2kHot);
         if (i < DriveCount) DriveName(&Drives[i], b, sizeof(b)); else strcpy(b, "Control Panel");
         LONG tw = MIN(FontMeasure(Apxw.FontUi, b), r.right - r.left - 4);
-        if (sel || drop) GdiFillRect(s, MakeRect(r.left + (r.right - r.left - tw) / 2 - 2, r.top + 42, tw + 4, tw < r.right - r.left - 8 ? 17 : 32), RGB(10, 36, 106));
+        if (sel || drop) GdiFillRect(s, MakeRect(r.left + (r.right - r.left - tw) / 2 - 2, r.top + 42, tw + 4, tw < r.right - r.left - 8 ? 17 : 32), ShY2kHot);
         IconLabel(s, r, r.top + 55, b, sel || drop ? RGB(255, 255, 255) : RGB(0, 0, 0));
         (void)w; (void)t1;
     }

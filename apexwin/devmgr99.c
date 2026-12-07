@@ -15,7 +15,7 @@
 
 SHWINDOW DeviceManagerWindow, KeyboardPropsWindow, AddHardwareWindow;
 
-#define FACE   RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW RGB(128, 128, 128)
 #define DARK   RGB(64, 64, 64)
 #define MENU_H 21
@@ -225,7 +225,7 @@ static VOID DmPaint(PSHWINDOW w, PSURFACE s, RECT c)
         else strcpy(name, Dev[L - 100].Name);
         LONG tw = FontMeasure(Apxw.FontUi, name);
         BOOLEAN sel = DmSel == L;
-        if (sel) GdiFillRect(s, MakeRect(x + 19, y, tw + 4, ROW_H - 1), RGB(10, 36, 106));
+        if (sel) GdiFillRect(s, MakeRect(x + 19, y, tw + 4, ROW_H - 1), ShY2kHot);
         FontDraw(s, Apxw.FontUi, x + 21, y + 14, name, sel ? RGB(255, 255, 255) : RGB(0, 0, 0));
     }
     GdiSetClip(s, &clip);

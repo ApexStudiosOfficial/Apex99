@@ -17,7 +17,7 @@ SHWINDOW FreeCellWindow, MahjongWindow, WarWindow;
 
 #define MENU_H   21
 #define STAT_H   22
-#define FACE     RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW   RGB(128, 128, 128)
 #define DARK     RGB(64, 64, 64)
 #define FELT     RGB(0, 128, 0)

@@ -33,10 +33,11 @@ static BOOLEAN Cow(VOID) { return ShStyle == STYLE_LUNA && ShLook >= LOOK_PLEX &
 static BOOLEAN Liquid(VOID) { return ShStyle == STYLE_AERO && ShLook == LOOK_LIQUID; }
 static BOOLEAN Aqua(VOID) { return ShStyle == STYLE_AERO && (ShLook == LOOK_AQUA || ShLook == LOOK_GLASSCORE); }   /* Glass Core: the same gel and pinstripes, in silver */
 BOOLEAN StyOwnCaptionButtons(VOID) { return Liquid() || Aqua(); }
-ULONG StyClassicFace(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : (ShLook == LOOK_80S || ShLook == LOOK_MAC84) ? RGB(255, 255, 255) : ShLook == LOOK_MAC99 ? RGB(221, 221, 221) : RGB(192, 192, 192); }
-static ULONG Face(VOID) { return ShLook == LOOK_Y2K ? RGB(212, 208, 200) : (ShLook == LOOK_80S || ShLook == LOOK_MAC84) ? RGB(255, 255, 255) : ShLook == LOOK_MAC99 ? RGB(221, 221, 221) : RGB(192, 192, 192); }
-ULONG StyClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(51, 51, 153) : RGB(0, 0, 128); }
-static ULONG ClassicHot(VOID) { return ShLook == LOOK_Y2K ? RGB(10, 36, 106) : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(51, 51, 153) : RGB(0, 0, 128); }
+ULONG ShY2kFace = RGB(212, 208, 200), ShY2kTitle = RGB(10, 36, 106), ShY2kTitle2 = RGB(166, 202, 240), ShY2kHot = RGB(10, 36, 106);
+ULONG StyClassicFace(VOID) { return ShLook == LOOK_Y2K ? ShY2kFace : (ShLook == LOOK_80S || ShLook == LOOK_MAC84) ? RGB(255, 255, 255) : ShLook == LOOK_MAC99 ? RGB(221, 221, 221) : RGB(192, 192, 192); }
+static ULONG Face(VOID) { return ShLook == LOOK_Y2K ? ShY2kFace : (ShLook == LOOK_80S || ShLook == LOOK_MAC84) ? RGB(255, 255, 255) : ShLook == LOOK_MAC99 ? RGB(221, 221, 221) : RGB(192, 192, 192); }
+ULONG StyClassicHot(VOID) { return ShLook == LOOK_Y2K ? ShY2kHot : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(51, 51, 153) : RGB(0, 0, 128); }
+static ULONG ClassicHot(VOID) { return ShLook == LOOK_Y2K ? ShY2kHot : ShLook == LOOK_80S ? RGB(0, 0, 170) : ShLook == LOOK_MAC84 ? RGB(0, 0, 0) : ShLook == LOOK_MAC99 ? RGB(51, 51, 153) : RGB(0, 0, 128); }
 static ULONG LunaHot(VOID) { return Cow() && ShLook != LOOK_PLEX ? (ShColors.Accent | 0xFF000000) : RGB(49, 106, 197); }
 static ULONG LiquidTint(BOOLEAN Active) { return ShSettings.Transparency ? (Active ? ARGB(46, 236, 242, 250) : ARGB(96, 226, 230, 238)) : ARGB(215, 236, 240, 246); }
 /* glass: Aero's, or Liquid Glass's */
@@ -483,9 +484,9 @@ VOID StyDrawFrame(PSURFACE s, PSHWINDOW w, BOOLEAN Active, LONG Right)
         GdiFillRect(s, r, Face());
         StyBevel(s, r, TRUE);
         RECT bar = { r.left + 4, r.top + 4, r.right - 4, r.top + 24 };
-        if (ShLook == LOOK_Y2K && SH_DEPTH <= 256) GdiFillRect(s, bar, Active ? RGB(10, 36, 106) : RGB(128, 128, 128));   /* (no gradients in 256 colours or fewer) */
+        if (ShLook == LOOK_Y2K && SH_DEPTH <= 256) GdiFillRect(s, bar, Active ? ShY2kTitle : RGB(128, 128, 128));   /* (no gradients in 256 colours or fewer) */
         else if (ShLook == LOOK_Y2K) {                             /* the turn of the century's longer fade */
-            if (Active) HGradient(s, bar, RGB(10, 36, 106), RGB(166, 202, 240));
+            if (Active) HGradient(s, bar, ShY2kTitle, ShY2kTitle2);
             else HGradient(s, bar, RGB(128, 128, 128), RGB(192, 192, 192));
         }
         else if (Active) HGradient(s, bar, RGB(0, 0, 128), RGB(16, 132, 208));
@@ -971,8 +972,8 @@ VOID StyDrawStartMenu(PSURFACE s, RECT m, RECT Left)
         if (Mac84()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 0));
         else if (Mac99()) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(153, 153, 221), RGB(51, 51, 153));
         else if (Eighties()) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(0, 0, 170));
-        else if (ShLook == LOOK_Y2K && SH_DEPTH <= 256) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(10, 36, 106));
-        else if (ShLook == LOOK_Y2K) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(58, 110, 165), RGB(10, 36, 106));
+        else if (ShLook == LOOK_Y2K && SH_DEPTH <= 256) GdiFillRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), ShY2kTitle);
+        else if (ShLook == LOOK_Y2K) GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), ShY2kTitle2, ShY2kTitle);
         else GdiGradientRect(s, MakeRect(m.left + 3, m.top + 3, 22, m.bottom - m.top - 6), RGB(16, 132, 208), RGB(0, 0, 128));
         GdiDrawImage(s, Logo(LG_CLASSIC), m.left + 6, m.bottom - 22, 255);
         GdiFillRect(s, MakeRect(divx, Left.top, 1, Left.bottom - Left.top), RGB(128, 128, 128));

@@ -94,7 +94,9 @@ typedef struct _APX_THEME {
     /* Apex Plus (Milestone 28) */
     UCHAR Look;                 /* LOOK_*: a variation on its family's drawing */
     BOOLEAN Plus;               /* only once Apex Plus has installed its themes */
+    UCHAR Title2[3];            /* Apex99: the far end of the title bar's fade (0,0,0: sky blue) */
 } APX_THEME;
+extern ULONG ShY2kFace, ShY2kTitle, ShY2kTitle2, ShY2kHot;   /* Apex99: the current theme's Classic Y2K colours */
 enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE, LOOK_METRO10,
        LOOK_GLASSCORE, LOOK_MAC84, LOOK_MAC99 };   /* the last three: Apex Plus, Milestone 39 */
 extern ULONG ShLook;
@@ -112,7 +114,7 @@ extern const PCSTR ShStyleNames[STYLE_COUNT];
 extern ULONG ShStyle;           /* the current theme's family */
 extern BOOLEAN ShDark;
 
-#define SH_BUILTIN_THEMES 1      /* Apex99: Classic Y2K */
+#define SH_BUILTIN_THEMES 12     /* Apex99: Classic Y2K and the Desktop Themes from Apex Plus 97 */
 #define SH_THEME_COUNT 40       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
 #define SH_DEFAULT_THEME 0      /* Classic Y2K */
 extern APX_THEME ShThemes[SH_THEME_COUNT];

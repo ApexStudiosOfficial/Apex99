@@ -303,7 +303,7 @@ static VOID Skip(int Dir)
 #define BTN_H    30
 #define INFO_H   54
 #define STAT_H   22
-#define FACE     RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW   RGB(128, 128, 128)
 #define DARK     RGB(64, 64, 64)
 static const PCSTR MbNames[6] = { "File", "View", "Play", "Favorites", "Go", "Help" };

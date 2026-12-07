@@ -938,7 +938,7 @@ static RECT ButtonRect(RECT c, int id)
     return MakeRect(0, 0, 0, 0);                                  /* (the tabs, the new-tab button and the menu button: not in 1.0) */
 }
 
-#define FACE   RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW RGB(128, 128, 128)
 #define DARK   RGB(64, 64, 64)
 static VOID Edge(PSURFACE s, RECT r, ULONG Tl, ULONG Br)

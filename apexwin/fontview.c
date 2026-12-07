@@ -17,7 +17,7 @@ static CHAR Family[96], Full[120], Version[96], Kind[48], FileName[120], SizeTex
 static LONG Scroll, ContentH;
 static WCHAR FontPath[260];
 
-#define FACE   RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW RGB(128, 128, 128)
 #define DARK   RGB(64, 64, 64)
 enum { FV_DONE = EL_FIRST, FV_PRINT };

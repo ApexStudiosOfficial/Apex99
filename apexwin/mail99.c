@@ -21,7 +21,7 @@ SHWINDOW MailWindow, MailComposeWindow;
 #define ROW_H    20
 #define PREV_HH  60                       /* the preview's header band */
 #define STAT_H   22
-#define FACE     RGB(212, 208, 200)
+#define FACE     ShY2kFace                /* the theme's button face (Windows 2000: warm grey) */
 #define SHADOW   RGB(128, 128, 128)
 #define DARK     RGB(64, 64, 64)
 #define MAX_MSG  128
@@ -355,7 +355,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         if (Unread[f]) _snprintf(t, sizeof(t), "%s (%u)", FolderNames[f], Unread[f]); else strcpy(t, FolderNames[f]);
         PAPXFONT font = Unread[f] ? Apxw.FontUiBold : Apxw.FontUi;
         LONG tw = FontMeasure(font, t);
-        if (f == Folder) GdiFillRect(s, MakeRect(r.left + 31, r.top + 1, tw + 4, 18), RGB(10, 36, 106));
+        if (f == Folder) GdiFillRect(s, MakeRect(r.left + 31, r.top + 1, tw + 4, 18), ShY2kHot);
         FontDraw(s, font, r.left + 33, r.top + 14, t, f == Folder ? RGB(255, 255, 255) : RGB(0, 0, 0));
     }
     /* the messages: From, Subject, Received */
@@ -379,7 +379,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         if (y > lr.bottom) break;
         MSG *m = &Msgs[i];
         BOOLEAN sel = (int)i == MsgSel;
-        if (sel) GdiFillRect(s, MakeRect(lr.left + 2, y, lr.right - lr.left - 4, ROW_H), RGB(10, 36, 106));
+        if (sel) GdiFillRect(s, MakeRect(lr.left + 2, y, lr.right - lr.left - 4, ROW_H), ShY2kHot);
         ULONG ink = sel ? RGB(255, 255, 255) : RGB(0, 0, 0);
         PAPXFONT font = m->Unread ? Apxw.FontUiBold : Apxw.FontUi;
         /* the little envelope: closed (unread) or open */
