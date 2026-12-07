@@ -8,7 +8,7 @@
  *   colour blindness. Win+Ctrl+C turns the chosen filter on and off.
  * On-Screen Keyboard (Win+Ctrl+O): a keyboard to click; it types into the window you were using
  *   and never takes the keyboard from it.
- * The Ease of Access Center (Control Panel) has all of them, and Narrator.
+ * The Ease of Access Center (Control Panel) has all of them. (Apex99 has no Narrator.)
  */
 #include "shell.h"
 
@@ -21,7 +21,9 @@ BOOLEAN ShMagnifierFollow(LONG x, LONG y)
 {
     if (Apxw.Zoom <= 100) return FALSE;
     LONG vw = Apxw.Width * 100 / (LONG)Apxw.Zoom, vh = Apxw.Height * 100 / (LONG)Apxw.Zoom;
-    LONG vx = CLAMP(x - vw / 2, 0, Apxw.Width - vw), vy = CLAMP(y - vh / 2, 0, Apxw.Height - vh);
+    LONG top = 0;
+    if (APXW_MAG_DOCKED) { vh = (APXW_MAG_H - 4) * 100 / (LONG)Apxw.Zoom; top = APXW_MAG_H; }   /* only what's below the dock */
+    LONG vx = CLAMP(x - vw / 2, 0, Apxw.Width - vw), vy = CLAMP(y - vh / 2, top, Apxw.Height - vh);
     if (vx == Apxw.ViewX && vy == Apxw.ViewY) return FALSE;
     Apxw.ViewX = vx;
     Apxw.ViewY = vy;
@@ -37,11 +39,11 @@ VOID ShSetMagnifier(ULONG Zoom)
     Apxw.Zoom = Zoom;
     Apxw.ViewX = Apxw.ViewY = -1;
     ShMagnifierFollow(ShMouseX, ShMouseY);
+    ShApplyTaskbar();                           /* the work area starts below the dock: windows move down out of it */
     ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
     CHAR t[32];
     if (Zoom > 100) { _snprintf(t, sizeof(t), "Magnifier %u%%", Zoom); ShShowOsd(t); MagStep = Zoom; }
     else if (was) ShShowOsd("Magnifier off");
-    ShSpeak(Zoom > 100 ? t : "Magnifier off");
     if (EaseWindow.Open) ShInvalidateWindow(&EaseWindow);
 }
 
@@ -91,7 +93,7 @@ BOOLEAN ShAccessSetting(PCSTR Key, PCSTR Value)
     if (!_stricmp(Key, "ChosenFilter")) { if (v && v < APXW_FILTER_COUNT) ChosenFilter = v; return TRUE; }
     if (!_stricmp(Key, "MagnifierZoom")) { if (v >= 150 && v <= 1600) MagStep = v; return TRUE; }
     if (!_stricmp(Key, "NarratorSpeed")) { if (v >= 50 && v <= 200) ShNarratorRate = v; return TRUE; }
-    if (!_stricmp(Key, "Narrator")) { if (v) ShSetNarrator(TRUE); return TRUE; }
+    if (!_stricmp(Key, "Narrator")) return TRUE;          /* Apex99 has no Narrator */
     return FALSE;
 }
 
@@ -120,8 +122,8 @@ static const OSK_KEY *const Rows[5] = { Row0, Row1, Row2, Row3, Row4 };
 static const int RowLen[5] = { ARRAYSIZE(Row0), ARRAYSIZE(Row1), ARRAYSIZE(Row2), ARRAYSIZE(Row3), ARRAYSIZE(Row4) };
 static BOOLEAN Held[5];                 /* a modifier clicked: held for the next key */
 static BOOLEAN CapsOn;
-#define OSK_U 13                        /* a quarter key, in pixels */
-#define OSK_ROWH 46
+#define OSK_U 10                        /* a quarter key, in pixels (Apex99: Windows 2000's small keys) */
+#define OSK_ROWH 28
 
 static int ModOf(const OSK_KEY *k)
 {
@@ -133,27 +135,29 @@ static RECT KeyRect(RECT c, int r, int i)
 {
     LONG x = c.left + 8;
     for (int k = 0; k < i; k++) x += Rows[r][k].Width * OSK_U;
-    return MakeRect(x, c.top + 8 + r * OSK_ROWH, Rows[r][i].Width * OSK_U - 4, OSK_ROWH - 4);
+    return MakeRect(x, c.top + 6 + r * OSK_ROWH, Rows[r][i].Width * OSK_U - 2, OSK_ROWH - 2);
 }
 
 static VOID OskPaint(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    GdiFillRect(s, c, RGB(28, 30, 36));
+    /* Apex99: Windows 2000's On-Screen Keyboard - grey keys with raised edges, sunken while held */
+    GdiFillRect(s, c, ShY2kFace);
     BOOLEAN shift = Held[MOD_SHIFT];
     for (int r = 0; r < 5; r++)
         for (int i = 0; i < RowLen[r]; i++) {
             const OSK_KEY *k = &Rows[r][i];
             RECT kr = KeyRect(c, r, i);
             int id = EL_FIRST + r * 20 + i, mod = ModOf(k);
-            BOOLEAN on = (mod && Held[mod]) || (k->Code == 0x3A && CapsOn);
-            ULONG bg = w->Pressed == id ? RGB(0, 120, 215) : on ? RGB(0, 95, 184) : w->Hot == id ? RGB(70, 74, 86) : RGB(52, 55, 64);
-            GdiRoundRect(s, kr, 4, bg, bg);
+            BOOLEAN on = (mod && Held[mod]) || (k->Code == 0x3A && CapsOn), down = w->Pressed == id || on;
+            GdiFillRect(s, kr, on ? RGB(255, 255, 255) : ShY2kFace);
+            if (down) { Cl99Edge(s, kr, RGB(64, 64, 64), RGB(255, 255, 255)); Cl99Edge(s, InflateRectR(kr, -1), RGB(128, 128, 128), ShY2kFace); }
+            else Cl99Raised(s, kr);
             CHAR t[16];
             PCSTR label = k->Label;
             if (shift && k->Shifted) label = k->Shifted;
             else if (k->Label[0] >= 'a' && k->Label[0] <= 'z' && !k->Label[1] && (shift != CapsOn)) { t[0] = (CHAR)(k->Label[0] - 32); t[1] = 0; label = t; }
             LONG tw = FontMeasure(Apxw.FontUi, label);
-            FontDraw(s, Apxw.FontUi, kr.left + (kr.right - kr.left - tw) / 2, kr.top + 27, label, RGB(240, 242, 246));
+            FontDraw(s, Apxw.FontUi, kr.left + (kr.right - kr.left - tw) / 2 + down, kr.top + (kr.bottom - kr.top) / 2 + 5 + down, label, RGB(0, 0, 0));
         }
 }
 
@@ -189,7 +193,7 @@ static VOID OskOpened(PSHWINDOW w) { UNREFERENCED_PARAMETER(w); ShFloatingWindow
 enum { EA_MAG = EL_FIRST, EA_MAGLESS, EA_MAGMORE, EA_NARR, EA_NSLOW, EA_NFAST, EA_HC, EA_FILTER, EA_OSK, EA_DISPLAY, EA_CLOSE, CMD_FILTER = 800 };
 static RECT EaToggle(RECT c, int row) { return MakeRect(c.right - 24 - 92, c.top + 44 + row * 78, 92, 26); }
 static RECT EaSmall(RECT c, int row, int k) { return MakeRect(c.left + 40 + k * 34, c.top + 76 + row * 78, 28, 22); }
-static RECT EaCombo(RECT c) { return MakeRect(c.left + 40, c.top + 76 + 2 * 78, 300, 24); }
+static RECT EaCombo(RECT c) { return MakeRect(c.left + 40, c.top + 76 + 1 * 78, 300, 24); }
 static RECT EaClose(RECT c) { return MakeRect(c.right - 96, c.bottom - 38, 84, 26); }
 
 static VOID Row(PSURFACE s, RECT c, int row, PCSTR Title, PCSTR Text)
@@ -215,36 +219,27 @@ static VOID EaPaint(PSHWINDOW w, PSURFACE s, RECT c)
     ShDrawButton(s, EaSmall(c, 0, 1), "+", w->Hot == EA_MAGMORE, w->Pressed == EA_MAGMORE);
     FontDraw(s, Apxw.FontUi, c.left + 112, c.top + 92, t, RGB(20, 20, 20));
 
-    Row(s, c, 1, "Narrator", "Reads out windows, menus, messages and what you type. Win+Ctrl+Enter.");
-    ShDrawButton(s, EaToggle(c, 1), ShNarratorOn ? "Turn off" : "Turn on", w->Hot == EA_NARR, w->Pressed == EA_NARR);
-    ShDrawButton(s, EaSmall(c, 1, 0), "-", w->Hot == EA_NSLOW, w->Pressed == EA_NSLOW);
-    ShDrawButton(s, EaSmall(c, 1, 1), "+", w->Hot == EA_NFAST, w->Pressed == EA_NFAST);
-    _snprintf(t, sizeof(t), "Speed %u%%", ShNarratorRate);
-    FontDraw(s, Apxw.FontUi, c.left + 112, c.top + 170, t, RGB(20, 20, 20));
-
-    Row(s, c, 2, "High contrast and colour filters", "Left Alt+Left Shift+PrtScn: high contrast. Win+Ctrl+C: the filter.");
-    ShDrawButton(s, EaToggle(c, 2), Apxw.Filter == APXW_FILTER_HIGHCONTRAST ? "Turn off" : "High contrast", w->Hot == EA_HC, w->Pressed == EA_HC);
+    Row(s, c, 1, "High contrast and colour filters", "Left Alt+Left Shift+PrtScn: high contrast. Win+Ctrl+C: the filter.");
+    ShDrawButton(s, EaToggle(c, 1), Apxw.Filter == APXW_FILTER_HIGHCONTRAST ? "Turn off" : "High contrast", w->Hot == EA_HC, w->Pressed == EA_HC);
     ShDrawCombo(s, EaCombo(c), FilterNames[Apxw.Filter], w->Hot == EA_FILTER, TRUE);
 
-    Row(s, c, 3, "On-Screen Keyboard", "Type with the mouse. Win+Ctrl+O.");
-    ShDrawButton(s, EaToggle(c, 3), OskWindow.Open ? "Close" : "Open", w->Hot == EA_OSK, w->Pressed == EA_OSK);
+    Row(s, c, 2, "On-Screen Keyboard", "Type with the mouse. Win+Ctrl+O.");
+    ShDrawButton(s, EaToggle(c, 2), OskWindow.Open ? "Close" : "Open", w->Hot == EA_OSK, w->Pressed == EA_OSK);
 
     _snprintf(t, sizeof(t), "Everything is %u%% of its size; text and pictures can be made bigger.", Apxw.Scale);
-    Row(s, c, 4, "Make everything bigger", t);
-    ShDrawButton(s, EaToggle(c, 4), "Display...", w->Hot == EA_DISPLAY, w->Pressed == EA_DISPLAY);
+    Row(s, c, 3, "Make everything bigger", t);
+    ShDrawButton(s, EaToggle(c, 3), "Display...", w->Hot == EA_DISPLAY, w->Pressed == EA_DISPLAY);
     ShDrawButton(s, EaClose(c), "Close", w->Hot == EA_CLOSE, w->Pressed == EA_CLOSE);
 }
 
 static int EaHit(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    static const int toggles[5] = { EA_MAG, EA_NARR, EA_HC, EA_OSK, EA_DISPLAY };
-    for (int r = 0; r < 5; r++) { RECT b = EaToggle(c, r); if (PtInRect(&b, x, y)) return toggles[r]; }
+    static const int toggles[4] = { EA_MAG, EA_HC, EA_OSK, EA_DISPLAY };      /* Apex99: no Narrator */
+    for (int r = 0; r < 4; r++) { RECT b = EaToggle(c, r); if (PtInRect(&b, x, y)) return toggles[r]; }
     RECT b;
     b = EaSmall(c, 0, 0); if (PtInRect(&b, x, y)) return EA_MAGLESS;
     b = EaSmall(c, 0, 1); if (PtInRect(&b, x, y)) return EA_MAGMORE;
-    b = EaSmall(c, 1, 0); if (PtInRect(&b, x, y)) return EA_NSLOW;
-    b = EaSmall(c, 1, 1); if (PtInRect(&b, x, y)) return EA_NFAST;
     b = EaCombo(c); if (PtInRect(&b, x, y)) return EA_FILTER;
     b = EaClose(c); if (PtInRect(&b, x, y)) return EA_CLOSE;
     return 0;
@@ -305,7 +300,7 @@ VOID AccessInitialize(VOID)
     w = &EaseWindow;
     w->Title = "Ease of Access Center";
     w->Icon = ShIcons.Ease16 ? ShIcons.Ease16 : ShIcons.Taskbar16;
-    w->Rect = MakeRect(300, 70, 480 + 2 * FRAME, 470 + TITLE_H + FRAME);
+    w->Rect = MakeRect(300, 70, 480 + 2 * FRAME, 392 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = EaPaint;
     w->HitTest = EaHit;

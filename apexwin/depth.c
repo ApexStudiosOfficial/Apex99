@@ -105,11 +105,7 @@ ULONG ShReduceColor(ULONG c, LONG X, LONG Y)
         ULONG d = RGB(Clamp((LONG)GetR(c) + k), Clamp((LONG)GetG(c) + k), Clamp((LONG)GetB(c) + k));
         return Vga16[Lut16[(R5(d) << 10) | (G5(d) << 5) | B5(d)]];
     }
-    LONG k = t * 2 / 3 * 2;                                /* about half a step of the cube */
-    ULONG d = RGB(Clamp((LONG)GetR(c) + k), Clamp((LONG)GetG(c) + k), Clamp((LONG)GetB(c) + k));
-    ULONG e = Pal256[Lut256[(R5(c) << 10) | (G5(c) << 5) | B5(c)]];
-    if (e == c) return c;                                  /* in the palette: solid */
-    return Pal256[Lut256[(R5(d) << 10) | (G5(d) << 5) | B5(d)]];
+    return Pal256[Lut256[(R5(c) << 10) | (G5(c) << 5) | B5(c)]];   /* 256: the nearest colour, never dithered (only 16 colours dither) */
 }
 
 BOOLEAN ShColorDepthValid(ULONG Depth) { return Depth == 2 || Depth == 16 || Depth == 256 || Depth == 24 || Depth == 32; }

@@ -47,13 +47,15 @@ enum {
     PG_INSTALL, PG_DONE, PG_FAILED, PG_REPAIR, PG_REPAIRING,
     PG_FB_WELCOME, PG_FB_NETWORK, PG_FB_THANKS,         /* First Boot (with PG_ACCOUNT and PG_PERSONALIZE) */
     PG_FB_EXTRAS,                                       /* Ultimate: Apex Office and Apex Games going in (Milestone 38) */
-    PG_GUIWELCOME                                       /* Apex99: the wizard's start after the text screens' restart */
+    PG_GUIWELCOME,                                      /* Apex99: the wizard's start after the text screens' restart */
+    PG_REGION, PG_NAME, PG_COMPUTER, PG_DATETIME, PG_NETWORK, PG_WORKGROUP,     /* ...and Windows 2000's pages */
 };
 enum {
     E_NEXT = EL_FIRST, E_BACK, E_INSTALLNOW, E_REPAIR, E_TRY, E_KEY, E_ACCEPT, E_LICTEXT, E_UPGRADE, E_CUSTOM,
     E_REFRESH, E_DELETE, E_FORMAT, E_NEW, E_SIZE, E_APPLY, E_CANCELNEW, E_USER, E_PW, E_PW2, E_PC,
     E_REP_STARTUP, E_REP_CMD, E_REP_DISK, E_REP_RESTART, E_TABLE, E_NETLOC, E_NETLOC2, E_NETLOC3, E_NETRETRY,
     E_ICON_OFFICE, E_ICON_GAMES, E_FS_FAT32, E_FS_EXFAT, E_FS_NTFS, E_CANCEL,
+    E_OWNER, E_ORG, E_DATE, E_TIME, E_ZONE, E_LOCALE, E_NETTYP, E_NETCUS, E_WGNO, E_WGYES, E_WGNAME,
     E_ROW = EL_FIRST + 100, E_FEAT = EL_FIRST + 140, E_PIC = EL_FIRST + 160, E_THEME = EL_FIRST + 180,
     E_WALL = EL_FIRST + 240,                /* after E_THEME's SH_THEME_COUNT */
 };
@@ -161,10 +163,10 @@ static const FEATURE Features[] = {
     { "Paint", "Apex Paint", "Draw pictures and save them as BMP files", { NULL }, FALSE },
     { "Browser", "Apex Thundershock", "Browse the web", { NULL }, FALSE },
     { "Media", "Photos and Media Player", "With the Sample Pictures, Music and Videos", { L"MEDIA\\PICTURES", L"MEDIA\\MUSIC", L"MEDIA\\VIDEOS" }, FALSE },
-    { "Games", "Games", "Solitaire, Minesweeper and 3D Pinball", { L"PINBALL" }, FALSE },
+    { "Games", "Games", "Solitaire, FreeCell, Minesweeper, Mahjong and War", { NULL }, FALSE },
     { "Backgrounds", "Desktop backgrounds", "All the pictures; without them, only the background you pick", { L"WEB" }, FALSE },
     { "Sounds", "More sound schemes", "Space, Underwater and Field", { L"MEDIA\\SPACE", L"MEDIA\\SEA", L"MEDIA\\FIELD" }, FALSE },
-    { "Speech", "Voices", "Rick, Sally and Alan, for Narrator and speaking programs (Kal is always there)", { L"SPEECH" }, FALSE },
+    { "Speech", "Voices", "Rick, Sally and Alan, for programs that speak (Kal is always there)", { L"SPEECH" }, FALSE },
     { "Office", "Apex Office", "Write, Sheets, Show, Mail and the rest of Apex Office Complete", { L"EXTRAS\\OFFICE" }, FALSE,
       TRUE, "Apex Office", L"EXTRAS\\OFFICE\\SETUP.EXE" },
     { "ApexGames", "Apex Games", "ClassiCube, RetroArch and UZDoom", { L"EXTRAS\\GAMES" }, FALSE,
@@ -184,6 +186,14 @@ static VOID NextExtra(VOID);
 
 /* account */
 static SH_EDIT UserEdit, PwEdit, Pw2Edit, PcEdit;
+/* Apex99's Windows 2000 pages: the owner, the date and time, the workgroup */
+static SH_EDIT OwnerEdit, OrgEdit, DateEdit, TimeEdit, WgEdit;
+static int ZoneSel, LocaleSel;
+static BOOLEAN NetCustom;
+static CHAR GuiMsg[160];
+static PCSTR const Locales[] = { "English (United States)", "English (United Kingdom)", "English (Canada)", "English (Australia)",
+                                 "French (France)", "German (Germany)", "Spanish (Spain)", "Italian (Italy)" };
+enum { CMD_ZONE = 1000, CMD_LOCALE = 1200 };
 static int Focus = E_USER;
 static BOOLEAN PcTouched;
 static ULONG Picture = 1;
@@ -1182,9 +1192,15 @@ static VOID InstallWork(VOID)
 
     Step = 4;
     Permille = 950;
-    strcpy(Current, "Saving your settings");
-    st = SaveSettingsFiles(TargetLetter);
-    if (!NT_SUCCESS(st)) { Fail("Your settings could not be saved", st); return; }
+    strcpy(Current, "Saving the Setup information");
+    {   /* Apex99: the rest is the Setup Wizard's, after the restart (GUISETUP.INI), as from the text screens */
+        CHAR text[200];
+        int n = _snprintf(text, sizeof(text), "; Apex99 Setup: the Setup Wizard runs at the next start\r\n[GuiSetup]\r\nUpgrade=%u\r\n"
+                          "FileSystem=%s\r\nPartition=%u\r\n", Upgrade ? 1 : 0, FsNames[FsChoice], part);
+        LetterPath(path, TargetLetter, L"ApexOS\\GUISETUP.INI");
+        st = IoWriteWholeFile(path, text, (ULONG)n);
+    }
+    if (!NT_SUCCESS(st)) { Fail("Setup could not save its information on the hard disk", st); return; }
 
     Step = 5;
     Permille = 980;
@@ -1297,6 +1313,42 @@ static VOID RemoveUnwanted(PCWSTR Dir, PCWSTR Rel, ULONG Depth)
     if (r) ExFreePool(r);
 }
 
+static BOOLEAN ParseDateTime(PTIME_FIELDS t);
+/* a new installation, after the Windows 2000 pages: setup.ini (the names, the key, the workgroup), the Administrator
+   account (users.ini), the defaults every account starts from (settings.ini: 800 x 600), the time zone and the clock */
+static NTSTATUS SaveGuiFiles(VOID)
+{
+    CHAR text[1200], key[32], comps[200], hash[17] = "";
+    TIME_FIELDS now;
+    HalQueryRealTimeClock(&now);
+    ShFormatProductKey(KeyRaw, key);
+    ComponentsText(comps, sizeof(comps));
+    int n = _snprintf(text, sizeof(text), "; Apex99 Setup\r\n[Setup]\r\nComputerName=%s\r\nRegisteredOwner=%s\r\nRegisteredOrganization=%s\r\n"
+                      "Workgroup=%s\r\nLocale=%s\r\nNetwork=%s\r\nInstalledOn=%u/%u/%u\r\nBuild=%u\r\nProductKey=%s\r\nEdition=%s\r\nComponents=%s\r\n",
+                      PcEdit.Text, OwnerEdit.Text, OrgEdit.Text, WgEdit.Text, Locales[LocaleSel], NetCustom ? "Custom" : "Typical",
+                      now.Month, now.Day, now.Year, NtBuildNumber, key, ShEditionNames[KeyEdition], comps);
+    NTSTATUS st = IoWriteWholeFile(L"C:\\ApexOS\\setup.ini", text, (ULONG)n);
+    if (!NT_SUCCESS(st)) return st;
+    if (PwEdit.Len) ShHashPassword("Administrator", PwEdit.Text, hash);
+    n = _snprintf(text, sizeof(text), "; Apex99 user accounts. Change them in Control Panel > Users and Passwords.\r\n"
+                  "[User]\r\nName=Administrator\r\nFolder=Administrator\r\nType=Administrator\r\nPassword=%s\r\nPicture=0\r\n", hash);
+    st = IoWriteWholeFile(L"C:\\ApexOS\\users.ini", text, (ULONG)n);
+    if (!NT_SUCCESS(st)) return st;
+    n = _snprintf(text, sizeof(text), "; Apex99 settings (from Setup)\r\n[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\n[Display]\r\nWidth=800\r\nHeight=600\r\n",
+                  SH_DEFAULT_THEME, ShThemes[SH_DEFAULT_THEME].Name);
+    st = IoWriteWholeFile(L"C:\\ApexOS\\settings.ini", text, (ULONG)n);
+    if (!NT_SUCCESS(st)) return st;
+    MkDir(L"C:\\Users");
+    MkDir(L"C:\\Users\\Administrator");
+    MkDir(L"C:\\Users\\Administrator\\Desktop");
+    MkDir(L"C:\\Users\\Administrator\\My Documents");
+    /* the time zone, then the date and time typed on the Date and Time page */
+    DtSetZone(ZoneSel);
+    TIME_FIELDS tf = now;
+    if (ParseDateTime(&tf)) HalSetRealTimeClock(&tf);
+    return STATUS_SUCCESS;
+}
+
 static VOID GuiInstallWork(VOID)
 {
     NTSTATUS st;
@@ -1317,7 +1369,7 @@ static VOID GuiInstallWork(VOID)
     Step = 2;
     Permille = 800;
     strcpy(Current, "Saving your settings");
-    st = SaveSettingsFiles(L'C');
+    st = Upgrade ? SaveSettingsFiles(L'C') : SaveGuiFiles();
     if (!NT_SUCCESS(st)) { Fail("Your settings could not be saved", st); return; }
     Step = 3;
     Permille = 940;
@@ -1480,6 +1532,11 @@ static RECT WallRect(RECT c, int i)  /* i: 0 = the theme's, 1..13 pictures, 14..
 }
 static RECT PreviewRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.right - 158, r.top + 8, 150, 100); }
 static RECT RepOptRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 2 + i * 44, r.right - r.left, 42); }
+static RECT GField(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + 160, r.top + (Page == PG_NAME ? 76 : 60) + i * 32, 210, 22); }   /* the Windows 2000 pages' boxes */
+static RECT LocaleRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left + 120, r.top + 50, 250, 21); }
+static RECT ZoneRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 150, r.right - r.left, 21); }
+static RECT GRadio(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 40 + i * 74, r.right - r.left, 22); }
+static RECT WgNameRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left + 24, r.top + 84, 220, 22); }
 static RECT NetStatusRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 4, r.right - r.left, 48); }
 static RECT NetRetryRect(RECT c) { RECT st = NetStatusRect(c); return MakeRect(st.right - 92, st.top + 12, 84, 23); }
 static RECT NetLocRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 82 + i * 46, r.right - r.left, 44); }
@@ -1865,6 +1922,78 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To continue, click Next.", TEXT);
         break;
     }
+    case PG_REGION: {
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, "You can customize Apex99 for different regions and languages.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, LocaleRect(c).top + 15, "Locale:", TEXT);
+        ShDrawCombo(s, LocaleRect(c), Locales[LocaleSel], w->Hot == E_LOCALE, TRUE);
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 104, mw, "The locale is how numbers, currencies and dates are shown. The keyboard "
+                "layout is the characters you get when you type.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 165, "Keyboard layout:", TEXT);
+        ShDrawCombo(s, MakeRect(r.left + 120, r.top + 150, 250, 21), "US", FALSE, FALSE);
+        break;
+    }
+    case PG_NAME: {
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, "Setup uses the information you give about yourself to personalize "
+                "Apex99. Type your full name and the name of your company or organization.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 0).top + 15, "Name:", TEXT);
+        ShEditPaint(s, GField(c, 0), &OwnerEdit, ShIsActive(w) && Focus == E_OWNER, CaretOn);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 1).top + 15, "Organization:", TEXT);
+        ShEditPaint(s, GField(c, 1), &OrgEdit, ShIsActive(w) && Focus == E_ORG, CaretOn);
+        if (GuiMsg[0]) { WarnIcon(s, r.left, r.top + 150, TRUE); Wrapped(s, Apxw.FontUi, r.left + 22, r.top + 163, mw - 22, GuiMsg, RGB(128, 0, 0)); }
+        break;
+    }
+    case PG_COMPUTER: {
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, "Setup has suggested a name for your computer. On a network, its "
+                "administrator can tell you what name to use.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 0).top + 15, "Computer name:", TEXT);
+        ShEditPaint(s, GField(c, 0), &PcEdit, ShIsActive(w) && Focus == E_PC, CaretOn);
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 110, mw, "Setup makes a user account called Administrator, for when you need "
+                "full access to your computer.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 3).top + 15, "Administrator password:", TEXT);
+        ShEditPaint(s, GField(c, 3), &PwEdit, ShIsActive(w) && Focus == E_PW, CaretOn);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 4).top + 15, "Confirm password:", TEXT);
+        ShEditPaint(s, GField(c, 4), &Pw2Edit, ShIsActive(w) && Focus == E_PW2, CaretOn);
+        if (GuiMsg[0]) FontDrawFit(s, Apxw.FontSmall, r.left, r.top + 228, GuiMsg, RGB(128, 0, 0), mw);
+        break;
+    }
+    case PG_DATETIME: {
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, "Set the correct date and time for your computer.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 0).top + 15, "Date:", TEXT);
+        ShEditPaint(s, GField(c, 0), &DateEdit, ShIsActive(w) && Focus == E_DATE, CaretOn);
+        FontDraw(s, Apxw.FontUi, r.left, GField(c, 1).top + 15, "Time:", TEXT);
+        ShEditPaint(s, GField(c, 1), &TimeEdit, ShIsActive(w) && Focus == E_TIME, CaretOn);
+        FontDraw(s, Apxw.FontUi, r.left, ZoneRect(c).top - 6, "Time Zone", TEXT);
+        ShDrawCombo(s, ZoneRect(c), DtZoneName(ZoneSel), w->Hot == E_ZONE, TRUE);
+        FontDrawFit(s, Apxw.FontSmall, r.left, r.top + 192, GuiMsg[0] ? GuiMsg : "The date is month/day/year; the time is like 9:30 AM.",
+                    GuiMsg[0] ? RGB(128, 0, 0) : DIM, mw);
+        break;
+    }
+    case PG_NETWORK: {
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, "Choose whether to use typical or custom settings:", TEXT);
+        static PCSTR const t[2][2] = {
+            { "Typical settings", "Sets up the network with the TCP/IP client, which gets its address by itself (DHCP)." },
+            { "Custom settings", "You set up the network yourself afterwards, in Network and Dial-up Connections." } };
+        for (int i = 0; i < 2; i++) {
+            RECT o = GRadio(c, i);
+            Radio(s, o.left + 2, o.top + 4, NetCustom == i, TRUE);
+            FontDraw(s, Apxw.FontUiBold, o.left + 22, o.top + 15, t[i][0], INK);
+            Wrapped(s, Apxw.FontUi, o.left + 22, o.top + 36, mw - 22, t[i][1], TEXT);
+        }
+        break;
+    }
+    case PG_WORKGROUP: {
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, "A workgroup is a group of computers that share files and printers.", TEXT);
+        RECT o = GRadio(c, 0);
+        Radio(s, o.left + 2, o.top + 4, TRUE, TRUE);
+        Wrapped(s, Apxw.FontUi, o.left + 22, o.top + 15, mw - 22, "No, this computer isn't on a network with a domain. Put it in this workgroup:", TEXT);
+        ShEditPaint(s, WgNameRect(c), &WgEdit, ShIsActive(w), CaretOn);
+        o = GRadio(c, 1);
+        Radio(s, o.left + 2, o.top + 4, FALSE, FALSE);
+        FontDraw(s, Apxw.FontUi, o.left + 22, o.top + 15, "Yes, make this computer a member of a domain", SHADOW);
+        FontDrawFit(s, Apxw.FontSmall, o.left + 22, o.top + 34, "Apex99 can't join a domain.", DIM, mw - 22);
+        if (GuiMsg[0]) FontDrawFit(s, Apxw.FontSmall, r.left, r.top + 210, GuiMsg, RGB(128, 0, 0), mw);
+        break;
+    }
     case PG_KEY: {
         Title(s, r, "Type your product key for activation");
         Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw,
@@ -2116,7 +2245,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         ULONGLONG left = DoneAt ? (DoneAt + 10000 > ShTicks() ? (DoneAt + 10000 - ShTicks() + 999) / 1000 : 0) : 10;
         if (GuiPhase)
             _snprintf(b, sizeof(b), "Apex99 is %s. If there's a disc in the drive, take it out.\n\nYour computer restarts in %u seconds%s.",
-                      Upgrade ? "upgraded" : "installed", (ULONG)left, Upgrade ? "" : "; then Apex99 helps you set up your account");
+                      Upgrade ? "upgraded" : "installed", (ULONG)left, Upgrade ? "" : "; then log on as Administrator with the password you chose");
         else
             _snprintf(b, sizeof(b), "Setup has finished copying Apex99 to %c:.\n\nYour computer restarts in %u seconds. If the disc is "
                       "still in the drive, don't press a key when it asks: the installed Apex99 starts after a few seconds.",
@@ -2265,6 +2394,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         case PG_REPAIRING: HeadTitle = "Startup Repair"; sub = "Setup is checking your computer."; break;
         case PG_FB_NETWORK: HeadTitle = "Network Settings"; sub = "Connect to the Internet and choose where you are."; break;
         case PG_FB_EXTRAS: HeadTitle = "Performing Final Tasks"; sub = "Please wait while Setup installs the extras."; break;
+        case PG_REGION: HeadTitle = "Regional Settings"; sub = "Customize Apex99 for different regions and languages."; break;
+        case PG_NAME: HeadTitle = "Personalize Your Software"; sub = "Setup uses this to personalize your Apex99 software."; break;
+        case PG_COMPUTER: HeadTitle = "Computer Name and Administrator Password"; sub = "Type a name and an Administrator password."; break;
+        case PG_DATETIME: HeadTitle = "Date and Time Settings"; sub = "Set the correct date and time for your computer."; break;
+        case PG_NETWORK: HeadTitle = "Networking Settings"; sub = "Installing networking software."; break;
+        case PG_WORKGROUP: HeadTitle = "Workgroup or Computer Domain"; sub = "A domain is a group of computers run by an administrator."; break;
         }
         GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, HEAD_H), RGB(255, 255, 255));
         Etched(s, c.left, c.top + HEAD_H, c.right - c.left);
@@ -2276,7 +2411,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     /* the buttons, under an etched line */
     Etched(s, c.left, c.bottom - FOOT_H, c.right - c.left);
     BOOLEAN backOk = FirstBoot ? Page != PG_FB_WELCOME && Page != PG_FB_EXTRAS && !FinishAt
-                   : (Page >= PG_KEY && Page <= PG_SUMMARY) || (Page == PG_DISK && DiskUtilityOnly) || Page == PG_REPAIR;
+                   : (Page >= PG_KEY && Page <= PG_SUMMARY) || (Page == PG_DISK && DiskUtilityOnly) || Page == PG_REPAIR || Page >= PG_REGION;
     PCSTR next = NULL;
     BOOLEAN ok = TRUE;
     switch (Page) {
@@ -2286,6 +2421,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_TYPE: next = "Next >"; break;
     case PG_DISK: next = "Next >"; ok = !DiskUtilityOnly && !Busy && !NewOpen && !DiskMsgBad && RowSel >= 0; break;
     case PG_FEATURES: case PG_ICONS: case PG_ACCOUNT: case PG_PERSONALIZE: case PG_FB_NETWORK: case PG_FB_WELCOME: next = "Next >"; break;
+    case PG_REGION: case PG_NAME: case PG_COMPUTER: case PG_DATETIME: case PG_NETWORK: case PG_WORKGROUP: next = "Next >"; break;
     case PG_SUMMARY: next = Upgrade ? "Upgrade" : "Install"; break;
     case PG_INSTALL: case PG_REPAIRING: case PG_REPAIR: case PG_FB_EXTRAS: next = "Next >"; ok = FALSE; break;
     case PG_FB_THANKS: next = "Finish"; ok = !FinishAt; break;
@@ -2326,7 +2462,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         }
         if (Page != PG_ACCOUNT && Page != PG_PERSONALIZE) return 0;
     }
-    if ((Page >= PG_KEY && Page <= PG_SUMMARY) || Page == PG_REPAIR) HIT(BackRect(c), E_BACK);
+    if ((Page >= PG_KEY && Page <= PG_SUMMARY) || Page == PG_REPAIR || Page >= PG_REGION) HIT(BackRect(c), E_BACK);
     if (Page == PG_DISK && DiskUtilityOnly) HIT(BackRect(c), E_BACK);
     if (Page != PG_INSTALL && Page != PG_REPAIR && Page != PG_REPAIRING && !(Page == PG_DISK && DiskUtilityOnly))
         HIT(NextRect(c), E_NEXT);
@@ -2337,6 +2473,12 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         HIT(TryRect(c), E_TRY);
         break;
     case PG_KEY: HIT(KeyRect(c), E_KEY); break;
+    case PG_REGION: HIT(LocaleRect(c), E_LOCALE); break;
+    case PG_NAME: HIT(GField(c, 0), E_OWNER); HIT(GField(c, 1), E_ORG); break;
+    case PG_COMPUTER: HIT(GField(c, 0), E_PC); HIT(GField(c, 3), E_PW); HIT(GField(c, 4), E_PW2); break;
+    case PG_DATETIME: HIT(GField(c, 0), E_DATE); HIT(GField(c, 1), E_TIME); HIT(ZoneRect(c), E_ZONE); break;
+    case PG_NETWORK: HIT(GRadio(c, 0), E_NETTYP); HIT(GRadio(c, 1), E_NETCUS); break;
+    case PG_WORKGROUP: HIT(WgNameRect(c), E_WGNAME); break;
     case PG_LICENSE: HIT(AcceptRect(c), E_ACCEPT); HIT(LicRect(c), E_LICTEXT); break;
     case PG_TYPE: HIT(TypeRect(c, 0), E_UPGRADE); HIT(TypeRect(c, 1), E_CUSTOM); break;
     case PG_DISK:
@@ -2383,6 +2525,10 @@ static VOID GoTo(int P)
     case PG_DISK: MeasureFeatures(); ScanDisks(); CheckTarget(); break;
     case PG_FEATURES: MeasureFeatures(); break;
     case PG_ACCOUNT: Focus = UserEdit.Len ? E_PW : E_USER; AccountMsg[0] = 0; break;
+    case PG_NAME: Focus = E_OWNER; break;
+    case PG_COMPUTER: Focus = E_PC; break;
+    case PG_DATETIME: Focus = E_DATE; break;
+    case PG_WORKGROUP: Focus = E_WGNAME; break;
     case PG_INSTALL:
         DoneAt = 0;
         StartOp(OP_INSTALL, 0);
@@ -2460,9 +2606,63 @@ static VOID BackToText(int Screen);
 static BOOLEAN FromText;
 static int OpenAtPage;
 static BOOLEAN ActNow;                  /* Next carrying out the chosen option (Click with it set acts, not selects) */
+/* the Date and Time page's boxes: "12/7/1999" and "9:30 PM" (or "21:30") */
+static BOOLEAN ParseDateTime(PTIME_FIELDS t)
+{
+    ULONG v[3] = { 0, 0, 0 }, n = 0;
+    BOOLEAN dig = FALSE;
+    for (PCSTR q = DateEdit.Text;; q++) {
+        if (*q >= '0' && *q <= '9') { v[n] = v[n] * 10 + (ULONG)(*q - '0'); dig = TRUE; }
+        else { if (dig && n < 3) n++; dig = FALSE; if (!*q || n == 3) break; }
+    }
+    if (n != 3 || v[0] < 1 || v[0] > 12 || v[1] < 1 || v[1] > 31 || v[2] < 1980 || v[2] > 2099) return FALSE;
+    t->Month = (CSHORT)v[0]; t->Day = (CSHORT)v[1]; t->Year = (CSHORT)v[2];
+    ULONG h = 0, m = 0, part = 0;
+    BOOLEAN pm = FALSE, am = FALSE;
+    for (PCSTR q = TimeEdit.Text; *q; q++) {
+        if (*q >= '0' && *q <= '9') { if (part == 0) h = h * 10 + (ULONG)(*q - '0'); else m = m * 10 + (ULONG)(*q - '0'); }
+        else if (*q == ':' || *q == '.') part = 1;
+        else if (*q == 'p' || *q == 'P') pm = TRUE;
+        else if (*q == 'a' || *q == 'A') am = TRUE;
+    }
+    if (pm && h < 12) h += 12;
+    if (am && h == 12) h = 0;
+    if (h > 23 || m > 59) return FALSE;
+    t->Hour = (CSHORT)h; t->Minute = (CSHORT)m; t->Second = 0;
+    return TRUE;
+}
+
 static VOID Next(VOID)
 {
-    if (GuiPhase && Page == PG_GUIWELCOME) { GoTo(PG_KEY); return; }
+    if (GuiPhase) {
+        TIME_FIELDS tf;
+        GuiMsg[0] = 0;
+        switch (Page) {
+        case PG_GUIWELCOME: GoTo(Upgrade ? PG_KEY : PG_REGION); return;
+        case PG_REGION: GoTo(PG_NAME); return;
+        case PG_NAME:
+            if (!OwnerEdit.Len) { strcpy(GuiMsg, "Type your name. (The organization can stay blank.)"); ShDing(); ShInvalidateWindow(&SetupWindow); return; }
+            GoTo(PG_KEY); return;
+        case PG_COMPUTER: {
+            CHAR why[160];
+            if (!PcEdit.Len) { strcpy(GuiMsg, "Type a name for this computer."); Focus = E_PC; }
+            else if (strcmp(PwEdit.Text, Pw2Edit.Text)) { strcpy(GuiMsg, "The passwords don't match. Type the same password in both boxes."); Focus = E_PW2; }
+            else if (!ShValidAccountName("Administrator", why, sizeof(why))) strcpy(GuiMsg, why);
+            if (GuiMsg[0]) { ShDing(); ShInvalidateWindow(&SetupWindow); return; }
+            GoTo(PG_FEATURES); return;
+        }
+        case PG_FEATURES: GoTo(IconsPage() ? PG_ICONS : PG_DATETIME); return;
+        case PG_ICONS: GoTo(PG_DATETIME); return;
+        case PG_DATETIME:
+            if (!ParseDateTime(&tf)) { strcpy(GuiMsg, "Setup can't read the date or the time. Type them like 12/31/1999 and 9:30 PM."); ShDing(); ShInvalidateWindow(&SetupWindow); return; }
+            GoTo(PG_NETWORK); return;
+        case PG_NETWORK: GoTo(PG_WORKGROUP); return;
+        case PG_WORKGROUP:
+            if (!WgEdit.Len) { strcpy(GuiMsg, "Type the name of a workgroup (WORKGROUP will do)."); ShDing(); ShInvalidateWindow(&SetupWindow); return; }
+            GoTo(PG_INSTALL); return;
+        default: break;
+        }
+    }
     if (!FirstBoot && Page == PG_WELCOME) {
         if (WelcomeChoice == 0) { Upgrade = FALSE; GoTo(PG_KEY); }
         else if (WelcomeChoice == 1) { RepairText[0] = 0; GoTo(PG_REPAIR); }
@@ -2487,7 +2687,8 @@ static VOID Next(VOID)
     }
     switch (Page) {
     case PG_KEY:
-        if (KeyEdition != ED_NONE && (FromText || GuiPhase)) GoTo(Upgrade ? PG_SUMMARY : PG_FEATURES);   /* the licence and the partition: the text screens */
+        if (KeyEdition != ED_NONE && GuiPhase) GoTo(Upgrade ? PG_INSTALL : PG_COMPUTER);
+        else if (KeyEdition != ED_NONE && FromText) GoTo(Upgrade ? PG_SUMMARY : PG_FEATURES);   /* the licence and the partition: the text screens */
         else if (KeyEdition != ED_NONE) GoTo(PG_LICENSE);
         else if (KeyWrongDisc) {
             CHAR m[300];
@@ -2520,6 +2721,21 @@ static VOID Next(VOID)
 
 static VOID Back(VOID)
 {
+    if (GuiPhase) {
+        GuiMsg[0] = 0;
+        switch (Page) {
+        case PG_REGION: GoTo(PG_GUIWELCOME); break;
+        case PG_NAME: GoTo(PG_REGION); break;
+        case PG_KEY: GoTo(Upgrade ? PG_GUIWELCOME : PG_NAME); break;
+        case PG_COMPUTER: GoTo(PG_KEY); break;
+        case PG_FEATURES: GoTo(PG_COMPUTER); break;
+        case PG_ICONS: GoTo(PG_FEATURES); break;
+        case PG_DATETIME: GoTo(IconsPage() ? PG_ICONS : PG_FEATURES); break;
+        case PG_NETWORK: GoTo(PG_DATETIME); break;
+        case PG_WORKGROUP: GoTo(PG_NETWORK); break;
+        }
+        return;
+    }
     if (FirstBoot) {
         switch (Page) {
         case PG_ACCOUNT: GoTo(PG_FB_WELCOME); break;
@@ -2636,9 +2852,27 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         int i = FeatureIndex(id == E_ICON_OFFICE ? "Office" : "ApexGames");
         if (i >= 0) DeskIcon[i] = !DeskIcon[i];
     } else if (id == E_USER) { Focus = id; ShEditClick(&UserEdit, UserRect(c), x); }
-    else if (id == E_PW) { Focus = id; ShEditClick(&PwEdit, PwRect(c), x); }
-    else if (id == E_PW2) { Focus = id; ShEditClick(&Pw2Edit, Pw2Rect(c), x); }
-    else if (id == E_PC) { Focus = id; ShEditClick(&PcEdit, PcRect(c), x); }
+    else if (id == E_PW) { Focus = id; ShEditClick(&PwEdit, Page == PG_COMPUTER ? GField(c, 3) : PwRect(c), x); }
+    else if (id == E_PW2) { Focus = id; ShEditClick(&Pw2Edit, Page == PG_COMPUTER ? GField(c, 4) : Pw2Rect(c), x); }
+    else if (id == E_PC) { Focus = id; ShEditClick(&PcEdit, Page == PG_COMPUTER ? GField(c, 0) : PcRect(c), x); }
+    else if (id == E_OWNER) { Focus = id; ShEditClick(&OwnerEdit, GField(c, 0), x); }
+    else if (id == E_ORG) { Focus = id; ShEditClick(&OrgEdit, GField(c, 1), x); }
+    else if (id == E_DATE) { Focus = id; ShEditClick(&DateEdit, GField(c, 0), x); }
+    else if (id == E_TIME) { Focus = id; ShEditClick(&TimeEdit, GField(c, 1), x); }
+    else if (id == E_WGNAME) { Focus = id; ShEditClick(&WgEdit, WgNameRect(c), x); }
+    else if (id == E_NETTYP || id == E_NETCUS) NetCustom = id == E_NETCUS;
+    else if (id == E_LOCALE) {
+        static SH_MENU_ITEM m[ARRAYSIZE(Locales)];
+        for (ULONG i = 0; i < ARRAYSIZE(Locales); i++) m[i] = (SH_MENU_ITEM){ Locales[i], CMD_LOCALE + (int)i, FALSE, LocaleSel == (int)i, .Radio = TRUE };
+        RECT r = LocaleRect(c);
+        ShShowPopupMenu(w, m, ARRAYSIZE(Locales), r.left, r.bottom + 1);
+    } else if (id == E_ZONE) {
+        static SH_MENU_ITEM m[80];
+        int n = MIN(DtZoneCount(), 80);
+        for (int i = 0; i < n; i++) m[i] = (SH_MENU_ITEM){ DtZoneName(i), CMD_ZONE + i, FALSE, ZoneSel == i, .Radio = TRUE };
+        RECT r = ZoneRect(c);
+        ShShowPopupMenu(w, m, (ULONG)n, r.left, r.bottom + 1);
+    }
     else if (id >= E_PIC && id < E_PIC + SH_USER_PICTURES) Picture = (ULONG)(id - E_PIC) + 1;
     else if (id >= E_THEME && id < E_THEME + SH_THEME_COUNT) ThemeSel = (ULONG)(id - E_THEME);
     else if (id >= E_WALL && id < E_WALL + 1 + SH_WALL_PICTURES + 4) {
@@ -2779,6 +3013,43 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         AccountMsg[0] = 0;
         break;
     }
+    case PG_NAME: case PG_COMPUTER: case PG_DATETIME: case PG_WORKGROUP: {
+        static const int names[] = { E_OWNER, E_ORG }, comp[] = { E_PC, E_PW, E_PW2 }, dt[] = { E_DATE, E_TIME };
+        const int *order = Page == PG_NAME ? names : Page == PG_COMPUTER ? comp : dt;
+        int cnt = Page == PG_NAME ? 2 : Page == PG_COMPUTER ? 3 : Page == PG_DATETIME ? 2 : 1;
+        if (Page == PG_WORKGROUP) Focus = E_WGNAME;
+        if (k->Code == 0x0F && !k->E0 && cnt > 1) {
+            int i = 0;
+            while (i < cnt && order[i] != Focus) i++;
+            Focus = order[(i + (k->Shift ? cnt - 1 : 1)) % cnt];
+            break;
+        }
+        PSH_EDIT e = Focus == E_OWNER ? &OwnerEdit : Focus == E_ORG ? &OrgEdit : Focus == E_PC ? &PcEdit : Focus == E_PW ? &PwEdit :
+                     Focus == E_PW2 ? &Pw2Edit : Focus == E_DATE ? &DateEdit : Focus == E_TIME ? &TimeEdit : &WgEdit;
+        ULONG lim = Focus == E_PC ? 15 : Focus == E_WGNAME ? 15 : Focus == E_DATE || Focus == E_TIME ? 10 : 40;
+        if ((Focus == E_PC || Focus == E_WGNAME) && k->Ch && !((k->Ch >= 'a' && k->Ch <= 'z') || (k->Ch >= 'A' && k->Ch <= 'Z') ||
+                                         (k->Ch >= '0' && k->Ch <= '9') || k->Ch == '-' || k->Ch == '\b')) { ShDing(); return; }
+        if (e->Len >= lim && k->Ch >= 32 && !e->AllSelected) { ShDing(); return; }
+        if ((Focus == E_PC || Focus == E_WGNAME) && k->Ch >= 'a' && k->Ch <= 'z') { KEY_EVENT up = *k; up.Ch -= 32; ShEditKey(e, &up); }
+        else ShEditKey(e, k);
+        if (Focus == E_PC && k->Ch) PcTouched = TRUE;
+        if (Focus == E_OWNER && !PcTouched) {          /* the computer name follows the owner's name, as Windows 2000 suggested it */
+            CHAR n[20];
+            ULONG m = 0;
+            for (PCSTR q = OwnerEdit.Text; *q && m < 8; q++) {
+                CHAR ch = *q >= 'a' && *q <= 'z' ? (CHAR)(*q - 32) : *q;
+                if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) n[m++] = ch;
+            }
+            n[m] = 0;
+            strcat(n, m ? "-APEX99" : "APEX99-PC");
+            ShEditSet(&PcEdit, n, FALSE);
+        }
+        GuiMsg[0] = 0;
+        break;
+    }
+    case PG_NETWORK:
+        if (k->E0 && (k->Code == 0x48 || k->Code == 0x50)) NetCustom = k->Code == 0x50;
+        break;
     case PG_PERSONALIZE:
         if (k->E0 && (k->Code == 0x4B || k->Code == 0x4D)) {
             ULONG t = ThemeSel;
@@ -2839,7 +3110,8 @@ static VOID Tick(PSHWINDOW w)
         if (Page == PG_DONE && DoneAt && now >= DoneAt + 10000) Restart();
         return;
     }
-    if ((Page == PG_KEY || Page == PG_ACCOUNT || (Page == PG_DISK && NewOpen)) && now - LastBlink >= ShCaretBlink) {
+    if ((Page == PG_KEY || Page == PG_ACCOUNT || Page == PG_NAME || Page == PG_COMPUTER || Page == PG_DATETIME || Page == PG_WORKGROUP ||
+         (Page == PG_DISK && NewOpen)) && now - LastBlink >= ShCaretBlink) {
         LastBlink = now;
         CaretOn = !CaretOn;
         if (!w->Minimized && ShIsActive(w)) ShInvalidate(ShClientRect(w));
@@ -2913,6 +3185,25 @@ VOID SetupBeginGuiPhase(VOID)
     }
     if (Upgrade) LoadOldComponents(L'C');
     else for (int i = 0; i < FEATURE_COUNT; i++) FeatOn[i] = TRUE;
+    /* the Windows 2000 pages' starting values */
+    ShEditSet(&OwnerEdit, "", FALSE);
+    ShEditSet(&OrgEdit, "", FALSE);
+    ShEditSet(&PcEdit, "APEX99-PC", FALSE);
+    ShEditSet(&PwEdit, "", FALSE);
+    ShEditSet(&Pw2Edit, "", FALSE);
+    PwEdit.Password = Pw2Edit.Password = TRUE;
+    ShEditSet(&WgEdit, "WORKGROUP", FALSE);
+    PcTouched = FALSE;
+    TIME_FIELDS tf;
+    HalQueryRealTimeClock(&tf);
+    CHAR dt[24];
+    _snprintf(dt, sizeof(dt), "%u/%u/%u", tf.Month, tf.Day, tf.Year);
+    ShEditSet(&DateEdit, dt, FALSE);
+    _snprintf(dt, sizeof(dt), "%u:%02u %s", tf.Hour % 12 ? tf.Hour % 12 : 12, tf.Minute, tf.Hour < 12 ? "AM" : "PM");
+    ShEditSet(&TimeEdit, dt, FALSE);
+    ZoneSel = DtCurrentZone();
+    LocaleSel = 0;
+    NetCustom = FALSE;
     /* the sizes, from what's on drive C: now */
     for (int i = 0; i < FEATURE_COUNT; i++) {
         FeatBytes[i] = 0;
@@ -3611,6 +3902,13 @@ static VOID BackToText(int Screen)
     TextModeAt(Screen);
 }
 
+static VOID MenuCmd(PSHWINDOW w, int Cmd)
+{
+    if (Cmd >= CMD_ZONE && Cmd < CMD_ZONE + DtZoneCount()) ZoneSel = Cmd - CMD_ZONE;
+    else if (Cmd >= CMD_LOCALE && Cmd < CMD_LOCALE + (int)ARRAYSIZE(Locales)) LocaleSel = Cmd - CMD_LOCALE;
+    ShInvalidateWindow(w);
+}
+
 VOID SetupInitialize(VOID)
 {
     ShEditSet(&UserEdit, "", FALSE);
@@ -3631,6 +3929,7 @@ VOID SetupInitialize(VOID)
     w->HitTest = HitTest;
     w->Click = Click;
     w->Key = Key;
+    w->MenuCommand = MenuCmd;
     w->Wheel = Wheel;
     w->Tick = Tick;
     w->QueryClose = QueryClose;

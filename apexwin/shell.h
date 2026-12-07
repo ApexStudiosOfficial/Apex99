@@ -484,6 +484,7 @@ VOID    ShPasteFiles(PCWSTR DestDir);
 VOID    ShFilesChanged(VOID);                         /* refresh Computer and the desktop */
 VOID    ShDesktopSelect(PCWSTR Name);
 VOID    ShConfirmDelete(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count);              /* to the Garbage Bin when it can */
+BOOLEAN ShIsKeySystemPath(PCWSTR Path);       /* Apex99: deleting it asks first (fileops.c) */
 VOID    ShConfirmDeleteEx(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count, BOOLEAN Permanent);   /* Shift+Delete */
 /* the Garbage Bin (garbage.c) */
 extern SHWINDOW GarbageWindow;
@@ -740,6 +741,7 @@ extern CHAR ShComponents[200];               /* "Paint,Browser,..." from setup.i
 BOOLEAN ShComponentInstalled(PCSTR Name);
 VOID ShHashPassword(PCSTR Folder, PCSTR Password, PCHAR Out);   /* accounts.c, 16 hex digits */
 extern CHAR ShUserName[64], ShComputerName[64];     /* from Setup (C:\ApexOS\setup.ini) */
+extern CHAR ShOwnerName[64], ShOrgName[64], ShWorkgroup[32];   /* Apex99: the registered owner, organization and workgroup */
 /* user accounts (accounts.c) */
 #define SH_MAX_ACCOUNTS 8
 typedef struct _SH_ACCOUNT {
@@ -972,6 +974,10 @@ VOID Cl99Spin(PSURFACE s, RECT r);
 VOID Cl99Fade(PSURFACE s, RECT r, ULONG A, ULONG B);
 RECT Cl99Monitor(PSURFACE s, LONG Cx, LONG Top);         /* its screen */
 VOID Cl99List(PSURFACE s, RECT r, PCSTR const *Items, int Count, int Top, int Sel, LONG RowH);
+VOID Cl99MenuBar(PSURFACE s, RECT Bar, PCSTR const *Names, int Count, int Hot, int Pressed, RECT *Out);
+VOID Cl99ScrollBar(PSURFACE s, RECT r, BOOLEAN Vertical, LONG Pos, LONG Page, LONG Total);
+VOID Cl99StatusBar(PSURFACE s, RECT r, PCSTR const *Texts, const LONG *Widths, int Count);
+VOID Cl99ToolButton(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Down);
 VOID DisplayOpenAt(int Page);                            /* 0 Background, 1 Screen Saver, 2 Colors, 3 Settings, 4 Plus! */
 extern SHWINDOW DesktopThemesWindow;
 VOID DesktopThemesInitialize(VOID);
@@ -983,6 +989,7 @@ VOID AdminToolsShow(ULONG Which);
 extern SHWINDOW SecurityWindow;
 VOID SecurityInitialize(VOID);
 BOOLEAN SecCheckNewFile(PCWSTR Path);       /* a file that just arrived: TRUE = it was a threat and is in quarantine */
+VOID ShShutDownDialog(VOID);                /* Apex99: Start > Shut Down... (logon.c) */
 VOID ShExitWindows(BOOLEAN Restart);       /* asks apps with unsaved work first */
 NTSTATUS ShSetBootResolution(ULONG Width, ULONG Height);   /* Milestone 35: EDITION.INI's Resolution= */
 VOID NotepadOpenFile(PCWSTR Path);         /* from Computer: opens it (asks to save first) */

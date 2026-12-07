@@ -328,8 +328,7 @@ VOID ShRecycleItems(PCWSTR const *Paths, ULONG Count)
         ShErrorBox(NULL, "Garbage Bin", m);
         break;
     }
-    if (done) ShPlaySound(SND_RECYCLE);
-    ShFilesChanged();
+    ShFilesChanged();                           /* (no sound: Empty Garbage Bin's is for emptying it) */
     if (GarbageWindow.Open) ShInvalidateWindow(&GarbageWindow);
 }
 
@@ -506,7 +505,7 @@ static VOID EmptyAnswer(PVOID Ctx, int Button)
     if (one >= 0) { if ((ULONG)one < ItemCount) Destroy((ULONG)one); }
     else while (ItemCount && NT_SUCCESS(Destroy(0))) { }
     Sel = -1;
-    ShPlaySound(SND_RECYCLE);
+    if (one < 0) ShPlaySound(SND_RECYCLE);      /* Empty Garbage Bin: only when it's emptied */
     Changed();
     DbgPrint("Garbage: emptied, %u left\n", ItemCount);
 }
@@ -522,8 +521,8 @@ VOID ShEmptyGarbage(PSHWINDOW Owner)
         ShUtf16ToUtf8(n, sizeof(n), leaf, (ULONG)wcslen(leaf));
         _snprintf(m, sizeof(m), "Are you sure you want to permanently delete \"%s\"?", n);
     } else _snprintf(m, sizeof(m), "Are you sure you want to permanently delete these %u items?", ItemCount);
-    static PCSTR const b[] = { "Yes", "No" };
-    ShMessageBox(Owner, ItemCount == 1 ? "Delete File" : "Delete Multiple Items", m, MB_ICON_WARNING, b, 2, 0, 1, EmptyAnswer, NULL);
+    UNREFERENCED_PARAMETER(Owner);
+    EmptyAnswer(NULL, 0);                       /* Apex99: emptied straight away, no question */
 }
 
 static VOID DeleteOne(int i)
@@ -532,7 +531,8 @@ static VOID DeleteOne(int i)
     CHAR m[240], n[160];
     PCWSTR leaf = ShLeafName(Items[i].Original);
     ShUtf16ToUtf8(n, sizeof(n), leaf, (ULONG)wcslen(leaf));
-    _snprintf(m, sizeof(m), "Are you sure you want to permanently delete this %s?\n\n%s", Items[i].Dir ? "folder" : "file", n);
+    _snprintf(m, sizeof(m), "\"%s\" was a system %s that Apex99 needs. Are you sure you want to delete it for good?", n, Items[i].Dir ? "folder" : "file");
+    if (!ShIsKeySystemPath(Items[i].Original)) { EmptyAnswer((PVOID)(ULONG_PTR)(i + 1), 0); return; }    /* Apex99: no question */
     static PCSTR const b[] = { "Yes", "No" };
     ShMessageBox(&GarbageWindow, Items[i].Dir ? "Delete Folder" : "Delete File", m, MB_ICON_WARNING, b, 2, 0, 1, EmptyAnswer,
                  (PVOID)(ULONG_PTR)(i + 1));

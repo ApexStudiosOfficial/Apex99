@@ -118,6 +118,36 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
     PUCHAR fb = Apxw.Video.FrameBuffer;
     ULONG pitch = Apxw.Video.Pitch;
     BOOLEAN swap = Apxw.Video.RedPosition == 0 && Apxw.Video.BluePosition == 16;
+    if (APXW_MAG_DOCKED && Apxw.Video.BitsPerPixel == 32) {
+        /* Apex99's Magnifier, as Windows 2000's: docked along the top, the screen below it as it is */
+        LONG dock = APXW_MAG_H, z = (LONG)Apxw.Zoom;
+        LONG vw = Apxw.Width * 100 / z, vh = (dock - 4) * 100 / z;
+        RECT below = R, view = MakeRect(Apxw.ViewX, Apxw.ViewY, vw, vh), hit;
+        if (below.top < dock) below.top = dock;
+        Apxw.Zoom = 100;
+        if (below.top < below.bottom) ApxwPresent(Src, below);
+        Apxw.Zoom = (ULONG)z;
+        if (R.top >= dock && !IntersectRect(&hit, &R, &view)) return;
+        ULONG depth = ShDepthOverride ? ShDepthOverride : ShColorDepth;
+        for (LONG y = 0; y < dock - 4; y++) {
+            PULONG dst = (PULONG)(fb + y * pitch);
+            LONG sy = MIN(Apxw.ViewY + y * 100 / z, (LONG)Src->Height - 1);
+            PULONG src = Src->Bits + sy * Src->Stride;
+            for (LONG x = 0; x < Apxw.Width; x++) {
+                ULONG c = src[MIN(Apxw.ViewX + x * 100 / z, (LONG)Src->Width - 1)];
+                if (depth <= 256) c = ShReduceColor(c, x, y);
+                else if (ShNightLight || Apxw.Filter) c = ShadeColor(c, ShNightLight, Apxw.Filter);
+                dst[x] = swap ? (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16) : c;
+            }
+        }
+        static const ULONG edge[4] = { 0xFFD4D0C8, 0xFFFFFFFF, 0xFF808080, 0xFF404040 };      /* the dock's raised bottom edge */
+        for (LONG k = 0; k < 4; k++) {
+            PULONG dst = (PULONG)(fb + (dock - 4 + k) * pitch);
+            for (LONG x = 0; x < Apxw.Width; x++) dst[x] = edge[k];
+        }
+        VidUpdate(0, 0, Apxw.Width, dock);
+        return;
+    }
     if ((Apxw.Scale > 100 || Apxw.Zoom > 100) && Apxw.Video.BitsPerPixel == 32) {
         ULONG z = Apxw.Zoom > 100 ? Apxw.Zoom : 100;
         PresentScaled(Src, R, fb, pitch, swap, Apxw.Scale * z / 100, z > 100 ? Apxw.ViewX : 0, z > 100 ? Apxw.ViewY : 0);

@@ -20,8 +20,8 @@ static SHWINDOW KeepWindow;
 #define WHITE  RGB(255, 255, 255)
 #define SHADOW RGB(128, 128, 128)
 
-enum { P_BACK, P_SAVER, P_COLORS, P_SETTINGS, P_PLUS, P_COUNT };
-static PCSTR const TabNames[P_COUNT] = { "Background", "Screen Saver", "Colors", "Settings", "Plus!" };
+enum { P_BACK, P_SAVER, P_COLORS, P_SETTINGS, P_COUNT, P_PLUS };      /* Apex99: no Plus! tab */
+static PCSTR const TabNames[P_COUNT] = { "Background", "Screen Saver", "Colors", "Settings" };
 
 enum {
     DS_TAB = EL_FIRST,                      /* + page */
@@ -428,7 +428,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDraw(s, Apxw.FontUi, (g.left + g.right - tw) / 2, ar.bottom + 18, at, BLACK);
         PCSTR note = Modes.AtStartup ? "This display changes its screen area when Apex99 starts: pick one, then restart."
                    : !Modes.CanChange ? "This display adapter can't change its screen area while Apex99 is running." : NULL;
-        if (note) ShDrawWrapped(s, Apxw.FontUi, p.left + 12, p.top + 290, p.right - p.left - 24, note, BLACK, 2);
+        CHAR follow[64];
+        BOOLEAN ga = ShProductInstalled("Apex Guest Additions");
+        _snprintf(follow, sizeof(follow), ga ? "Follow the size of the %s window" : "Follow the %s window (needs Guest Additions)", VidHostName());
+        RECT fo = OptRect(c, 0);
+        Cl99CheckLabel(s, fo.left, p.top + 284, follow, ShAutoResize && ga, ga);
+        if (note) ShDrawWrapped(s, Apxw.FontUi, p.left + 12, p.top + 320, p.right - p.left - 24, note, BLACK, 2);
         break;
     }
     case P_PLUS: {
@@ -479,6 +484,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     case P_SETTINGS:
         r = DepthRect(c); if (PtInRect(&r, x, y)) return DS_DEPTH;
         r = AreaRect(c); r.top -= 6; r.bottom += 4; if (PtInRect(&r, x, y)) return DS_AREA;
+        r = Cl99CheckLabel(NULL, OptRect(c, 0).left, PageRect(c).top + 284, "Follow the size of the VirtualBox window", FALSE, TRUE);
+        if (PtInRect(&r, x, y)) return DS_FOLLOW;
         break;
     case P_PLUS:
         for (int i = 0; i < 3; i++) {

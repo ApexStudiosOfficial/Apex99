@@ -162,6 +162,7 @@ static ULONGLONG LastClickTime;
 static int IconSelected = -1;              /* desktop icon index */
 static BOOLEAN FromDisc;                    /* running from the ApexOS disc (Setup is offered) */
 CHAR ShUserName[64], ShComputerName[64] = "APEXOS-PC";
+CHAR ShOwnerName[64], ShOrgName[64], ShWorkgroup[32] = "WORKGROUP";
 static BOOLEAN ShiftDown, CtrlDown, AltDown, CapsLock, RightCtrlDown, WinDown, WinCombo;
 ULONG ShModifiers(VOID) { return (ShiftDown ? SH_MOD_SHIFT : 0) | (CtrlDown ? SH_MOD_CTRL : 0) | (AltDown ? SH_MOD_ALT : 0); }
 BOOLEAN ShSetupMode;                         /* the Setup environment: no taskbar, desktop or Start menu */
@@ -560,7 +561,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "Scale") && v >= 100 && v <= 300 && v % 25 == 0) ShDisplayScale = v;
         else if (!_stricmp(buf, "Colors") && ShColorDepthValid(v)) ShColorDepth = v;
         else if (!_stricmp(buf, "Height") && v >= 480 && v <= 4096) ShSavedResH = v;
-        else if (!_stricmp(buf, "Accelerate3D")) ShAccelerate3d = v != 0;
+        else if (!_stricmp(buf, "Accelerate3D")) ShAccelerate3d = FALSE;        /* Apex99: no 3D desktop */
         else if (!_stricmp(buf, "PointerSpeed") && v >= 1 && v <= 20) ShPointerSpeed = (LONG)v;
         else if (!_stricmp(buf, "PointerPrecision")) ShPointerPrecision = v != 0;
         else if (!_stricmp(buf, "SwapButtons")) ShSwapButtons = v != 0;
@@ -579,7 +580,7 @@ static VOID ShLoadSettingsFile(VOID)
                 ShGadgetX[g] = xy[0]; ShGadgetY[g] = xy[1];
             }
         }
-        else if (!_stricmp(buf, "Animations")) ShAnimations = v != 0;
+        else if (!_stricmp(buf, "Animations")) ShAnimations = FALSE;            /* Apex99: windows aren't animated */
         else if (!_stricmp(buf, "ShowHidden")) ShShowHiddenFiles = v != 0;
         else if (!_stricmp(buf, "ShowSuperHidden")) ShShowSuperHidden = v != 0;
         else if (!_stricmp(buf, "FullPathTitle")) ShFullPathTitle = v != 0;
@@ -593,8 +594,8 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "Location")) ShTaskbar.Top = v == 1;
         else if (!_stricmp(buf, "Clock")) ShTaskbar.Clock = v != 0;
         else if (!_stricmp(buf, "VolumeIcon")) ShTaskbar.Speaker = v != 0;
-        else if (!_stricmp(buf, "ShowDesktopButton")) ShTaskbar.ShowDesktop = v != 0;
-        else if (!_stricmp(buf, "StartMenu") && v <= SMS_CLASSIC) ShTaskbar.MenuStyle = (UCHAR)v;
+        else if (!_stricmp(buf, "ShowDesktopButton")) ShTaskbar.ShowDesktop = FALSE;      /* Apex99: none */
+        else if (!_stricmp(buf, "StartMenu") && v <= SMS_CLASSIC) ShTaskbar.MenuStyle = SMS_DEFAULT;      /* Apex99: Classic, always */
         else if (!ShScreenSaverSetting(buf, eq + 1) && !ShAppearanceSetting(buf, eq + 1) && !ShStartMenuSetting(buf, eq + 1) &&
                  !ShVdSetting(buf, eq + 1) && !ShAccessSetting(buf, eq + 1))
             ShSoundSetting(buf, eq + 1);
@@ -678,6 +679,9 @@ static VOID ShLoadIdentity(VOID)
         else if (!_stricmp(b, "ProductKey")) ShEdition = ShCheckProductKey(eq + 1);
         else if (!_stricmp(b, "Components")) strncpy(ShComponents, eq + 1, sizeof(ShComponents) - 1);
         else if (!_stricmp(b, "FirstBoot")) ShFirstBoot = eq[1] == '1';
+        else if (!_stricmp(b, "RegisteredOwner")) strncpy(ShOwnerName, eq + 1, sizeof(ShOwnerName) - 1);
+        else if (!_stricmp(b, "RegisteredOrganization")) strncpy(ShOrgName, eq + 1, sizeof(ShOrgName) - 1);
+        else if (!_stricmp(b, "Workgroup") && eq[1]) strncpy(ShWorkgroup, eq + 1, sizeof(ShWorkgroup) - 1);
     }
     ExFreePool(data);
 }
@@ -946,7 +950,7 @@ VOID ShRegisterWindow(PSHWINDOW w)
 }
 
 /* ------------------------------------------------------------ taskbar geometry (Taskbar Properties) */
-SH_TASKBAR_SETTINGS ShTaskbar = { FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, 0, TBC_NEVER };   /* Apex99: always small, never combined (Windows 2000's) */
+SH_TASKBAR_SETTINGS ShTaskbar = { FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, 0, TBC_NEVER };   /* Apex99: always small, never combined (Windows 2000's) */
 static LONG TbShown = 40;                   /* pixels of the taskbar on screen (auto-hide slides it) */
 static ULONGLONG TbLeaveTick;
 
@@ -956,8 +960,9 @@ static LONG TbY(VOID) { return ShTaskbar.Top ? TbShown - TbH() : H - TbShown; }
 RECT ShWorkArea(VOID)
 {
     if (ShSetupMode) return MakeRect(0, 0, W, H);
-    if (ShTaskbar.AutoHide) return MakeRect(0, 0, W, H);
-    return ShTaskbar.Top ? MakeRect(0, TbH(), W, H - TbH()) : MakeRect(0, 0, W, H - TbH());
+    LONG top = APXW_MAG_DOCKED ? APXW_MAG_H : 0;           /* Apex99: the docked Magnifier's half */
+    if (ShTaskbar.AutoHide) return MakeRect(0, top, W, H - top);
+    return ShTaskbar.Top ? MakeRect(0, MAX(top, TbH()), W, H - MAX(top, TbH())) : MakeRect(0, top, W, H - TbH() - top);
 }
 
 /* Windows 7-style window animations (below) */
@@ -965,7 +970,7 @@ enum { ANIM_OPEN = 1, ANIM_CLOSE, ANIM_MIN, ANIM_RESTORE };
 static BOOLEAN AnimCapture(PSHWINDOW w);
 static VOID AnimStart(PSHWINDOW w, int Kind);
 static PSHWINDOW AnimHide;                   /* the window the animation draws instead */
-BOOLEAN ShAnimations = TRUE;                 /* "Animate windows when opening, closing and minimizing" */
+BOOLEAN ShAnimations = FALSE;                /* Apex99: never (Windows 2000 just showed them) */
 BOOLEAN ShShowHiddenFiles, ShShowSuperHidden, ShFullPathTitle;   /* Apex99: Folder Options (explorer.c) */
 BOOLEAN ShAccelerate3d;                      /* the desktop on the host's GPU (experimental) */
 LONG ShPointerSpeed = 10;                     /* Mouse settings: 1-20 */
@@ -1761,7 +1766,7 @@ static VOID HwCursorSync(VOID)
         VidDefineCursor(c->Bits, (ULONG)c->Width, (ULONG)c->Height, (ULONG)c->HotX, (ULONG)c->HotY);
         HwCursorImage = c;
     }
-    if (Apxw.Zoom > 100) {                               /* Magnifier: where the pointer is on the enlarged picture */
+    if (Apxw.Zoom > 100 && !APXW_MAG_DOCKED) {           /* Magnifier: where the pointer is on the enlarged picture */
         LONG f = (LONG)(Apxw.Scale * Apxw.Zoom / 100);
         VidMoveCursor((ShMouseX - Apxw.ViewX) * f / 100, (ShMouseY - Apxw.ViewY) * f / 100, CursorVisible);
     } else
@@ -3423,7 +3428,7 @@ static ULONG DeskSelectedPaths(WCHAR (*Buf)[260], PCWSTR *Ptrs, ULONG Max)
 }
 
 /* "Try ApexOS without installing": from the Setup environment to the desktop */
-static BOOLEAN SavedAnimations = TRUE, InSetupLook;
+static BOOLEAN SavedAnimations = FALSE, InSetupLook;
 static VOID SetupLook(BOOLEAN On)
 {
     if (On) {
@@ -3546,23 +3551,11 @@ static VOID DesktopPaste(VOID)
     ShPasteFiles(dir);
 }
 
-static VOID ShutDownDialogAnswer(PVOID Ctx, int Button)
-{
-    UNREFERENCED_PARAMETER(Ctx);
-    if (Button == 0) DoShutdown();
-    else if (Button == 1) DoRestart();
-}
 
 /* Alt+F4 on the desktop, like Windows */
 extern SHWINDOW MsgBoxWindow;
 static BOOLEAN MsgBoxOpen(VOID) { return MsgBoxWindow.Open; }
 
-static VOID ShutDownDialog(VOID)
-{
-    static PCSTR const b[] = { "Shut down", "Restart", "Cancel" };
-    ShMessageBox(NULL, "Shut Down Apex99", "What do you want the computer to do?\n\nAny unsaved work in open "
-                 "programs will be asked about first.", MB_ICON_QUESTION, b, 3, 0, 2, ShutDownDialogAnswer, NULL);
-}
 
 static VOID DesktopCommand(int Cmd)
 {
@@ -4244,7 +4237,6 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
         if (NfKey(&ev)) { InvalidateNetFly(); return; }
     }
     if (WinDown && CtrlDown && !ShSetupMode && ShVdKey(code, e0, ShiftDown)) { WinCombo = TRUE; return; }   /* virtual desktops (Milestone 36) */
-    if (WinDown && CtrlDown && code == 0x1C) { WinCombo = TRUE; ShSetNarrator(!ShNarratorOn); return; }     /* Win+Ctrl+Enter: Narrator (Milestone 37) */
     if (WinDown && ShAccessKey(code, e0, CtrlDown, ShiftDown)) { WinCombo = TRUE; return; }                   /* Magnifier and the rest */
     if (((code == 0x37 && e0) || code == 0x54) && AltDown && ShiftDown) { ShToggleHighContrast(); return; }  /* Left Alt+Left Shift+PrtScn: high contrast (Alt makes PrtScn SysRq, 0x54) */
     if (WinDown && ShSetupMode) { WinCombo = TRUE; return; }   /* the Setup environment isn't the desktop: no Win+E, Win+R, Win+D, Win+L... (Milestone 38) */
@@ -4297,7 +4289,7 @@ static VOID HandleKey(PKEYBOARD_INPUT_DATA k)
     if (AltDown && code == 0x3E && !e0) {                /* Alt+F4 closes the active window; on the desktop, shut down */
         PSHWINDOW top = TopWindow();
         if (top && !DesktopFocused) ShRequestClose(top);
-        else if (!MsgBoxOpen()) ShutDownDialog();
+        else if (!MsgBoxOpen()) ShShutDownDialog();
         return;
     }
     if (MenuOpen) {                                      /* typing searches; arrows and Enter pick */
@@ -4662,7 +4654,7 @@ static VOID UpdateDrag(VOID)
         LONG wy = CLAMP(ShMouseY - DragDY, dwa.top, dwa.bottom - TITLE_H);
         if (wx != w->Rect.left || wy != w->Rect.top) SetWindowRect(w, MakeRect(wx, wy, ww, wh));
         /* Aero Snap: touch the left or right edge for half the screen, the top to maximize */
-        int kind = w->FixedSize ? 0 : ShMouseX <= 0 ? 1 : ShMouseX >= W - 1 ? 2 : ShMouseY <= 0 ? 3 : 0;
+        int kind = 0;                           /* Apex99: no snapping to the edges (Windows 2000 had none) */
         if (kind != SnapKind) {
             if (SnapKind) ShInvalidate(SnapPreview);
             SnapKind = kind;
@@ -4954,6 +4946,8 @@ VOID ShApplyTaskbar(VOID)
 {
     ShTaskbar.Small = TRUE;                 /* Apex99: small icons, never combined, whatever a file says */
     ShTaskbar.Combine = TBC_NEVER;
+    ShTaskbar.ShowDesktop = FALSE;          /* no "Show desktop" button at the end */
+    ShTaskbar.MenuStyle = SMS_DEFAULT;      /* the Start menu is the Classic one, always */
     TbShown = TbH();
     TbLeaveTick = KeQueryTickCount();
     RECT wa = ShWorkArea();

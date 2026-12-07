@@ -394,6 +394,25 @@ static VOID DeleteAnswer(PVOID Ctx, int Button)
 
 VOID ShConfirmDelete(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count) { ShConfirmDeleteEx(Owner, Paths, Count, FALSE); }
 
+/* Apex99: a file Apex99 needs to start or run - in \ApexOS, the boot folders at a drive's root, the start-up files.
+   Deleting anything else just happens (no question); one of these asks first. */
+BOOLEAN ShIsKeySystemPath(PCWSTR Path)
+{
+    WCHAR up[260];
+    ULONG n = 0;
+    for (; Path[n] && n < 259; n++) up[n] = Path[n] >= 'a' && Path[n] <= 'z' ? (WCHAR)(Path[n] - 32) : Path[n];
+    up[n] = 0;
+    PCWSTR p = up;
+    if (n >= 3 && up[1] == ':' && up[2] == '\\') p = up + 3;          /* the part after "C:\" */
+    else if (!_wcsnicmp(up, L"\\SYSTEMROOT", 11)) return TRUE;
+    static const PCWSTR roots[] = { L"APEXOS", L"BOOT", L"EFI", L"APXLDR.BIN", L"BOOTMGR" };
+    for (ULONG i = 0; i < ARRAYSIZE(roots); i++) {
+        SIZE_T k = wcslen(roots[i]);
+        if (!_wcsnicmp(p, roots[i], k) && (p[k] == 0 || p[k] == '\\')) return TRUE;
+    }
+    return FALSE;
+}
+
 VOID ShConfirmDeleteEx(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count, BOOLEAN Permanent)
 {
     if (!Count) return;
@@ -401,16 +420,19 @@ VOID ShConfirmDeleteEx(PSHWINDOW Owner, PCWSTR const *Paths, ULONG Count, BOOLEA
     for (ULONG i = 0; i < Count && bin; i++) if (!ShCanRecycle(Paths[i])) bin = FALSE;
     DelCount = MIN(Count, (ULONG)FO_MAX_ITEMS);
     for (ULONG i = 0; i < DelCount; i++) { wcsncpy(DelPaths[i], Paths[i], 259); DelPaths[i][259] = 0; }
+    BOOLEAN key = FALSE;
+    for (ULONG i = 0; i < DelCount; i++) if (ShIsKeySystemPath(DelPaths[i])) key = TRUE;
+    if (!key) { DeleteAnswer((PVOID)(ULONG_PTR)(bin ? FO_RECYCLE : FO_DELETE), 0); return; }     /* Apex99: no question */
     CHAR m[400], n[200];
     BOOLEAN dir = IsDirectory(Paths[0]);
     PCSTR title = DelCount > 1 ? "Delete Multiple Items" : dir ? "Delete Folder" : "Delete File";
-    if (DelCount > 1) _snprintf(m, sizeof(m), bin ? "Are you sure you want to move these %u items to the Garbage Bin?"
-                                                   : "Are you sure you want to permanently delete these %u items?", DelCount);
+    if (DelCount > 1) _snprintf(m, sizeof(m), "Some of these %u items are system files that Apex99 needs to start and run. "
+                                "Deleting them can stop Apex99 from working.\n\nAre you sure you want to %s?", DelCount,
+                                bin ? "move them to the Garbage Bin" : "delete them");
     else {
         ToUtf8(n, sizeof(n), ShLeafName(Paths[0]));
-        if (bin) _snprintf(m, sizeof(m), "Are you sure you want to move this %s to the Garbage Bin?\n\n%s", dir ? "folder" : "file", n);
-        else _snprintf(m, sizeof(m), "Are you sure you want to permanently delete this %s?\n\n%s%s", dir ? "folder" : "file", n,
-                       dir ? "\n\nEverything inside it is deleted too." : "");
+        _snprintf(m, sizeof(m), "\"%s\" is a system %s that Apex99 needs to start and run. Deleting it can stop Apex99 from "
+                  "working.\n\nAre you sure you want to %s?", n, dir ? "folder" : "file", bin ? "move it to the Garbage Bin" : "delete it");
     }
     static PCSTR const b[] = { "Yes", "No" };
     ShMessageBox(Owner, title, m, MB_ICON_WARNING, b, 2, 0, 1, DeleteAnswer, (PVOID)(ULONG_PTR)(bin ? FO_RECYCLE : FO_DELETE));
@@ -1166,8 +1188,7 @@ VOID ShFileOpsTick(VOID)
         if (wasOpen) ShCloseWindow(w);
         ShFilesChanged();
         if (!cancelled) {
-            if (op == FO_DELETE) ShPlaySound(SND_RECYCLE);
-            else if (took > 4000) ShPlaySound(SND_NOTIFY);
+            if (took > 4000 && op != FO_DELETE && op != FO_RECYCLE) ShPlaySound(SND_NOTIFY);   /* (Empty Garbage Bin: only when it's emptied) */
         }
         return;
     }

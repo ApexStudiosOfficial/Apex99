@@ -659,12 +659,10 @@ static BOOLEAN C9Activate(RECT m, int l, int i)
         case C9_HELP: ShCloseStartMenu(); ShLaunchProgram(ShFindProgram("msinfo32.exe")); break;
         case C9_RUN: ShCloseStartMenu(); ShShowRunDialog(); break;
         case C9_LOGOFF: ShCloseStartMenu(); ShPowerCommand(SM_CMD_LOGOFF); break;
-        case C9_SHUTDOWN: {
-            C9Layout(m);
-            RECT r = C9ItemRect(0, i);
-            SmPowerMenu(r.right - 4, r.top);
+        case C9_SHUTDOWN:                    /* Apex99: the Shut Down window, as Windows 2000 had it */
+            ShCloseStartMenu();
+            ShShutDownDialog();
             break;
-        }
         }
         return TRUE;
     }

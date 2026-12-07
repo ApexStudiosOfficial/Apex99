@@ -19,6 +19,7 @@
 #define SCHEME_METRO15  8                   /* Apex Plus's */
 #define SRC_NONE        3                   /* "(None)" */
 #define IsFileScheme(i) ((i) < SCHEME_COUNT && (i) != SRC_NONE)
+#define SRC_CUSTOM      12                  /* Apex99: a .WAV of your own choosing (Custom[event]) */
 
 typedef struct _SND_EVENT {
     PCSTR Name;                 /* shown in the Sound window */
@@ -74,15 +75,33 @@ static ULONG Volume = 90;                   /* percent */
 static BOOLEAN Muted;
 
 static struct { PVOID Data; ULONG Size; BOOLEAN Tried; } Cache[SCHEME_COUNT][SND_COUNT];
+static WCHAR Custom[SND_COUNT][128];        /* SRC_CUSTOM's file, per event */
+static struct { PVOID Data; ULONG Size; BOOLEAN Tried; } CustomCache[SND_COUNT];
 
 /* ------------------------------------------------------------ engine */
 static VOID ApplySchemeToMap(ULONG Scheme, UCHAR *Out)
 {
     for (ULONG i = 0; i < SND_COUNT; i++) Out[i] = (UCHAR)(IsFileScheme(Scheme) ? Scheme : SRC_NONE);
+    /* Apex99's own scheme, like Windows 2000's: the windows themselves make no sound (they can be given one) */
+    if (Scheme == SCHEME_FLUENT) {
+        static const UCHAR quiet[] = { SND_OPEN, SND_CLOSE, SND_MINIMIZE, SND_MAXIMIZE, SND_MENU, SND_RESTORE };
+        for (ULONG k = 0; k < ARRAYSIZE(quiet); k++) Out[quiet[k]] = SRC_NONE;
+    }
 }
 
 static BOOLEAN LoadSound(ULONG Src, ULONG Ev, PVOID *Data, PULONG Size)
 {
+    if (Src == SRC_CUSTOM && Ev < SND_COUNT) {
+        if (!CustomCache[Ev].Tried) {
+            CustomCache[Ev].Tried = TRUE;
+            PVOID d;
+            ULONG n;
+            if (Custom[Ev][0] && NT_SUCCESS(IoReadWholeFile(Custom[Ev], &d, &n))) { CustomCache[Ev].Data = d; CustomCache[Ev].Size = n; }
+        }
+        *Data = CustomCache[Ev].Data;
+        *Size = CustomCache[Ev].Size;
+        return *Data != NULL;
+    }
     if (!IsFileScheme(Src) || Ev >= SND_COUNT) return FALSE;
     if (!SchemeOffered(Src)) return FALSE;          /* not looked for (or remembered missing) until Apex Plus is there */
     if (!Cache[Src][Ev].Tried) {
@@ -171,6 +190,7 @@ static ULONG MatchingScheme(const UCHAR *M)
         for (ULONG i = 0; i < SND_COUNT && same; i++) {
             if (i == SND_STARTUP) continue;
             /* an event the scheme has no file for counts as silent either way */
+            if (M[i] == SRC_CUSTOM) { same = FALSE; break; }
             BOOLEAN a = M[i] != SRC_NONE && HasSound(M[i], i), b = ref[i] != SRC_NONE && HasSound(ref[i], i);
             same = a == b && (!a || M[i] == ref[i]);
         }
@@ -186,7 +206,17 @@ BOOLEAN ShSoundSetting(PCSTR Key, PCSTR Value)
     for (PCSTR q = Value; *q >= '0' && *q <= '9'; q++) v = v * 10 + (*q - '0');
     if (!_stricmp(Key, "SoundScheme")) { SchemeBase = MIN(v, (ULONG)SCHEME_COUNT - 1); ApplySchemeToMap(SchemeBase, Map); }
     else if (!_stricmp(Key, "SoundMap")) {          /* one digit per event, after SoundScheme */
-        for (ULONG i = 0; i < SND_COUNT && Value[i] >= '0' && Value[i] < '0' + SCHEME_COUNT; i++) Map[i] = (UCHAR)(Value[i] - '0');
+        for (ULONG i = 0; i < SND_COUNT && Value[i] >= '0' && Value[i] <= '0' + SRC_CUSTOM; i++) Map[i] = (UCHAR)(Value[i] - '0');
+    }
+    else if (!_strnicmp(Key, "SoundFile", 9)) {       /* SoundFile<event>=path, for SRC_CUSTOM */
+        ULONG ev = 0;
+        for (PCSTR q = Key + 9; *q >= '0' && *q <= '9'; q++) ev = ev * 10 + (*q - '0');
+        if (ev < SND_COUNT) {
+            ULONG n = 0;
+            for (PCSTR q = Value; *q && n + 1 < ARRAYSIZE(Custom[ev]); q++) Custom[ev][n++] = (WCHAR)(UCHAR)*q;
+            Custom[ev][n] = 0;
+            CustomCache[ev].Tried = FALSE;
+        }
     }
     else if (!_stricmp(Key, "StartupSound")) StartupSound = v != 0;
     else if (!_stricmp(Key, "Volume")) Volume = MIN(v, 100u);
@@ -201,9 +231,16 @@ ULONG ShSoundWriteSettings(PCHAR Out, ULONG Size)
     for (ULONG i = 0; i < SND_COUNT; i++) map[i] = (CHAR)('0' + Map[i]);
     map[SND_COUNT] = 0;
     ULONG m = MatchingScheme(Map);
-    return (ULONG)_snprintf(Out, Size, "[Sounds]\r\nSoundScheme=%u\r\nSchemeName=%s\r\nSoundMap=%s\r\nStartupSound=%u\r\n"
+    ULONG n = (ULONG)_snprintf(Out, Size, "[Sounds]\r\nSoundScheme=%u\r\nSchemeName=%s\r\nSoundMap=%s\r\nStartupSound=%u\r\n"
                             "Volume=%u\r\nMute=%u\r\n", SchemeBase, m < SCHEME_COUNT ? Schemes[m].Name : "modified", map,
                             StartupSound ? 1 : 0, Volume, Muted ? 1 : 0);
+    for (ULONG i = 0; i < SND_COUNT && n < Size; i++)
+        if (Map[i] == SRC_CUSTOM && Custom[i][0]) {
+            CHAR p[200];
+            ShUtf16ToUtf8(p, sizeof(p), Custom[i], (ULONG)wcslen(Custom[i]));
+            n += (ULONG)_snprintf(Out + n, Size - n, "SoundFile%u=%s\r\n", i, p);
+        }
+    return n;
 }
 
 /* call after settings.ini was read and the wave device opened */
@@ -265,141 +302,253 @@ VOID ShDrawCombo(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Hot, BOOLEAN Enabled)
     for (LONG i = 0; i < 4; i++) GdiFillRect(s, MakeRect(ax + i, ay + i, 7 - 2 * i, 1), Enabled ? RGB(60, 60, 60) : RGB(160, 160, 160));
 }
 
-/* ================================================================ the Sound window */
+/* ================================================================ Sounds and Multimedia Properties
+ * Windows 2000's: three tabs. Sounds - the events (a speaker beside each that has a sound), the Name of the
+ * selected one's sound with Browse... and a play button, the Scheme, and the Sound Volume with "Show volume
+ * control on the taskbar". Audio - the playback and recording devices. Hardware - the sound devices. */
 SHWINDOW SoundsWindow;
 
+#define FACE   ShY2kFace
+#define BLACK  RGB(0, 0, 0)
+#define WHITE  RGB(255, 255, 255)
+#define SHADOW RGB(128, 128, 128)
+
+enum { SM_SOUNDS, SM_AUDIO, SM_HARDWARE, SM_COUNT };
+static PCSTR const TabNames[SM_COUNT] = { "Sounds", "Audio", "Hardware" };
 enum {
-    EL_SCHEME = EL_FIRST, EL_SOUNDCOMBO, EL_TEST, EL_STARTUPCK, EL_VOLUME, EL_MUTE, EL_OK, EL_CANCEL, EL_APPLY,
-    EL_EVENT = 40,              /* + event */
+    EL_TAB = EL_FIRST, EL_SCHEME = EL_FIRST + 8, EL_NAME, EL_BROWSE, EL_TEST, EL_VOLUME, EL_TRAY, EL_OK, EL_CANCEL, EL_APPLY,
+    EL_LIST, EL_DEVPROPS,
 };
-enum { CMD_SCHEME = 100, CMD_SOURCE = 200 };
+enum { CMD_SCHEME = 100, CMD_FILE = 200 };
 
-#define ROW_H   18
-
+#define ROW_H 17
+static int Page;
 static UCHAR Pending[SND_COUNT];
+static WCHAR PendingCustom[SND_COUNT][128];
 static ULONG PendingBase;
-static BOOLEAN PendingStartup, Dirty;
+static BOOLEAN PendingTray, Dirty;
 static ULONG SelEvent = SND_CRITICAL;
+static LONG ListTop;                        /* the first row shown */
+static PVOID PreviewData;                   /* a file played from the window, kept while it plays */
 
-static RECT SchemeRect(RECT c) { return MakeRect(c.left + 16, c.top + 82, 260, 26); }
-#define LIST_ROWS 20            /* 17 events and 3 headings */
-static RECT ListRect(RECT c) { return (RECT){ c.left + 16, c.top + 128, c.right - 16, c.top + 128 + LIST_ROWS * ROW_H + 4 }; }
-static LONG RowY(RECT c, ULONG Ev)
+/* the files the Name list offers: the .WAVs in MEDIA\APEX99 */
+#define MAX_FILES 40
+static WCHAR Files[MAX_FILES][24];
+static CHAR FileLabels[MAX_FILES][24];
+static ULONG FileCount;
+
+static VOID ListFiles(VOID)
 {
-    /* event rows plus one heading row before each group */
-    LONG row = 0;
+    FileCount = 0;
+    HANDLE h;
+    if (!NT_SUCCESS(ZwOpenFile(&h, MEDIA_DIR L"APEX99", FILE_DIRECTORY_FILE))) return;
+    UCHAR buf[2048];
+    ULONG got;
+    BOOLEAN restart = TRUE;
+    while (FileCount < MAX_FILES && NT_SUCCESS(ZwQueryDirectoryFile(h, buf, sizeof(buf), FALSE, restart, &got))) {
+        restart = FALSE;
+        for (PFILE_DIRECTORY_INFORMATION d = (PVOID)buf; FileCount < MAX_FILES; d = (PVOID)((PUCHAR)d + d->NextEntryOffset)) {
+            ULONG n = MIN(d->FileNameLength / 2, 23u);
+            if (n > 4 && !_wcsnicmp(d->FileName + n - 4, L".WAV", 4) && !(d->FileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                memcpy(Files[FileCount], d->FileName, n * 2);
+                Files[FileCount][n] = 0;
+                for (ULONG k = 0; k <= n; k++) {
+                    WCHAR c = Files[FileCount][k];
+                    FileLabels[FileCount][k] = (CHAR)(c >= 'A' && c <= 'Z' ? c + 32 : c);
+                }
+                FileCount++;
+            }
+            if (!d->NextEntryOffset) break;
+        }
+    }
+    ZwClose(h);
+}
+
+/* the selected event's sound, as the Name box shows it */
+static PCSTR NameOf(ULONG Ev)
+{
+    static CHAR b[64];
+    if (Pending[Ev] == SRC_CUSTOM && PendingCustom[Ev][0]) {
+        PCWSTR leaf = wcsrchr(PendingCustom[Ev], L'\\');
+        leaf = leaf ? leaf + 1 : PendingCustom[Ev];
+        ShUtf16ToUtf8(b, sizeof(b), leaf, (ULONG)wcslen(leaf));
+        for (PCHAR q = b; *q; q++) if (*q >= 'A' && *q <= 'Z') *q += 32;
+        return b;
+    }
+    if (Pending[Ev] != SRC_NONE && HasSound(Pending[Ev], Ev)) {
+        CHAR f[24];
+        ShUtf16ToUtf8(f, sizeof(f), Events[Ev].File, (ULONG)wcslen(Events[Ev].File));
+        for (PCHAR q = f; *q; q++) if (*q >= 'A' && *q <= 'Z') *q += 32;
+        _snprintf(b, sizeof(b), "%s.wav", f);
+        return b;
+    }
+    return "(None)";
+}
+static BOOLEAN HasPending(ULONG Ev) { return Pending[Ev] == SRC_CUSTOM ? PendingCustom[Ev][0] != 0 : Pending[Ev] != SRC_NONE && HasSound(Pending[Ev], Ev); }
+
+static VOID PlayPending(ULONG Ev)
+{
+    if (Pending[Ev] != SRC_CUSTOM) { if (Pending[Ev] != SRC_NONE) PlayFrom(Pending[Ev], Ev); return; }
+    PVOID d;
+    ULONG n;
+    if (Muted || !Apxw.WaveDevice || !NT_SUCCESS(IoReadWholeFile(PendingCustom[Ev], &d, &n))) return;
+    if (PreviewData) ExFreePool(PreviewData);
+    PreviewData = d;
+    ApxwPlaySound(d, n, 256);
+}
+
+/* the rows: a heading before each group, then its events */
+static int RowCount(VOID) { int n = 0; for (ULONG i = 0; i < LISTED; i++) n += Events[Order[i]].Group ? 2 : 1; return n; }
+static int RowOf(ULONG Ev)
+{
+    int row = 0;
     ULONG pos = PosOf(Ev);
     for (ULONG i = 0; i <= pos; i++) { if (Events[Order[i]].Group) row++; if (i < pos) row++; }
-    return ListRect(c).top + 2 + row * ROW_H;
-}
-static RECT EventRect(RECT c, ULONG Ev) { RECT l = ListRect(c); return MakeRect(l.left + 2, RowY(c, Ev), l.right - l.left - 4, ROW_H); }
-static LONG BelowList(RECT c) { return ListRect(c).bottom + 12; }
-static RECT StartupRect(RECT c) { return MakeRect(c.left + 16, BelowList(c), 220, 18); }
-static RECT SoundComboRect(RECT c) { return MakeRect(c.left + 76, BelowList(c) + 28, 230, 26); }
-static RECT TestRect(RECT c) { return MakeRect(c.left + 316, BelowList(c) + 28, 84, 26); }
-static RECT VolTrack(RECT c) { return (RECT){ c.left + 120, BelowList(c) + 84, c.right - 120, BelowList(c) + 88 }; }
-static RECT VolHit(RECT c) { RECT t = VolTrack(c); return (RECT){ t.left - 8, t.top - 12, t.right + 8, t.bottom + 12 }; }
-static RECT MuteRect(RECT c) { return MakeRect(c.right - 92, BelowList(c) + 77, 76, 18); }
-static RECT ButtonRect(RECT c, int Id)
-{
-    LONG x = c.right - 12 - (EL_APPLY - Id + 1) * 88;
-    return MakeRect(x + 4, c.bottom - 38, 80, 26);
+    return row;
 }
 
-static PCSTR SourceName(ULONG Src) { return !IsFileScheme(Src) ? "(None)" : Schemes[Src].Name; }
+static RECT PageRect(RECT c) { return (RECT){ c.left + 7, c.top + 27, c.right - 7, c.bottom - 40 }; }
+static RECT ListRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 10, p.top + 28, p.right - p.left - 20, 9 * ROW_H + 4); }
+#define LIST_VIS 9
+static RECT NameRect(RECT c) { RECT l = ListRect(c); return MakeRect(l.left, l.bottom + 24, 190, 21); }
+static RECT BrowseRect(RECT c) { RECT n = NameRect(c); return MakeRect(n.right + 8, n.top - 1, 75, 23); }
+static RECT TestRect(RECT c) { RECT l = ListRect(c); return MakeRect(l.right - 26, l.bottom + 23, 26, 23); }
+static RECT SchemeRect(RECT c) { RECT l = ListRect(c); return MakeRect(l.left, l.bottom + 70, l.right - l.left, 21); }
+static RECT VolGroup(RECT c) { RECT l = ListRect(c); return MakeRect(l.left, l.bottom + 108, l.right - l.left, 76); }
+static RECT VolTrack(RECT c) { RECT g = VolGroup(c); return MakeRect(g.left + 70, g.top + 16, g.right - g.left - 120, 22); }
+static RECT TrayRect(RECT c) { RECT g = VolGroup(c); return MakeRect(g.left + 12, g.top + 50, 0, 0); }
+static RECT ButtonRect(RECT c, int Id) { return MakeRect(c.right - 7 - (EL_APPLY - Id + 1) * 81 + 6, c.bottom - 32, 75, 23); }
+static RECT DevListRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 10, p.top + 28, p.right - p.left - 20, 96); }
+static RECT DevPropsRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.right - 10 - 75, p.bottom - 34, 75, 23); }
+
+static VOID Speaker32(PSURFACE s, LONG x, LONG y)
+{
+    if (ShIcons.Speaker) GdiDrawImageScaled(s, ShIcons.Speaker, MakeRect(x, y, 32, 32), 255);
+}
 
 static VOID PaintSounds(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    CHAR b[96];
-    LONG x = c.left + 16;
-    ShDrawSpeaker(s, x, c.top + 14, ShColors.Heading, FALSE, 3);
-    FontDraw(s, Apxw.FontUiBold, x + 24, c.top + 27, "Sounds", ShColors.Heading);
-    FontDrawFit(s, Apxw.FontUi, x, c.top + 50, "A sound scheme is a set of sounds for events in Apex99.",
-                RGB(70, 80, 92), c.right - x - 16);
-    FontDraw(s, Apxw.FontUi, x, c.top + 74, "Sound Scheme:", RGB(20, 20, 20));
-    ULONG m = MatchingScheme(Pending);
-    if (m < SCHEME_COUNT) strcpy(b, Schemes[m].Name);
-    else _snprintf(b, sizeof(b), "%s (modified)", Schemes[PendingBase].Name);
-    ShDrawCombo(s, SchemeRect(c), b, w->Hot == EL_SCHEME, TRUE);
-
-    FontDraw(s, Apxw.FontUi, x, c.top + 122, "Program Events:", RGB(20, 20, 20));
-    RECT l = ListRect(c);
-    GdiFillRect(s, l, RGB(255, 255, 255));
-    GdiRoundFrame(s, l, 1, RGB(130, 135, 144));
-    for (ULONG p = 0; p < LISTED; p++) {
-        ULONG i = Order[p];
-        RECT r = EventRect(c, i);
-        if (Events[i].Group) {
-            RECT ir = MakeRect(r.left + 4, r.top - ROW_H + 1, 16, 16);
-            if (p == 0) GdiDrawImageScaled(s, Apxw.Orb, ir, 255);
-            else GdiDrawImage(s, i == SND_RECYCLE ? ShIcons.Garbage16 : ShIcons.Folder16, ir.left, ir.top, 255);
-            FontDraw(s, Apxw.FontUiBold, r.left + 26, r.top - ROW_H + 14, Events[i].Group, RGB(20, 20, 20));
+    GdiFillRect(s, c, FACE);
+    RECT p = PageRect(c), tabs[SM_COUNT];
+    Cl99Tabs(s, p, TabNames, SM_COUNT, Page, tabs);
+    CHAR b[160];
+    if (Page == SM_SOUNDS) {
+        FontDraw(s, Apxw.FontUi, p.left + 10, p.top + 20, "Sound Events:", BLACK);
+        RECT l = ListRect(c);
+        Cl99Sunken(s, l, WHITE);
+        RECT clip = s->Clip, lc, in = InflateRectR(l, -2);
+        if (IntersectRect(&lc, &clip, &in)) {
+            GdiSetClip(s, &lc);
+            for (ULONG pp = 0; pp < LISTED; pp++) {
+                ULONG i = Order[pp];
+                LONG row = RowOf(i) - ListTop;
+                LONG y = in.top + row * ROW_H;
+                if (Events[i].Group && row - 1 >= 0 && row - 1 < LIST_VIS) {
+                    LONG gy = y - ROW_H;
+                    PAPXIMAGE ic = pp == 0 ? (Apxw.Logo ? Apxw.Logo : ShIcons.Pc16) : i == SND_RECYCLE ? ShIcons.Garbage16 : ShIcons.Folder16;
+                    if (ic) GdiDrawImageScaled(s, ic, MakeRect(in.left + 3, gy + 1, 15, 15), 255);
+                    FontDraw(s, Apxw.FontUi, in.left + 22, gy + 13, Events[i].Group, BLACK);
+                }
+                if (row < 0 || row >= LIST_VIS) continue;
+                BOOLEAN sel = i == SelEvent;
+                if (HasPending(i)) ShDrawSpeaker(s, in.left + 20, y, sel ? RGB(0, 0, 128) : RGB(0, 0, 0), FALSE, 1);
+                LONG tw = FontMeasure(Apxw.FontUi, Events[i].Name);
+                if (sel) GdiFillRect(s, MakeRect(in.left + 40, y, tw + 4, ROW_H - 1), ShY2kHot);
+                FontDraw(s, Apxw.FontUi, in.left + 42, y + 13, Events[i].Name, sel ? WHITE : BLACK);
+            }
+            GdiSetClip(s, &clip);
         }
-        BOOLEAN on = Pending[i] != SRC_NONE && HasSound(Pending[i], i);
-        if (i == SelEvent) GdiFillRect(s, r, ShIsActive(w) ? ShColors.Accent : RGB(205, 210, 218));
-        ULONG ink = i == SelEvent && ShIsActive(w) ? RGB(255, 255, 255) : RGB(20, 20, 20);
-        if (on) ShDrawSpeaker(s, r.left + 24, r.top + 1, ink, FALSE, 2);
-        FontDraw(s, Apxw.FontUi, r.left + 46, r.top + 14, Events[i].Name, ink);
+        RECT nr = NameRect(c);
+        FontDraw(s, Apxw.FontUi, nr.left, nr.top - 6, "Name:", BLACK);
+        Cl99Combo(s, nr, NameOf(SelEvent), TRUE);
+        Cl99Button(s, BrowseRect(c), "Browse...", w->Pressed == EL_BROWSE, FALSE, TRUE);
+        RECT tr = TestRect(c);
+        FontDraw(s, Apxw.FontUi, tr.left - 92, tr.top - 5, "Preview:", BLACK);
+        Speaker32(s, tr.left - 38, tr.top - 6);
+        BOOLEAN can = HasPending(SelEvent) && ShSoundAvailable();
+        Cl99Button(s, tr, "", w->Pressed == EL_TEST, FALSE, can);
+        for (LONG k = 0; k < 5; k++)
+            GdiFillRect(s, MakeRect(tr.left + 10 + k, tr.top + 6 + k, 1, 11 - 2 * k), can ? BLACK : SHADOW);
+        RECT sr = SchemeRect(c);
+        FontDraw(s, Apxw.FontUi, sr.left, sr.top - 6, "Scheme:", BLACK);
+        ULONG m = MatchingScheme(Pending);
+        for (ULONG i = 0; i < SND_COUNT && m < SCHEME_COUNT; i++) if (Pending[i] == SRC_CUSTOM) m = 0xFFFFFFFF;
+        if (m < SCHEME_COUNT) strcpy(b, m == SRC_NONE ? "No Sounds" : Schemes[m].Name);
+        else strcpy(b, "(Modified)");
+        Cl99Combo(s, sr, b, TRUE);
+        RECT g = VolGroup(c);
+        Cl99Group(s, g, "Sound Volume");
+        Speaker32(s, g.left + 12, g.top + 12);
+        RECT vt = VolTrack(c);
+        FontDraw(s, Apxw.FontUi, vt.left - 26, vt.top + 15, "Low", BLACK);
+        FontDraw(s, Apxw.FontUi, vt.right + 6, vt.top + 15, "High", BLACK);
+        Cl99Slider(s, vt, Volume / 10, 10);
+        RECT tk = TrayRect(c);
+        Cl99CheckLabel(s, tk.left, tk.top, "Show volume control on the taskbar", ShTaskbar.Speaker, TRUE);
+        if (!ShSoundAvailable())
+            FontDrawFit(s, Apxw.FontSmall, p.left + 10, p.bottom - 6, "No sound card was found, so sounds can't play.", RGB(128, 0, 0), p.right - p.left - 20);
+    } else if (Page == SM_AUDIO) {
+        PCSTR dev = Apxw.WaveDevice ? (Apxw.WaveDevice->Description[0] ? Apxw.WaveDevice->Description : "Sound device") : "No playback devices";
+        RECT g = MakeRect(p.left + 10, p.top + 16, p.right - p.left - 20, 96);
+        Cl99Group(s, g, "Sound Playback");
+        Speaker32(s, g.left + 12, g.top + 18);
+        FontDraw(s, Apxw.FontUi, g.left + 56, g.top + 24, "Preferred device:", BLACK);
+        Cl99Combo(s, MakeRect(g.left + 56, g.top + 30, g.right - g.left - 70, 21), dev, Apxw.WaveDevice != NULL);
+        _snprintf(b, sizeof(b), "Volume: %u%%%s", Volume, Muted ? " (muted)" : "");
+        FontDraw(s, Apxw.FontUi, g.left + 56, g.top + 76, b, BLACK);
+        g = MakeRect(p.left + 10, p.top + 124, p.right - p.left - 20, 80);
+        Cl99Group(s, g, "Sound Recording");
+        FontDraw(s, Apxw.FontUi, g.left + 56, g.top + 26, "Preferred device:", BLACK);
+        Cl99Combo(s, MakeRect(g.left + 56, g.top + 32, g.right - g.left - 70, 21), "No recording devices", FALSE);
+        Cl99CheckLabel(s, p.left + 12, p.top + 220, "Use only preferred devices", FALSE, FALSE);
+    } else {
+        FontDraw(s, Apxw.FontUi, p.left + 10, p.top + 20, "Devices:", BLACK);
+        RECT l = DevListRect(c);
+        Cl99Sunken(s, l, WHITE);
+        Cl99Raised(s, MakeRect(l.left + 2, l.top + 2, (l.right - l.left) * 2 / 3, 18));
+        Cl99Raised(s, MakeRect(l.left + 2 + (l.right - l.left) * 2 / 3, l.top + 2, (l.right - l.left) / 3 - 4, 18));
+        FontDraw(s, Apxw.FontUi, l.left + 8, l.top + 15, "Name", BLACK);
+        FontDraw(s, Apxw.FontUi, l.left + 8 + (l.right - l.left) * 2 / 3, l.top + 15, "Type", BLACK);
+        if (Apxw.WaveDevice) {
+            if (ShIcons.Speaker16) GdiDrawImage(s, ShIcons.Speaker16, l.left + 6, l.top + 23, 255);
+            FontDrawFit(s, Apxw.FontUi, l.left + 26, l.top + 36, Apxw.WaveDevice->Description[0] ? Apxw.WaveDevice->Description : "Sound device",
+                        BLACK, (l.right - l.left) * 2 / 3 - 30);
+            FontDraw(s, Apxw.FontUi, l.left + 8 + (l.right - l.left) * 2 / 3, l.top + 36, "Sound, video...", BLACK);
+        } else FontDraw(s, Apxw.FontUi, l.left + 8, l.top + 36, "No sound devices were found.", SHADOW);
+        RECT g = MakeRect(p.left + 10, l.bottom + 16, p.right - p.left - 20, 96);
+        Cl99Group(s, g, "Device Properties");
+        FontDraw(s, Apxw.FontUi, g.left + 12, g.top + 26, "Manufacturer: (Standard audio devices)", BLACK);
+        FontDraw(s, Apxw.FontUi, g.left + 12, g.top + 46, "Location: PCI bus", BLACK);
+        FontDraw(s, Apxw.FontUi, g.left + 12, g.top + 66, Apxw.WaveDevice ? "Device Status: This device is working properly."
+                 : "Device Status: No device", BLACK);
+        Cl99Button(s, DevPropsRect(c), "Properties", w->Pressed == EL_DEVPROPS, FALSE, TRUE);
     }
-
-    LONG y = BelowList(c);
-    RECT ck = StartupRect(c);
-    ShDrawCheckbox(s, ck.left, ck.top + 1, PendingStartup, w->Hot == EL_STARTUPCK);
-    FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 13, "Play Apex99 Startup sound", RGB(20, 20, 20));
-
-    FontDraw(s, Apxw.FontUi, x, y + 46, "Sounds:", RGB(20, 20, 20));
-    BOOLEAN on = Pending[SelEvent] != SRC_NONE && HasSound(Pending[SelEvent], SelEvent);
-    ShDrawCombo(s, SoundComboRect(c), on ? SourceName(Pending[SelEvent]) : "(None)", w->Hot == EL_SOUNDCOMBO, TRUE);
-    RECT tr0 = TestRect(c);
-    BOOLEAN testOk = on && ShSoundAvailable();
-    ShDrawFlatButton(s, tr0, "    Test", w->Hot == EL_TEST, w->Pressed == EL_TEST, testOk);
-    for (LONG i = 0; i < 5; i++)                                    /* a "play" triangle */
-        GdiFillRect(s, MakeRect(tr0.left + 18 + i, tr0.top + 8 + i, 1, 10 - 2 * i), testOk ? RGB(30, 130, 40) : RGB(160, 160, 160));
-
-    /* volume */
-    FontDraw(s, Apxw.FontUi, x, y + 91, "Volume:", RGB(20, 20, 20));
-    RECT tr = VolTrack(c);
-    LONG tx = tr.left + (tr.right - tr.left) * (LONG)Volume / 100;
-    GdiRoundRect(s, InflateRectR(tr, 1), 2, RGB(190, 196, 204), RGB(225, 228, 232));
-    if (!Muted) GdiRoundRect(s, (RECT){ tr.left, tr.top, tx, tr.bottom }, 2, ShMix(ShColors.Accent, RGB(255, 255, 255), 60), ShColors.Accent);
-    RECT thumb = MakeRect(tx - 6, tr.top - 9, 12, 22);
-    BOOLEAN hot = w->Hot == EL_VOLUME || w->Pressed == EL_VOLUME;
-    GdiRoundRect(s, thumb, 3, hot ? ShColors.HotTop : RGB(250, 250, 250), hot ? ShColors.SelBottom : RGB(214, 214, 214));
-    GdiRoundFrame(s, thumb, 3, hot ? ShColors.SelBorder : RGB(112, 112, 112));
-    _snprintf(b, sizeof(b), "%u%%", Volume);
-    FontDraw(s, Apxw.FontSmall, x + 60, y + 91, b, RGB(110, 120, 132));
-    RECT mr = MuteRect(c);
-    ShDrawCheckbox(s, mr.left, mr.top + 1, Muted, w->Hot == EL_MUTE);
-    FontDraw(s, Apxw.FontUi, mr.left + 22, mr.top + 13, "Mute", RGB(20, 20, 20));
-    if (!ShSoundAvailable())
-        FontDrawFit(s, Apxw.FontSmall, x, y + 120, KeHasBootOption("/NOSOUND") ? "Sound is turned off by the boot menu option."
-                    : "No sound card was found, so sounds can't play.", RGB(170, 90, 20), c.right - x - 16);
-
-    /* footer */
-    RECT f = { c.left, c.bottom - 50, c.right, c.bottom };
-    GdiFillRect(s, f, RGB(240, 240, 240));
-    GdiFillRect(s, MakeRect(f.left, f.top, f.right - f.left, 1), RGB(223, 223, 223));
-    ShDrawButton(s, ButtonRect(c, EL_OK), "OK", w->Hot == EL_OK, w->Pressed == EL_OK);
-    ShDrawButton(s, ButtonRect(c, EL_CANCEL), "Cancel", w->Hot == EL_CANCEL, w->Pressed == EL_CANCEL);
-    ShDrawFlatButton(s, ButtonRect(c, EL_APPLY), "Apply", w->Hot == EL_APPLY, w->Pressed == EL_APPLY, Dirty);
-    if (Dirty) GdiRoundFrame(s, ButtonRect(c, EL_APPLY), 2, RGB(172, 172, 172));
+    Cl99Button(s, ButtonRect(c, EL_OK), "OK", w->Pressed == EL_OK, TRUE, TRUE);
+    Cl99Button(s, ButtonRect(c, EL_CANCEL), "Cancel", w->Pressed == EL_CANCEL, FALSE, TRUE);
+    Cl99Button(s, ButtonRect(c, EL_APPLY), "Apply", w->Pressed == EL_APPLY, FALSE, Dirty);
 }
 
 static int HitSounds(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    RECT r;
+    RECT r, tabs[SM_COUNT];
 #define TRY(R, ID) do { r = (R); if (PtInRect(&r, x, y)) return (ID); } while (0)
-    TRY(SchemeRect(c), EL_SCHEME);
-    TRY(SoundComboRect(c), EL_SOUNDCOMBO);
-    TRY(TestRect(c), EL_TEST);
-    TRY(StartupRect(c), EL_STARTUPCK);
-    TRY(VolHit(c), EL_VOLUME);
-    TRY(MuteRect(c), EL_MUTE);
+    Cl99Tabs(NULL, PageRect(c), TabNames, SM_COUNT, Page, tabs);
+    for (int i = 0; i < SM_COUNT; i++) TRY(tabs[i], EL_TAB + i);
     TRY(ButtonRect(c, EL_OK), EL_OK);
     TRY(ButtonRect(c, EL_CANCEL), EL_CANCEL);
     TRY(ButtonRect(c, EL_APPLY), EL_APPLY);
-    for (ULONG p = 0; p < LISTED; p++) TRY(EventRect(c, Order[p]), EL_EVENT + (int)Order[p]);
+    if (Page == SM_SOUNDS) {
+        TRY(ListRect(c), EL_LIST);
+        TRY(NameRect(c), EL_NAME);
+        TRY(BrowseRect(c), EL_BROWSE);
+        TRY(TestRect(c), EL_TEST);
+        TRY(SchemeRect(c), EL_SCHEME);
+        RECT vt = VolTrack(c);
+        TRY(InflateRectR(vt, 4), EL_VOLUME);
+        RECT tk = TrayRect(c);
+        TRY(Cl99CheckLabel(NULL, tk.left, tk.top, "Show volume control on the taskbar", FALSE, TRUE), EL_TRAY);
+    } else if (Page == SM_HARDWARE) TRY(DevPropsRect(c), EL_DEVPROPS);
 #undef TRY
     return 0;
 }
@@ -407,18 +556,18 @@ static int HitSounds(PSHWINDOW w, LONG x, LONG y, RECT c)
 static VOID Commit(VOID)
 {
     memcpy(Map, Pending, sizeof(Map));
+    for (ULONG i = 0; i < SND_COUNT; i++)
+        if (wcscmp(Custom[i], PendingCustom[i])) { wcscpy(Custom[i], PendingCustom[i]); CustomCache[i].Tried = FALSE; }
     SchemeBase = PendingBase;
-    StartupSound = PendingStartup;
+    if (ShTaskbar.Speaker != PendingTray) { ShTaskbar.Speaker = PendingTray; ShApplyTaskbar(); }
     Dirty = FALSE;
     ShSaveSettings();
 }
 
 static VOID SetVolumeFromX(PSHWINDOW w, LONG x)
 {
-    RECT tr = VolTrack(ShClientRect(w));
-    LONG v = (x - tr.left) * 100 / MAX(1, tr.right - tr.left);
-    v = CLAMP(v, 0, 100);
-    if ((ULONG)v != Volume) { ShSetVolume((ULONG)v); ShInvalidateWindow(w); ShVolumeChanged(); }
+    ULONG v = Cl99SliderPos(VolTrack(ShClientRect(w)), x, 10) * 10;
+    if (v != Volume) { ShSetVolume(v); ShInvalidateWindow(w); ShVolumeChanged(); }
 }
 
 static VOID DragSounds(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
@@ -429,51 +578,59 @@ static VOID DragSounds(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
     if (Phase == DRAG_END) { ShPlaySound(SND_DING); ShSaveSettings(); }
 }
 
+static VOID Ensure(VOID)
+{
+    int row = RowOf(SelEvent);
+    if (row < ListTop) ListTop = row - (Events[SelEvent].Group ? 1 : 0);
+    if (row >= ListTop + LIST_VIS) ListTop = row - LIST_VIS + 1;
+    ListTop = CLAMP(ListTop, 0, MAX(0, RowCount() - LIST_VIS));
+}
+
+static VOID BrowseDone(PVOID Ctx, PCWSTR Path)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (!Path) return;
+    wcsncpy(PendingCustom[SelEvent], Path, ARRAYSIZE(PendingCustom[0]) - 1);
+    Pending[SelEvent] = SRC_CUSTOM;
+    Dirty = TRUE;
+    ShInvalidateWindow(&SoundsWindow);
+}
+
 static VOID ClickSounds(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
-    UNREFERENCED_PARAMETER(y);
     RECT c = ShClientRect(w);
-    if (id == EL_SCHEME) {
-        SH_MENU_ITEM m[SCHEME_COUNT];
+    static SH_MENU_ITEM m[MAX_FILES + 2];
+    if (id >= EL_TAB && id < EL_TAB + SM_COUNT) Page = id - EL_TAB;
+    else if (id == EL_LIST) {
+        RECT l = ListRect(c);
+        int row = ListTop + (int)((y - l.top - 2) / ROW_H);
+        for (ULONG pp = 0; pp < LISTED; pp++) if (RowOf(Order[pp]) == row) {
+            SelEvent = Order[pp];
+            if (Dbl) PlayPending(SelEvent);
+        }
+    } else if (id == EL_NAME) {
+        ListFiles();
+        ULONG n = 0;
+        PCSTR now = NameOf(SelEvent);
+        m[n++] = (SH_MENU_ITEM){ "(None)", CMD_FILE, FALSE, !strcmp(now, "(None)"), .Radio = TRUE };
+        for (ULONG i = 0; i < FileCount && n < ARRAYSIZE(m); i++)
+            m[n++] = (SH_MENU_ITEM){ FileLabels[i], CMD_FILE + 1 + (int)i, FALSE, !strcmp(now, FileLabels[i]), .Radio = TRUE };
+        RECT r = NameRect(c);
+        ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
+    } else if (id == EL_BROWSE) ShFileDialog(w, FALSE, "Browse for a sound", MEDIA_DIR L"APEX99", NULL, BrowseDone, NULL);
+    else if (id == EL_TEST) PlayPending(SelEvent);
+    else if (id == EL_SCHEME) {
         ULONG cur = MatchingScheme(Pending);
-        ULONG n = 0;
-        /* in the order people look for them: the default first, the themes' own, the rest, then none */
-        static const UCHAR List[] = { 2, SRC_NONE };      /* (Apex99) */
-        for (ULONG k = 0; k < ARRAYSIZE(List); k++)
-            if (SchemeOffered(List[k])) m[n++] = (SH_MENU_ITEM){ Schemes[List[k]].Name, CMD_SCHEME + List[k], FALSE, cur == List[k] };
+        m[0] = (SH_MENU_ITEM){ "Apex99 Default", CMD_SCHEME + SCHEME_FLUENT, FALSE, cur == SCHEME_FLUENT, .Radio = TRUE };
+        m[1] = (SH_MENU_ITEM){ "No Sounds", CMD_SCHEME + SRC_NONE, FALSE, cur == SRC_NONE, .Radio = TRUE };
         RECT r = SchemeRect(c);
-        ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
-    } else if (id == EL_SOUNDCOMBO) {
-        SH_MENU_ITEM m[SCHEME_COUNT];
-        ULONG n = 0;
-        BOOLEAN on = Pending[SelEvent] != SRC_NONE && HasSound(Pending[SelEvent], SelEvent);
-        m[n++] = (SH_MENU_ITEM){ "(None)", CMD_SOURCE + SRC_NONE, FALSE, !on };
-        for (ULONG i = 0; i < SCHEME_COUNT; i++)
-            if (IsFileScheme(i) && SchemeOffered(i) && HasSound(i, SelEvent)) m[n++] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SOURCE + (int)i, FALSE, on && Pending[SelEvent] == i };
-        RECT r = SoundComboRect(c);
-        ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
-    } else if (id == EL_TEST) {
-        if (Pending[SelEvent] != SRC_NONE) PlayFrom(Pending[SelEvent], SelEvent);
-    } else if (id == EL_STARTUPCK) {
-        PendingStartup = !PendingStartup;
-        Dirty = TRUE;
-    } else if (id == EL_VOLUME) {
-        SetVolumeFromX(w, x);
-    } else if (id == EL_MUTE) {
-        ShSetMute(!Muted);
-        ShVolumeChanged();
-        ShSaveSettings();
-    } else if (id == EL_OK) {
-        if (Dirty) Commit();
-        ShCloseWindow(w);
-    } else if (id == EL_CANCEL) {
-        ShCloseWindow(w);
-    } else if (id == EL_APPLY) {
-        if (Dirty) Commit();
-    } else if (id >= EL_EVENT && id < EL_EVENT + SND_COUNT) {
-        SelEvent = (ULONG)(id - EL_EVENT);
-        if (Dbl && Pending[SelEvent] != SRC_NONE) PlayFrom(Pending[SelEvent], SelEvent);
-    }
+        ShShowPopupMenu(w, m, 2, r.left, r.bottom + 1);
+    } else if (id == EL_VOLUME) SetVolumeFromX(w, x);
+    else if (id == EL_TRAY) { PendingTray = !PendingTray; ShTaskbar.Speaker = PendingTray; ShApplyTaskbar(); ShSaveSettings(); }
+    else if (id == EL_DEVPROPS) ShOpenWindow(&DeviceManagerWindow);
+    else if (id == EL_OK) { if (Dirty) Commit(); ShCloseWindow(w); return; }
+    else if (id == EL_CANCEL) { ShCloseWindow(w); return; }
+    else if (id == EL_APPLY) { if (Dirty) Commit(); }
     ShInvalidateWindow(w);
 }
 
@@ -483,11 +640,26 @@ static VOID MenuSounds(PSHWINDOW w, int Cmd)
         PendingBase = (ULONG)(Cmd - CMD_SCHEME);
         ApplySchemeToMap(PendingBase, Pending);
         Dirty = TRUE;
-    } else if (Cmd >= CMD_SOURCE && Cmd < CMD_SOURCE + SCHEME_COUNT) {
-        Pending[SelEvent] = (UCHAR)(Cmd - CMD_SOURCE);
-        if (Pending[SelEvent] != SRC_NONE) PlayFrom(Pending[SelEvent], SelEvent);
+    } else if (Cmd == CMD_FILE) { Pending[SelEvent] = SRC_NONE; Dirty = TRUE; }
+    else if (Cmd > CMD_FILE && Cmd <= CMD_FILE + (int)FileCount) {
+        PCWSTR f = Files[Cmd - CMD_FILE - 1];
+        WCHAR own[32];
+        _snwprintf(own, ARRAYSIZE(own), L"%s.WAV", Events[SelEvent].File);
+        if (!_wcsicmp(f, own)) Pending[SelEvent] = SCHEME_FLUENT;           /* the event's own sound */
+        else {
+            _snwprintf(PendingCustom[SelEvent], ARRAYSIZE(PendingCustom[0]), MEDIA_DIR L"APEX99\\%s", f);
+            Pending[SelEvent] = SRC_CUSTOM;
+        }
+        PlayPending(SelEvent);
         Dirty = TRUE;
     }
+    ShInvalidateWindow(w);
+}
+
+static VOID WheelSounds(PSHWINDOW w, LONG Delta)
+{
+    if (Page != SM_SOUNDS) return;
+    ListTop = CLAMP(ListTop - Delta / 120 * 3, 0, MAX(0, RowCount() - LIST_VIS));
     ShInvalidateWindow(w);
 }
 
@@ -495,10 +667,12 @@ static VOID KeySounds(PSHWINDOW w, PKEY_EVENT k)
 {
     if (k->E0 && k->Code == 0x48 && PosOf(SelEvent) > 0) SelEvent = Order[PosOf(SelEvent) - 1];
     else if (k->E0 && k->Code == 0x50 && PosOf(SelEvent) + 1 < LISTED) SelEvent = Order[PosOf(SelEvent) + 1];
+    else if (k->Code == 0x0F) Page = (Page + (k->Shift ? SM_COUNT - 1 : 1)) % SM_COUNT;
     else if (k->Code == 0x1C) { if (Dirty) Commit(); ShCloseWindow(w); return; }
     else if (k->Code == 0x01 && !k->E0) { ShCloseWindow(w); return; }
-    else if (k->Ch == ' ' && Pending[SelEvent] != SRC_NONE) PlayFrom(Pending[SelEvent], SelEvent);
+    else if (k->Ch == ' ') PlayPending(SelEvent);
     else return;
+    Ensure();
     ShInvalidateWindow(w);
 }
 
@@ -506,23 +680,27 @@ static VOID OpenedSounds(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
     memcpy(Pending, Map, sizeof(Pending));
+    memcpy(PendingCustom, Custom, sizeof(PendingCustom));
     PendingBase = SchemeBase;
-    PendingStartup = StartupSound;
+    PendingTray = ShTaskbar.Speaker;
     Dirty = FALSE;
+    Page = SM_SOUNDS;
+    Ensure();
 }
 
 VOID SoundsInitialize(VOID)
 {
     SHWINDOW *w = &SoundsWindow;
-    w->Title = "Sound";
-    w->Icon = ShIcons.Speaker;
-    w->Rect = MakeRect(300, 10, 440 + 2 * FRAME, 128 + LIST_ROWS * ROW_H + 4 + 12 + 136 + 50 + TITLE_H + FRAME);
+    w->Title = "Sounds and Multimedia Properties";
+    w->Icon = ShIcons.Speaker16;
+    w->Rect = MakeRect(300, 40, 404 + 2 * FRAME, 444 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = PaintSounds;
     w->HitTest = HitSounds;
     w->Click = ClickSounds;
     w->Drag = DragSounds;
     w->Key = KeySounds;
+    w->Wheel = WheelSounds;
     w->MenuCommand = MenuSounds;
     w->Opened = OpenedSounds;
 }

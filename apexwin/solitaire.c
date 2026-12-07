@@ -45,7 +45,7 @@ static ULONGLONG LastSecond;
 static RECT HintFrom, HintTo;                   /* gold frames for a moment after Hint */
 static ULONGLONG HintUntil;
 static PCSTR HintText;
-static PCSTR const BackNames[] = { "Blue lattice", "Red weave", "Green checks", "Night sky", "Sunset", "Apex orb" };
+static PCSTR const BackNames[] = { "Blue lattice", "Red weave", "Green checks", "Night sky", "Sunset", "Apex99 logo" };
 #define BACKS 6
 
 /* where cards come from: SRC_WASTE, SRC_FOUND+f, SRC_PILE+col */
@@ -120,15 +120,14 @@ static VOID DrawBackDesign(PSURFACE s, RECT in, int Style)
     LONG w = in.right - in.left, h = in.bottom - in.top;
     switch (Style) {
     default:                                                     /* blue lattice */
-        GdiRoundRect(s, in, 3, RGB(40, 100, 200), RGB(16, 50, 130));
-        for (LONG k = -h; k < w + h; k += 9) {
-            GdiLine(s, in.left + k, in.top, in.left + k + h, in.top + h, ARGB(70, 255, 255, 255));
-            GdiLine(s, in.left + k, in.bottom, in.left + k + h, in.bottom - h, ARGB(70, 255, 255, 255));
+        GdiFillRect(s, in, RGB(0, 0, 160));
+        for (LONG k = -h; k < w + h; k += 6) {
+            GdiLine(s, in.left + k, in.top, in.left + k + h, in.top + h, RGB(80, 120, 255));
+            GdiLine(s, in.left + k, in.bottom, in.left + k + h, in.bottom - h, RGB(80, 120, 255));
         }
-        GdiDrawImageScaled(s, Apxw.Orb, MakeRect(in.left + w / 2 - 15, in.top + h / 2 - 15, 30, 30), 255);
         break;
     case 1:                                                      /* red weave: over-and-under bands */
-        GdiRoundRect(s, in, 3, RGB(196, 36, 40), RGB(132, 16, 24));
+        GdiFillRect(s, in, RGB(176, 0, 0));
         for (LONG y = 0; y < h; y += 8)
             for (LONG x = 0; x < w; x += 8) {
                 BOOLEAN across = ((x / 8) + (y / 8)) & 1;
@@ -170,9 +169,8 @@ static VOID DrawBackDesign(PSURFACE s, RECT in, int Style)
         break;
     }
     case 5:                                                      /* the theme's colour and a big Apex orb */
-        GdiGradientRect(s, in, ShMix(ShColors.Accent, RGB(255, 255, 255), 30), ShMix(ShColors.Accent, RGB(0, 0, 0), 35));
-        GdiSoftGlow(s, in.left + w / 2, in.top + h / 2, 34, ARGB(110, 255, 255, 255));
-        GdiDrawImageScaled(s, Apxw.Orb, MakeRect(in.left + w / 2 - 24, in.top + h / 2 - 24, 48, 48), 255);
+        GdiFillRect(s, in, RGB(0, 0, 128));
+        GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(in.left + w / 2 - 24, in.top + h / 2 - 24, 48, 48), 255);
         break;
     }
 }
@@ -180,23 +178,23 @@ static VOID DrawBackDesign(PSURFACE s, RECT in, int Style)
 static VOID DrawBack(PSURFACE s, LONG x, LONG y)
 {
     RECT r = MakeRect(x, y, CW, CH);
-    GdiRoundRect(s, r, 5, RGB(255, 255, 255), RGB(245, 245, 245));
-    RECT in = InflateRectR(r, -4);
+    GdiRoundRect(s, r, 3, RGB(255, 255, 255), RGB(255, 255, 255));
+    RECT in = InflateRectR(r, -3);
     RECT old = s->Clip, cl;
     if (IntersectRect(&cl, &old, &in)) {
         GdiSetClip(s, &cl);
         DrawBackDesign(s, in, BackStyle);
         GdiSetClip(s, &old);
     }
-    GdiRoundFrame(s, r, 5, RGB(90, 96, 110));
+    GdiRoundFrame(s, r, 3, RGB(0, 0, 0));
 }
 
 static VOID DrawFace(PSURFACE s, LONG x, LONG y, int c)
 {
     static const PCSTR ranks[] = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" };
     RECT r = MakeRect(x, y, CW, CH);
-    GdiRoundRect(s, r, 5, RGB(255, 255, 255), RGB(246, 246, 242));
-    GdiRoundFrame(s, r, 5, RGB(90, 96, 110));
+    GdiRoundRect(s, r, 3, RGB(255, 255, 255), RGB(255, 255, 255));
+    GdiRoundFrame(s, r, 3, RGB(0, 0, 0));
     int su = Suit(c), rk = Rank(c);
     ULONG ink = Red(c) ? RGB(210, 20, 30) : RGB(20, 20, 24);
     FontDraw(s, Apxw.FontUiBold, x + 5, y + 15, ranks[rk], ink);
@@ -207,8 +205,8 @@ static VOID DrawFace(PSURFACE s, LONG x, LONG y, int c)
     if (rk == 0) { GdiDrawImage(s, SuitBig[su], x + CW / 2 - 15, y + CH / 2 - 15, 255); return; }
     if (rk >= 10) {                                         /* court cards: a framed letter */
         RECT f = MakeRect(x + 16, y + 14, CW - 32, CH - 28);
-        GdiRoundRect(s, f, 3, Red(c) ? RGB(255, 236, 228) : RGB(232, 238, 250), Red(c) ? RGB(250, 210, 190) : RGB(205, 216, 240));
-        GdiRoundFrame(s, f, 3, ink);
+        GdiFillRect(s, f, Red(c) ? RGB(255, 255, 192) : RGB(208, 224, 255));
+        Cl99Edge(s, f, ink, ink);
         static const PCSTR big[] = { "J", "Q", "K" };
         LONG bw = FontMeasure(Apxw.FontDisplay, big[rk - 10]);
         FontDraw(s, Apxw.FontDisplay, x + CW / 2 - bw / 2, y + CH / 2 + 2, big[rk - 10], ink);
@@ -254,9 +252,8 @@ VOID ShDrawCard(PSURFACE s, LONG x, LONG y, int Card, BOOLEAN FaceUp)
 static VOID DrawSpace(PSURFACE s, LONG x, LONG y, BOOLEAN Ring)
 {
     RECT r = MakeRect(x, y, CW, CH);
-    GdiRoundRect(s, r, 5, ARGB(40, 0, 0, 0), ARGB(40, 0, 0, 0));
-    GdiRoundFrame(s, r, 5, ARGB(120, 255, 255, 255));
-    if (Ring) GdiRoundFrame(s, MakeRect(x + 20, y + 32, 31, 31), 15, ARGB(140, 255, 255, 255));
+    GdiRoundFrame(s, r, 3, RGB(0, 64, 0));
+    if (Ring) { GdiRoundFrame(s, MakeRect(x + 20, y + 32, 31, 31), 15, RGB(0, 255, 0)); GdiRoundFrame(s, MakeRect(x + 21, y + 33, 29, 29), 14, RGB(0, 255, 0)); }
 }
 VOID ShDrawCardSpace(PSURFACE s, LONG x, LONG y, BOOLEAN Ring) { DrawSpace(s, x, y, Ring); }
 static VOID SaveSettings(VOID);
@@ -533,18 +530,17 @@ static VOID Tick(PSHWINDOW w)
 
 /* ------------------------------------------------------------ painting */
 static PCSTR const MenuNames[MENUS] = { "Game", "Options", "Help" };
-static RECT MenuRect(RECT c, int i) { static const LONG xs[] = { 0, 50, 116, 162 }; return MakeRect(c.left + 4 + xs[i], c.top + 1, xs[i + 1] - xs[i] - 4, BAR_H - 2); }
+static RECT MenuRect(RECT c, int i)
+{
+    LONG x = c.left + 2;
+    for (int k = 0; k < i; k++) x += FontMeasure(Apxw.FontUi, MenuNames[k]) + 14;
+    return MakeRect(x, c.top + 1, FontMeasure(Apxw.FontUi, MenuNames[i]) + 14, BAR_H - 2);
+}
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     MakeSuits();
-    GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), RGB(245, 246, 248));
-    GdiFillRect(s, MakeRect(c.left, c.top + BAR_H - 1, c.right - c.left, 1), RGB(220, 222, 228));
-    for (int i = 0; i < MENUS; i++) {
-        RECT r = MenuRect(c, i);
-        if (w->Hot == SO_MENU + i) ShDrawSelection(s, r, FALSE, TRUE);
-        FontDraw(s, Apxw.FontUi, r.left + 8, r.top + 14, MenuNames[i], RGB(20, 20, 20));
-    }
+    Cl99MenuBar(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), MenuNames, MENUS, w->Hot - SO_MENU, w->Pressed - SO_MENU, NULL);
     RECT felt = { c.left, c.top + BAR_H, c.right, c.bottom - STATUS_H };
     if (Won && Trail && !Capturing) {
         RECT old = s->Clip, cl;
@@ -554,16 +550,15 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             GdiSetClip(s, &old);
         }
     } else {
-        GdiGradientRect(s, felt, RGB(20, 120, 60), RGB(10, 80, 40));
-        GdiSoftGlow(s, (c.left + c.right) / 2, c.top + 200, 300, ARGB(40, 120, 255, 160));
+        GdiFillRect(s, felt, RGB(0, 128, 0));
         /* stock */
         RECT sr = StockRect(c);
         if (G.StockN) DrawBack(s, sr.left, sr.top);
         else {
             DrawSpace(s, sr.left, sr.top, CanRecycle());
             if (!CanRecycle()) {                           /* Vegas: no more passes, an X like Windows */
-                GdiLine(s, sr.left + 22, sr.top + 34, sr.left + 48, sr.top + 60, ARGB(150, 255, 255, 255));
-                GdiLine(s, sr.left + 48, sr.top + 34, sr.left + 22, sr.top + 60, ARGB(150, 255, 255, 255));
+                GdiLine(s, sr.left + 22, sr.top + 34, sr.left + 48, sr.top + 60, RGB(255, 0, 0));
+                GdiLine(s, sr.left + 48, sr.top + 34, sr.left + 22, sr.top + 60, RGB(255, 0, 0));
             }
         }
         /* waste (fanned for Draw Three) */
@@ -598,25 +593,20 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         /* what's being dragged */
         if (Dragging && DragMoved)
             for (int k = 0; k < DragCount; k++) {
-                GdiRoundRect(s, MakeRect(DragX - GrabDX + 4, DragY - GrabDY + k * UP_DY + 5, CW, CH), 5, ARGB(50, 0, 0, 0), ARGB(50, 0, 0, 0));
                 DrawFace(s, DragX - GrabDX, DragY - GrabDY + k * UP_DY, DragCards[k]);
             }
     }
     RECT sb = { c.left, c.bottom - STATUS_H, c.right, c.bottom };
-    GdiFillRect(s, sb, RGB(241, 243, 247));
-    GdiFillRect(s, MakeRect(sb.left, sb.top, sb.right - sb.left, 1), RGB(214, 218, 226));
     CHAR t[128], sc[32], tm[32];
     if (Scoring == SC_VEGAS) _snprintf(sc, sizeof(sc), "Score: %s$%d     ", G.Score < 0 ? "-" : "", G.Score < 0 ? -G.Score : G.Score);
     else if (Scoring == SC_STANDARD) _snprintf(sc, sizeof(sc), "Score: %d     ", G.Score);
     else sc[0] = 0;
     if (Timed) _snprintf(tm, sizeof(tm), "Time: %u:%02u     ", Seconds / 60, Seconds % 60); else tm[0] = 0;
     _snprintf(t, sizeof(t), "%s%sMoves: %u     %s", sc, tm, G.Moves, DrawThree ? "Draw Three" : "Draw One");
-    FontDraw(s, Apxw.FontUi, c.left + 10, sb.top + 16, t, RGB(60, 70, 85));
     PCSTR right = Won ? "You won! Press F2 for a new game." : HintText;
-    if (right) {
-        LONG rw = FontMeasure(Apxw.FontUiBold, right);
-        FontDraw(s, Apxw.FontUiBold, c.right - 12 - rw, sb.top + 16, right, Won ? RGB(20, 110, 50) : RGB(150, 90, 0));
-    }
+    PCSTR panes[2] = { right ? right : "", t };
+    LONG widths[2] = { 0, FontMeasure(Apxw.FontUi, t) + 16 };
+    Cl99StatusBar(s, sb, panes, widths, 2);
 }
 
 /* ------------------------------------------------------------ input */

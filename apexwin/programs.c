@@ -9,7 +9,6 @@
 
 static VOID OpenSystem(VOID) { ShOpenWindow(&SysCheckWindow); }
 static VOID MagnifierStart(VOID) { ShSetMagnifier(Apxw.Zoom > 100 ? 100 : 200); }      /* Milestone 37 */
-static VOID NarratorStart(VOID) { ShSetNarrator(!ShNarratorOn); }
 static VOID OpenLiveSetup(VOID) { ShRunProgramFile(L"\\SystemRoot\\EXTRAS\\LIVE\\SETUP.EXE", NULL, FALSE); }   /* Milestone 32 */
 static VOID OpenNetChooser(VOID) { ShShowNetworkChooser(); }                          /* Milestone 25 */
 static VOID OpenDiskMgmt(VOID) { AdminToolsShow(0); }
@@ -33,7 +32,6 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Media Player", "wmplayer.exe", "Play music: WAV files and the Sample Music", &ShIcons.Media, &MediaPlayerWindow, NULL, PC_MAIN, FALSE },
     { "Command Prompt", "cmd.exe", "Type commands: dir, cd, copy, type...", &ShIcons.Cmd, &CmdWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Solitaire", "sol.exe", "Klondike: build each suit from Ace to King", &ShIcons.Cards, &SolitaireWindow, NULL, PC_GAMES, FALSE },
-    { "3D Pinball", "pinball.exe", "3D Pinball for Windows - Space Cadet (needs the game files from Windows XP)", &ShIcons.Pinball, &PinballWindow, NULL, PC_GAMES, FALSE },
     { "FreeCell", "freecell.exe", "Move every card home, with four free cells to help", &ShIcons.Cards, &FreeCellWindow, NULL, PC_GAMES, FALSE },
     { "Mahjong", "mahjong.exe", "Take the tiles off in matching pairs", &ShIcons.Cards, &MahjongWindow, NULL, PC_GAMES, FALSE },
     { "War", "war.exe", "The card game: the higher card takes both", &ShIcons.Cards, &WarWindow, NULL, PC_GAMES, FALSE },
@@ -71,18 +69,17 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Display: Screen Saver", "scrnsave", "Pick a screen saver and when it starts", &ShIcons.ScrSave, NULL, OpenDisplaySaver, PC_CONTROL, FALSE },
     { "Programs and Features", "appwiz.cpl", "Uninstall programs you've installed, like Apex Office", &ShIcons.Setup, &AppWizWindow, NULL, PC_CONTROL, FALSE },
     { "Network", "ncpa.cpl", "Network adapters, your IP address and connection status", &ShIcons.Network, &NetworkWindow, NULL, PC_CONTROL, FALSE },
-    { "Sound", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
-    { "User Accounts", "nusrmgr.cpl", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
+    { "Sounds and Multimedia", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
+    { "User Accounts", "nusrmgr.cpl", "Accounts and passwords", &ShIcons.Users, &UserAccountsWindow, NULL, PC_CONTROL, FALSE },
     { "Apex Firewall", "firewall.cpl", "What other computers may connect to", &ShIcons.Shield, &FirewallWindow, NULL, PC_CONTROL, FALSE },
     { "Devices and Printers", "control printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, PC_CONTROL, FALSE },
     { "Game Controllers", "joy.cpl", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, PC_CONTROL, FALSE },
     { "Mouse", "main.cpl", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, PC_CONTROL, FALSE },
     { "Login Screen", "logonui", "The Welcome screen or the Log On box, and the login screen's background", &ShIcons.Users, &LogonStyleWindow, NULL, PC_CONTROL, FALSE },
     { "Speech", "sapi.cpl", "The voice programs and Narrator speak with, and how fast", &ShIcons.Speaker, &SpeechWindow, NULL, PC_CONTROL, FALSE },
-    { "Ease of Access Center", "utilman", "Magnifier, Narrator, high contrast and the On-Screen Keyboard", &ShIcons.Ease, &EaseWindow, NULL, PC_CONTROL, FALSE },
+    { "Ease of Access Center", "utilman", "Magnifier, high contrast and the On-Screen Keyboard", &ShIcons.Ease, &EaseWindow, NULL, PC_CONTROL, FALSE },
     { "On-Screen Keyboard", "osk", "Type with the mouse", &ShIcons.Ease, &OskWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Magnifier", "magnify", "Make part of the screen bigger", &ShIcons.Ease, NULL, MagnifierStart, PC_ACCESSORIES, FALSE },
-    { "Narrator", "narrator", "Reads out what's on the screen", &ShIcons.Ease, NULL, NarratorStart, PC_ACCESSORIES, FALSE },
     { "Multitasking", "multitasking", "Virtual desktops and hot corners", &ShIcons.Taskbar, &MultitaskWindow, NULL, PC_CONTROL, FALSE },
     { "Date and Time", "timedate.cpl", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, PC_CONTROL, FALSE },
     { "Taskbar and Start Menu", "taskbar", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, PC_CONTROL, FALSE },
@@ -189,7 +186,7 @@ const SH_PROGRAM *ShFindProgram(PCSTR Name)
         { "minesweeper", "winmine.exe" }, { "mine", "winmine.exe" }, { "computer", "explorer.exe" }, { "file explorer", "fileexplorer.exe" }, { "files", "fileexplorer.exe" },
         { "syscheck", "msinfo32.exe" }, { "winver", "apxver.exe" }, { "sounds", "mmsys.cpl" }, { "display", "desk.cpl" },
         { "themes", "personalize" }, { "control panel", "control.exe" }, { "setup", "setup.exe" },
-        { "netplwiz", "nusrmgr.cpl" }, { "recycle bin", "garbage" }, { "paint", "mspaint.exe" }, { "solitaire", "sol.exe" }, { "music", "wmplayer.exe" }, { "pinball", "pinball.exe" }, { "pictures", "photos.exe" }, { "photo viewer", "photos.exe" }, { "mplayer", "wmplayer.exe" }, { "klondike", "sol.exe" }, { "pbrush", "mspaint.exe" }, { "trash", "garbage" }, { "users", "nusrmgr.cpl" }, { "user accounts", "nusrmgr.cpl" },
+        { "netplwiz", "nusrmgr.cpl" }, { "recycle bin", "garbage" }, { "paint", "mspaint.exe" }, { "solitaire", "sol.exe" }, { "music", "wmplayer.exe" }, { "pictures", "photos.exe" }, { "photo viewer", "photos.exe" }, { "mplayer", "wmplayer.exe" }, { "klondike", "sol.exe" }, { "pbrush", "mspaint.exe" }, { "trash", "garbage" }, { "users", "nusrmgr.cpl" }, { "user accounts", "nusrmgr.cpl" },
         { "mail", "apexmail.exe" }, { "email", "apexmail.exe" }, { "browser", "iexplore.exe" }, { "thundershock", "iexplore.exe" }, { "apex thundershock", "iexplore.exe" }, { "apex browser", "iexplore.exe" }, { "internet explorer", "iexplore.exe" }, { "internet", "iexplore.exe" }, { "web", "iexplore.exe" },
         { "edge", "iexplore.exe" }, { "msedge", "iexplore.exe" }, { "network", "ncpa.cpl" }, { "uninstall", "appwiz.cpl" }, { "add or remove programs", "appwiz.cpl" }, { "network connections", "ncpa.cpl" },
     };

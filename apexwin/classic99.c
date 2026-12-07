@@ -186,6 +186,7 @@ VOID Cl99Spin(PSURFACE s, RECT r)
 /* a horizontal fade, for title bars */
 VOID Cl99Fade(PSURFACE s, RECT r, ULONG A, ULONG B)
 {
+    if (SH_DEPTH <= 256) { GdiFillRect(s, r, A); return; }      /* like Windows: no gradients in 256 colours or fewer */
     LONG w = MAX(r.right - r.left, 1);
     for (LONG x = 0; x < w; x++) {
         ULONG t = (ULONG)(x * 255 / w);
@@ -229,4 +230,79 @@ VOID Cl99List(PSURFACE s, RECT r, PCSTR const *Items, int Count, int Top, int Se
         FontDraw(s, Apxw.FontUi, in.left + 3, y + RowH - 4, Items[i], sel ? WHITE : BLACK);
     }
     GdiSetClip(s, &clip);
+}
+
+/* a menu bar: the names, the hot one raised, the open (pressed) one sunken, as Windows 2000's */
+VOID Cl99MenuBar(PSURFACE s, RECT Bar, PCSTR const *Names, int Count, int Hot, int Pressed, RECT *Out)
+{
+    GdiFillRect(s, Bar, FACE);
+    LONG x = Bar.left + 2;
+    for (int i = 0; i < Count; i++) {
+        LONG w = FontMeasure(Apxw.FontUi, Names[i]) + 14;
+        RECT r = MakeRect(x, Bar.top + 1, w, Bar.bottom - Bar.top - 2);
+        if (Out) Out[i] = r;
+        if (i == Pressed) Cl99Edge(s, r, SHADOW, WHITE);
+        else if (i == Hot) Cl99Edge(s, r, WHITE, SHADOW);
+        FontDraw(s, Apxw.FontUi, r.left + 7 + (i == Pressed), (r.top + r.bottom) / 2 + 5 + (i == Pressed), Names[i], BLACK);
+        x += w;
+    }
+}
+
+/* a scroll bar: raised arrow buttons, a dotted track, a raised thumb (Pos of Total, Page showing) */
+VOID Cl99ScrollBar(PSURFACE s, RECT r, BOOLEAN Vertical, LONG Pos, LONG Page, LONG Total)
+{
+    LONG sb = Vertical ? r.right - r.left : r.bottom - r.top;
+    for (LONG y = r.top; y < r.bottom; y++)                 /* the track: white and face, alternating */
+        for (LONG x = r.left + ((y ^ r.left) & 1); x < r.right; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), WHITE);
+    for (LONG y = r.top; y < r.bottom; y++)
+        for (LONG x = r.left + (((y ^ r.left) & 1) ^ 1); x < r.right; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), FACE);
+    for (int k = 0; k < 2; k++) {
+        RECT a = Vertical ? (k ? MakeRect(r.left, r.bottom - sb, sb, sb) : MakeRect(r.left, r.top, sb, sb))
+                          : (k ? MakeRect(r.right - sb, r.top, sb, sb) : MakeRect(r.left, r.top, sb, sb));
+        GdiFillRect(s, a, FACE);
+        Cl99Edge(s, a, FACE, DARK);
+        Cl99Edge(s, InflateRectR(a, -1), WHITE, SHADOW);
+        LONG cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2;
+        for (LONG d = 0; d < 4; d++) {
+            if (Vertical) GdiFillRect(s, MakeRect(cx - d, k ? cy + 1 - d : cy - 2 + d, d * 2 + 1, 1), BLACK);
+            else GdiFillRect(s, MakeRect(k ? cx + 1 - d : cx - 2 + d, cy - d, 1, d * 2 + 1), BLACK);
+        }
+    }
+    LONG len = Vertical ? r.bottom - r.top : r.right - r.left, track = len - 2 * sb;
+    if (track <= 8 || Total <= Page) return;
+    LONG thumb = MAX(8, track * Page / Total), at = (track - thumb) * Pos / MAX(1, Total - Page);
+    RECT t = Vertical ? MakeRect(r.left, r.top + sb + at, sb, thumb) : MakeRect(r.left + sb + at, r.top, thumb, sb);
+    GdiFillRect(s, t, FACE);
+    Cl99Edge(s, t, FACE, DARK);
+    Cl99Edge(s, InflateRectR(t, -1), WHITE, SHADOW);
+}
+
+/* a status bar: sunken panes, from the right (Widths[0] is the leftmost; 0 = the rest) */
+VOID Cl99StatusBar(PSURFACE s, RECT r, PCSTR const *Texts, const LONG *Widths, int Count)
+{
+    GdiFillRect(s, r, FACE);
+    LONG x = r.right - 2;
+    for (int i = Count - 1; i >= 0; i--) {
+        LONG w = Widths[i] ? Widths[i] : x - r.left - 2;
+        RECT p = MakeRect(x - w, r.top + 2, w, r.bottom - r.top - 3);
+        if (p.left < r.left) p.left = r.left;
+        Cl99Edge(s, p, SHADOW, WHITE);
+        RECT clip = s->Clip, pc, in = InflateRectR(p, -1);
+        if (Texts[i] && IntersectRect(&pc, &clip, &in)) {
+            GdiSetClip(s, &pc);
+            FontDraw(s, Apxw.FontUi, p.left + 4, (p.top + p.bottom) / 2 + 5, Texts[i], BLACK);
+            GdiSetClip(s, &clip);
+        }
+        x = p.left - 2;
+    }
+}
+
+/* a toolbar button: flat until hot (raised) or pressed / on (sunken) */
+VOID Cl99ToolButton(PSURFACE s, RECT r, BOOLEAN Hot, BOOLEAN Down)
+{
+    if (Down) {
+        for (LONG y = r.top + 1; y < r.bottom - 1; y++)
+            for (LONG x = r.left + 1 + ((y + r.left) & 1); x < r.right - 1; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), WHITE);
+        Cl99Edge(s, r, SHADOW, WHITE);
+    } else if (Hot) Cl99Edge(s, r, WHITE, SHADOW);
 }

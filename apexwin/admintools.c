@@ -36,46 +36,47 @@ enum {
 #define NAV_W   196
 #define ROW_H   20
 
-static ULONG Ink = RGB(24, 32, 44), Grey = RGB(96, 110, 126), Line = RGB(214, 220, 228);
+static ULONG Ink = RGB(0, 0, 0), Grey = RGB(96, 96, 96), Line = RGB(192, 192, 192);     /* Apex99: Windows 2000's plain colours */
 
 /* ================================================================ shared helpers */
 static RECT Pane(RECT c) { return (RECT){ c.left + NAV_W + 1, c.top, c.right, c.bottom }; }
 
 static VOID Header(PSURFACE s, RECT p, PAPXIMAGE Icon, PCSTR Title, PCSTR Sub)
 {
-    GdiGradientRect(s, MakeRect(p.left, p.top, p.right - p.left, 58), RGB(255, 255, 255), RGB(236, 244, 252));
-    GdiFillRect(s, MakeRect(p.left, p.top + 57, p.right - p.left, 1), RGB(214, 226, 240));
-    if (Icon) GdiDrawImageScaled(s, Icon, MakeRect(p.left + 14, p.top + 11, 36, 36), 255);
-    FontDraw(s, Apxw.FontUiBold, p.left + 60, p.top + 27, Title, ShColors.Heading);
+    GdiFillRect(s, MakeRect(p.left, p.top, p.right - p.left, 58), RGB(255, 255, 255));
+    GdiFillRect(s, MakeRect(p.left, p.top + 56, p.right - p.left, 1), RGB(128, 128, 128));
+    GdiFillRect(s, MakeRect(p.left, p.top + 57, p.right - p.left, 1), RGB(255, 255, 255));
+    if (Icon) GdiDrawImageScaled(s, Icon, MakeRect(p.left + 14, p.top + 12, 32, 32), 255);
+    FontDraw(s, Apxw.FontUiBold, p.left + 60, p.top + 27, Title, RGB(0, 0, 0));
     FontDrawFit(s, Apxw.FontUi, p.left + 60, p.top + 45, Sub, Grey, p.right - p.left - 70);
 }
 
 static VOID TableHead(PSURFACE s, RECT l, PCSTR const *Cols, const LONG *X, int N)
 {
-    GdiFillRect(s, l, RGB(255, 255, 255));
-    GdiRoundFrame(s, l, 0, RGB(170, 178, 190));
-    GdiGradientRect(s, MakeRect(l.left + 1, l.top + 1, l.right - l.left - 2, 22), RGB(255, 255, 255), RGB(236, 240, 245));
-    GdiFillRect(s, MakeRect(l.left + 1, l.top + 23, l.right - l.left - 2, 1), Line);
+    Cl99Sunken(s, l, RGB(255, 255, 255));            /* Apex99: a sunken list with raised column buttons */
     for (int i = 0; i < N; i++) {
         if (X[i] >= l.right - l.left - 20) break;
-        FontDraw(s, Apxw.FontUi, l.left + X[i], l.top + 16, Cols[i], RGB(40, 52, 68));
-        if (i) GdiFillRect(s, MakeRect(l.left + X[i] - 6, l.top + 4, 1, 16), Line);
+        LONG x0 = i ? l.left + X[i] - 6 : l.left + 2;
+        LONG x1 = i + 1 < N && X[i + 1] < l.right - l.left - 20 ? l.left + X[i + 1] - 6 : l.right - 2;
+        RECT hb = MakeRect(x0, l.top + 2, x1 - x0, 21);
+        GdiFillRect(s, hb, ShY2kFace);
+        Cl99Raised(s, hb);
+        FontDraw(s, Apxw.FontUi, l.left + X[i], l.top + 16, Cols[i], RGB(0, 0, 0));
     }
 }
 
 /* buttons along the bottom of the pane, right to left */
 static RECT BtnRect(RECT p, int i, int n)
 {
-    LONG w = 118, gap = 8;
-    LONG x0 = p.right - 14 - n * w - (n - 1) * gap;
-    return MakeRect(x0 + i * (w + gap), p.bottom - 38, w, 26);
+    LONG w = 104, gap = 6;
+    LONG x0 = p.right - 12 - n * w - (n - 1) * gap;
+    return MakeRect(x0 + i * (w + gap), p.bottom - 34, w, 23);
 }
 static VOID Buttons(PSHWINDOW w, PSURFACE s, RECT p, PCSTR const *Names, const BOOLEAN *Enabled, int n)
 {
     for (int i = 0; i < n; i++) {
         RECT r = BtnRect(p, i, n);
-        if (Enabled && !Enabled[i]) ShDrawFlatButton(s, r, Names[i], FALSE, FALSE, FALSE);
-        else ShDrawButton(s, r, Names[i], w->Hot == EL_BTN + i, w->Pressed == EL_BTN + i);
+        Cl99Button(s, r, Names[i], w->Pressed == EL_BTN + i, FALSE, !Enabled || Enabled[i]);
     }
 }
 
@@ -276,7 +277,7 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT p)
         VOLINFO *v = &Vols[i];
         RECT r = MakeRect(l.left + 1, l.top + 25 + (LONG)i * ROW_H, lw - 2, ROW_H);
         BOOLEAN sel = (LONG)i == SelVol;
-        if (sel) GdiFillRect(s, r, ShColors.Accent);
+        if (sel) GdiFillRect(s, r, ShY2kHot);
         else if (w->Hot == EL_VOL + (int)i) GdiFillRect(s, r, RGB(232, 242, 252));
         ULONG ink = sel ? RGB(255, 255, 255) : Ink;
         CHAR b[64], t[32];
@@ -337,7 +338,7 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT p)
             for (LONG x = b2.left; x < b2.right; x += 8) GdiFillRect(s, MakeRect(x, b2.top, 4, 6), RGB(30, 30, 30));
             FontDraw(s, Apxw.FontUiBold, b2.left + 8, b2.top + 24, "Unallocated", Ink);
             FontDraw(s, Apxw.FontSmall, b2.left + 8, b2.top + 42, "No partition table: Initialize Disk to use it", Grey);
-            if (sel) GdiRoundFrame(s, b2, 0, ShColors.Accent);
+            if (sel) GdiRoundFrame(s, b2, 0, ShY2kHot);
         } else for (ULONG k = 0; k < BlockCount[d]; k++) {
             BLOCK *bl = &Blocks[d][k];
             RECT br = BlockRect(p, d, k);
@@ -363,7 +364,7 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT p)
                 FontDrawFit(s, Apxw.FontSmall, br.left + 6, br.top + 37, b, Grey, maxw);
                 FontDrawFit(s, Apxw.FontSmall, br.left + 6, br.top + 50, q->Letter == 'C' ? "Healthy (System, Active)" : q->Active ? "Healthy (Active)" : "Healthy", Grey, maxw);
             }
-            if (sel) GdiRoundFrame(s, br, 0, ShColors.Accent);
+            if (sel) GdiRoundFrame(s, br, 0, ShY2kHot);
             else GdiRoundFrame(s, br, 0, RGB(200, 206, 214));
         }
         row++;
@@ -373,7 +374,7 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT p)
     BOOLEAN en[DB_COUNT];
     DiskEnabled(en);
     Buttons(w, s, p, DiskBtns, en, DB_COUNT);
-    if (Busy) FontDraw(s, Apxw.FontUi, p.left + 16, p.bottom - 20, BusyText, ShColors.Heading);
+    if (Busy) FontDraw(s, Apxw.FontUi, p.left + 16, p.bottom - 20, BusyText, RGB(0, 0, 0));
 }
 
 static int HitDisk(RECT p, LONG x, LONG y)
@@ -563,8 +564,8 @@ static VOID PaintEvents(PSHWINDOW w, PSURFACE s, RECT p)
     for (int i = 0; i < 4; i++) {
         RECT r = FilterRect(p, i);
         BOOLEAN on = (ULONG)i == EvFilter;
-        if (on) { GdiFillRect(s, r, ShColors.Accent); FontDraw(s, Apxw.FontUi, r.left + (r.right - r.left - FontMeasure(Apxw.FontUi, FilterNames[i])) / 2, r.top + 16, FilterNames[i], RGB(255, 255, 255)); }
-        else ShDrawButton(s, r, FilterNames[i], w->Hot == EL_FILTER + i, w->Pressed == EL_FILTER + i);
+        if (on) { GdiFillRect(s, r, ShY2kHot); FontDraw(s, Apxw.FontUi, r.left + (r.right - r.left - FontMeasure(Apxw.FontUi, FilterNames[i])) / 2, r.top + 16, FilterNames[i], RGB(255, 255, 255)); }
+        else Cl99Button(s, r, FilterNames[i], w->Pressed == EL_FILTER + i, FALSE, TRUE);
     }
     RECT l = EvList(p);
     LONG lw = l.right - l.left;
@@ -577,7 +578,7 @@ static VOID PaintEvents(PSHWINDOW w, PSURFACE s, RECT p)
         KD_EVENT *e = &Events[EvIndex[EvTop + i]];
         RECT r = MakeRect(l.left + 1, l.top + 25 + i * ROW_H, lw - 2, ROW_H);
         BOOLEAN sel = EvTop + i == EvSel;
-        if (sel) GdiFillRect(s, r, ShColors.Accent);
+        if (sel) GdiFillRect(s, r, ShY2kHot);
         else if (w->Hot == EL_EVROW + i) GdiFillRect(s, r, RGB(232, 242, 252));
         ULONG ink = sel ? RGB(255, 255, 255) : Ink;
         LevelIcon(s, r.left + 6, r.top + 2, e->Level);
@@ -821,7 +822,7 @@ static VOID PaintNet(PSHWINDOW w, PSURFACE s, RECT p)
     for (int i = 0; i < NB_COUNT; i++) {
         RECT r = NetBtnRect(p, i);
         if (Busy && i != NB_CLEAR) ShDrawFlatButton(s, r, NetBtns[i], FALSE, FALSE, FALSE);
-        else ShDrawButton(s, r, NetBtns[i], w->Hot == EL_BTN + i, w->Pressed == EL_BTN + i);
+        else Cl99Button(s, r, NetBtns[i], w->Pressed == EL_BTN + i, FALSE, TRUE);
     }
     RECT o = NetOutRect(p);
     GdiFillRect(s, o, RGB(16, 18, 22));
@@ -878,8 +879,8 @@ static VOID PaintSys(PSHWINDOW w, PSURFACE s, RECT p)
     Header(s, p, ShIcons.Admin, "System", "What this computer is, how it's doing, its devices, and maintenance jobs.");
     CHAR b[192], t1[32], t2[32];
     LONG x = p.left + 16, y = p.top + 84, cw = (p.right - p.left - 48) / 2, x2 = x + cw + 16;
-    FontDraw(s, Apxw.FontUiBold, x, y, "This computer", ShColors.Heading);
-    FontDraw(s, Apxw.FontUiBold, x2, y, "Devices", ShColors.Heading);
+    FontDraw(s, Apxw.FontUiBold, x, y, "This computer", RGB(0, 0, 0));
+    FontDraw(s, Apxw.FontUiBold, x2, y, "Devices", RGB(0, 0, 0));
     y += 22;
     LONG y0 = y;
     _snprintf(b, sizeof(b), "%s %u.%u, build %u", ShEditionName(), APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber);
@@ -932,8 +933,8 @@ static VOID PaintSys(PSHWINDOW w, PSURFACE s, RECT p)
 
     LONG my = p.bottom - 92;
     GdiFillRect(s, MakeRect(x, my - 10, p.right - p.left - 32, 1), Line);
-    FontDraw(s, Apxw.FontUiBold, x, my + 8, "Maintenance", ShColors.Heading);
-    FontDrawFit(s, Apxw.FontSmall, x + 110, my + 8, Busy ? BusyText : "Temporary files are what programs leave in C:\\ApexOS\\Temp.", Busy ? ShColors.Heading : Grey, p.right - x - 130);
+    FontDraw(s, Apxw.FontUiBold, x, my + 8, "Maintenance", RGB(0, 0, 0));
+    FontDrawFit(s, Apxw.FontSmall, x + 110, my + 8, Busy ? BusyText : "Temporary files are what programs leave in C:\\ApexOS\\Temp.", Busy ? RGB(0, 0, 0) : Grey, p.right - x - 130);
     BOOLEAN en[SB_COUNT] = { !Busy, !Busy, TRUE, TRUE, TRUE };
     Buttons(w, s, p, SysBtns, en, SB_COUNT);
 }
@@ -1064,7 +1065,7 @@ static VOID PaintSvc(PSHWINDOW w, PSURFACE s, RECT p)
         LONG i = SvTop + k;
         RECT r = MakeRect(l.left + 1, l.top + 25 + k * ROW_H, lw - 2, ROW_H);
         BOOLEAN sel = i == SvSel;
-        if (sel) GdiFillRect(s, r, ShColors.Accent);
+        if (sel) GdiFillRect(s, r, ShY2kHot);
         else if (w->Hot == EL_SVROW + k) GdiFillRect(s, r, RGB(232, 242, 252));
         ULONG ink = sel ? RGB(255, 255, 255) : Ink;
         LONG ty = r.top + 15;
@@ -1095,7 +1096,7 @@ static VOID PaintSvc(PSHWINDOW w, PSURFACE s, RECT p)
         FontDraw(s, Apxw.FontUi, x, y, b, Grey);
     } else if (SvSel < (LONG)DrvCount) {
         IO_DRIVER_INFO *v = &Drv[SvSel];
-        FontDraw(s, Apxw.FontUiBold, x, y, v->Name, ShColors.Heading);
+        FontDraw(s, Apxw.FontUiBold, x, y, v->Name, RGB(0, 0, 0));
         FontDrawFit(s, Apxw.FontUi, x, y + 20, v->Description, Ink, d.right - x - 12);
         CHAR st[120];
         if (v->State == 2) _snprintf(st, sizeof(st), "Status: failed to start (error %08X).", v->Status);
@@ -1109,7 +1110,7 @@ static VOID PaintSvc(PSHWINDOW w, PSURFACE s, RECT p)
     } else {
         THREAD_SNAPSHOT *t = &SvTh[SvSel - (LONG)DrvCount];
         static const PCSTR states[] = { "Initialized", "Ready", "Running", "Waiting", "Terminated" };
-        FontDraw(s, Apxw.FontUiBold, x, y, t->Name[0] ? t->Name : "(unnamed)", ShColors.Heading);
+        FontDraw(s, Apxw.FontUiBold, x, y, t->Name[0] ? t->Name : "(unnamed)", RGB(0, 0, 0));
         _snprintf(b, sizeof(b), "Thread ID %u  \xC2\xB7  priority %d  \xC2\xB7  %s", t->ThreadId, t->Priority, t->State < ARRAYSIZE(states) ? states[t->State] : "?");
         FontDraw(s, Apxw.FontUi, x, y + 20, b, Ink);
         CHAR sz[32];
@@ -1242,7 +1243,7 @@ static VOID PaintPerf(PSHWINDOW w, PSURFACE s, RECT p)
         RECT r = MakeRect(l.left + 1, l.top + 25 + k * ROW_H, lw - 2, ROW_H);
         if (k == PerfSel) GdiFillRect(s, r, RGB(221, 236, 252));
         else if (w->Hot == EL_CTR + k) GdiFillRect(s, r, RGB(240, 246, 253));
-        ShDrawCheckbox(s, l.left + xs[0] + 6, r.top + 3, PerfShow[k], w->Hot == EL_CTR + k);
+        Cl99Check(s, l.left + xs[0] + 6, r.top + 3, PerfShow[k], TRUE);
         GdiFillRect(s, MakeRect(l.left + xs[1], r.top + 9, 18, 3), Counters[k].Color);
         CHAR b[64];
         if (Counters[k].Unit[0]) _snprintf(b, sizeof(b), "%s (%s)", Counters[k].Name, Counters[k].Unit); else strcpy(b, Counters[k].Name);
@@ -1277,23 +1278,32 @@ static int HitPerf(RECT p, LONG x, LONG y)
 }
 
 /* ================================================================ the window */
-static RECT NavRect(RECT c, int i) { return MakeRect(c.left + 8, c.top + 44 + i * 44, NAV_W - 16, 40); }
+/* Apex99: the tree on the left, as Windows 2000's Computer Management had it */
+static RECT NavRect(RECT c, int i) { return MakeRect(c.left + 30, c.top + 30 + i * 20, NAV_W - 36, 18); }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    GdiFillRect(s, (RECT){ c.left, c.top, c.left + NAV_W, c.bottom }, RGB(236, 241, 248));
-    GdiFillRect(s, MakeRect(c.left + NAV_W, c.top, 1, c.bottom - c.top), RGB(204, 214, 228));
-    FontDraw(s, Apxw.FontUiBold, c.left + 16, c.top + 28, "Administrative Tools", ShColors.Heading);
-    PAPXIMAGE icons[TOOL_COUNT] = { ShIcons.Hdd16, ShIcons.Events16, ShIcons.Network16, ShIcons.Admin16,
+    GdiFillRect(s, c, ShY2kFace);
+    RECT tree = (RECT){ c.left + 2, c.top + 2, c.left + NAV_W - 2, c.bottom - 2 };
+    Cl99Sunken(s, tree, RGB(255, 255, 255));
+    if (ShIcons.Admin16) GdiDrawImage(s, ShIcons.Admin16, c.left + 8, c.top + 8, 255);
+    FontDrawFit(s, Apxw.FontUi, c.left + 28, c.top + 21, "Administrative Tools (Local)", Ink, NAV_W - 34);
+    PAPXIMAGE icons[TOOL_COUNT] = { ShIcons.Hdd16, ShIcons.Events16, ShIcons.Network16, ShIcons.System16 ? ShIcons.System16 : ShIcons.Admin16,
                                     ShIcons.SysAdmin16 ? ShIcons.SysAdmin16 : ShIcons.Admin16, ShIcons.TaskMgr16 };
     for (int i = 0; i < TOOL_COUNT; i++) {
         RECT r = NavRect(c, i);
-        ShDrawSelection(s, r, (ULONG)i == Tool, w->Hot == EL_TOOL + i);
-        if (icons[i]) GdiDrawImageScaled(s, icons[i], MakeRect(r.left + 10, r.top + 8, 24, 24), 255);
-        FontDraw(s, (ULONG)i == Tool ? Apxw.FontUiBold : Apxw.FontUi, r.left + 44, r.top + 25, ToolNames[i], Ink);
+        for (LONG y = r.top - 10 + (i ? 0 : 8); y < r.top + 9; y += 2) GdiFillRect(s, MakeRect(c.left + 15, y, 1, 1), RGB(128, 128, 128));  /* the dotted lines */
+        for (LONG x = c.left + 15; x < r.left - 2; x += 2) GdiFillRect(s, MakeRect(x, r.top + 9, 1, 1), RGB(128, 128, 128));
+        if (icons[i]) GdiDrawImageScaled(s, icons[i], MakeRect(r.left, r.top + 1, 16, 16), 255);
+        LONG tw = FontMeasure(Apxw.FontUi, ToolNames[i]);
+        BOOLEAN sel = (ULONG)i == Tool;
+        if (sel) GdiFillRect(s, MakeRect(r.left + 19, r.top, tw + 4, 18), ShY2kHot);
+        FontDraw(s, Apxw.FontUi, r.left + 21, r.top + 14, ToolNames[i], sel ? RGB(255, 255, 255) : Ink);
     }
     RECT p = Pane(c);
-    GdiFillRect(s, p, RGB(255, 255, 255));
+    p.left += 2; p.top += 2; p.right -= 2; p.bottom -= 2;
+    Cl99Sunken(s, InflateRectR(p, 0), RGB(255, 255, 255));
+    p = InflateRectR(p, -2);
     switch (Tool) {
     case TOOL_DISK: PaintDisk(w, s, p); break;
     case TOOL_EVENTS: PaintEvents(w, s, p); break;

@@ -774,15 +774,23 @@ static RECT Y2kWindow(PSURFACE s, RECT b, PCSTR Title)
     GdiFillRect(s, b, RGB(212, 208, 200));
     StyBevel(s, b, TRUE);
     RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
-    for (LONG x = 0; x < t.right - t.left; x++)
+    if (SH_DEPTH <= 256) GdiFillRect(s, t, RGB(10, 36, 106));     /* no gradients in 256 colours or fewer */
+    else for (LONG x = 0; x < t.right - t.left; x++)
         GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
     FontDraw(s, Apxw.FontUiBold, t.left + 6, t.top + 15, Title, RGB(255, 255, 255));
     return t;
 }
 
+/* Apex99: behind the Log On box and the shutting-down window, the desktop itself (like Apex97's, a window on it) */
+static VOID DeskBack(PSURFACE s)
+{
+    if (Apxw.Wallpaper) GdiStretchSurface(s, MakeRect(0, 0, SW, SH), Apxw.Wallpaper, MakeRect(0, 0, Apxw.Wallpaper->Width, Apxw.Wallpaper->Height), 0);
+    else GdiFillRect(s, MakeRect(0, 0, SW, SH), BOX_BACK);
+}
+
 static VOID PaintBox(PSURFACE s)
 {
-    GdiFillRect(s, MakeRect(0, 0, SW, SH), BOX_BACK);
+    DeskBack(s);
     RECT b = BoxRect();
     if (Message) b = MakeRect(SW / 2 - 170, SH / 2 - 60, 340, 120);
     GdiFillRect(s, MakeRect(b.left + 4, b.top + 4, b.right - b.left, b.bottom - b.top), ARGB(70, 0, 0, 0));
@@ -790,7 +798,8 @@ static VOID PaintBox(PSURFACE s)
     StyBevel(s, b, TRUE);
     /* title bar: navy into blue, left to right, like Windows 2000 */
     RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
-    for (LONG x = 0; x < t.right - t.left; x++)
+    if (SH_DEPTH <= 256) GdiFillRect(s, t, RGB(10, 36, 106));     /* no gradients in 256 colours or fewer */
+    else for (LONG x = 0; x < t.right - t.left; x++)
         GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
     PCSTR title = Message ? "Apex99" : Mode == LOGON_LOCKED ? "Unlock Computer" : "Log On to Apex99";
     FontDraw(s, Apxw.FontUiBold, t.left + 6, t.top + 15, title, RGB(255, 255, 255));
@@ -1320,8 +1329,8 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
         SceneAeroComet(s, MakeRect(W / 2 - 110, H / 2 + 34, 220, 9), Ms());
         break;
     }
-    case EXIT_CLASSIC: {                /* Apex99: the desktop's blue, and a window with the banner */
-        GdiFillRect(s, MakeRect(0, 0, W, H), BOX_BACK);
+    case EXIT_CLASSIC: {                /* Apex99: the desktop, and a window with the banner */
+        DeskBack(s);
         RECT b = MakeRect(W / 2 - 210, H / 2 - 100, 420, 200);
         RECT t = Y2kWindow(s, b, Restart ? "Restarting Apex99" : "Shutting Down Apex99");
         RECT bn = Y2kBanner(s, b, t.bottom);
@@ -1342,4 +1351,129 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
         break;
     }
     }
+}
+
+/* ---------------------------------------------------- Apex99's Shut Down window (Apex97's, with the banner)
+ * Start > Shut Down... (or Alt+F4 on the desktop): the screen behind is greyed out with a fine checkerboard, as
+ * Apex97 did, and a window asks what the computer should do - Log off, Shut down or Restart - with OK, Cancel
+ * and Help. */
+static SHWINDOW ShutWin;
+static PSURFACE ShutSnap;
+static int ShutChoice = 1;                  /* 0 log off, 1 shut down, 2 restart */
+enum { SD_OPT = EL_FIRST, SD_OK = EL_FIRST + 8, SD_CANCEL, SD_HELP };
+
+static RECT ShutBox(RECT c) { return MakeRect((c.left + c.right) / 2 - 200, (c.top + c.bottom) / 2 - 150, 400, 300); }
+static RECT ShutOpt(RECT c, int i) { RECT b = ShutBox(c); return MakeRect(b.left + 74, b.top + 3 + 20 + 72 + 40 + i * 24, 300, 20); }
+static RECT ShutBtn(RECT c, int Id) { RECT b = ShutBox(c); return MakeRect(b.right - 12 - (SD_HELP - Id + 1) * 81 + 6, b.bottom - 34, 75, 23); }
+static PCSTR ShutText(int i)
+{
+    static CHAR b[96];
+    if (i == 0) { _snprintf(b, sizeof(b), "Log off %s", ShUserName[0] ? ShUserName : "Administrator"); return b; }
+    return i == 1 ? "Shut down" : "Restart";
+}
+
+static VOID ShutPaint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    if (ShutSnap) GdiBlit(s, c.left, c.top, ShutSnap);
+    else GdiFillRect(s, c, RGB(64, 64, 64));
+    RECT b = ShutBox(c);
+    RECT t = Y2kWindow(s, b, "Shut Down Apex99");
+    RECT bn = Y2kBanner(s, b, t.bottom);
+    if (ShIcons.Pc) GdiDrawImageScaled(s, ShIcons.Pc, MakeRect(b.left + 22, bn.bottom + 14, 32, 32), 255);
+    FontDraw(s, Apxw.FontUi, b.left + 74, bn.bottom + 26, "What do you want the computer to do?", RGB(0, 0, 0));
+    for (int i = 0; i < 3; i++) {
+        RECT o = ShutOpt(c, i);
+        RECT rb = MakeRect(o.left, o.top + 3, 12, 12);                                   /* a round option button */
+        GdiRoundRect(s, rb, 6, RGB(128, 128, 128), RGB(255, 255, 255));
+        GdiRoundRect(s, InflateRectR(rb, -1), 5, RGB(64, 64, 64), RGB(212, 208, 200));
+        GdiRoundRect(s, InflateRectR(rb, -2), 4, RGB(255, 255, 255), RGB(255, 255, 255));
+        if (ShutChoice == i) GdiRoundRect(s, MakeRect(o.left + 4, o.top + 7, 4, 4), 2, RGB(0, 0, 0), RGB(0, 0, 0));
+        FontDraw(s, Apxw.FontUi, o.left + 20, o.top + 14, ShutText(i), RGB(0, 0, 0));
+    }
+    static PCSTR const desc[3] = { "Ends your session, leaving the computer running on full power.",
+                                   "Ends your session and shuts down Apex99 so you can turn off the power.",
+                                   "Ends your session, shuts down Apex99, and starts Apex99 again." };
+    ShDrawWrapped(s, Apxw.FontUi, b.left + 74, ShutOpt(c, 2).bottom + 20, b.right - b.left - 90, desc[ShutChoice], RGB(0, 0, 0), 2);
+    Cl99Button(s, ShutBtn(c, SD_OK), "OK", w->Pressed == SD_OK, TRUE, TRUE);
+    Cl99Button(s, ShutBtn(c, SD_CANCEL), "Cancel", w->Pressed == SD_CANCEL, FALSE, TRUE);
+    Cl99Button(s, ShutBtn(c, SD_HELP), "Help", w->Pressed == SD_HELP, FALSE, TRUE);
+}
+
+static int ShutHit(PSHWINDOW w, LONG x, LONG y, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    RECT r;
+    for (int i = 0; i < 3; i++) { r = ShutOpt(c, i); if (PtInRect(&r, x, y)) return SD_OPT + i; }
+    for (int id = SD_OK; id <= SD_HELP; id++) { r = ShutBtn(c, id); if (PtInRect(&r, x, y)) return id; }
+    return EL_FIRST + 7;                        /* the greyed screen: nothing, but it's ours */
+}
+
+static VOID ShutClose(VOID)
+{
+    ShCloseWindow(&ShutWin);
+    if (ShutSnap) { GdiFreeSurface(ShutSnap); ShutSnap = NULL; }
+}
+
+static VOID ShutGo(VOID)
+{
+    int c = ShutChoice;
+    ShutClose();
+    ShPowerCommand(c == 0 ? SM_CMD_LOGOFF : c == 1 ? SM_CMD_SHUTDOWN : SM_CMD_RESTART);
+}
+
+static VOID ShutClick(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
+{
+    UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y);
+    static PCSTR const ok[] = { "OK" };
+    if (id >= SD_OPT && id < SD_OPT + 3) { ShutChoice = id - SD_OPT; if (Dbl) { ShutGo(); return; } }
+    else if (id == SD_OK) { ShutGo(); return; }
+    else if (id == SD_CANCEL) { ShutClose(); return; }
+    else if (id == SD_HELP)
+        ShMessageBox(w, "Shut Down Apex99", "Log off ends your session; the next person can log on.\n\nShut down closes your programs and "
+                     "Apex99, so you can turn the power off.\n\nRestart does the same, then starts Apex99 again.", MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
+    ShInvalidateWindow(w);
+}
+
+static VOID ShutKey(PSHWINDOW w, PKEY_EVENT k)
+{
+    if (k->E0 && (k->Code == 0x48 || k->Code == 0x50)) { ShutChoice = (ShutChoice + (k->Code == 0x50 ? 1 : 2)) % 3; ShInvalidateWindow(w); }
+    else if (k->Code == 0x1C) ShutGo();
+    else if (k->Code == 0x01 && !k->E0) ShutClose();
+}
+
+static BOOLEAN ShutQueryClose(PSHWINDOW w) { UNREFERENCED_PARAMETER(w); if (ShutSnap) { GdiFreeSurface(ShutSnap); ShutSnap = NULL; } return TRUE; }
+
+VOID ShShutDownDialog(VOID)
+{
+    if (ShutWin.Open) { ShBringToFront(&ShutWin); return; }
+    LONG W = Apxw.Width, H = Apxw.Height;
+    /* the screen as it is, greyed out: every other pixel black, like Apex97's */
+    if (ShutSnap) GdiFreeSurface(ShutSnap);
+    ShutSnap = GdiCreateSurface(W, H);
+    if (ShutSnap) {
+        GdiCopySurface(ShutSnap, Apxw.Back, MakeRect(0, 0, W, H));
+        for (LONG y = 0; y < H; y++) {
+            PULONG row = ShutSnap->Bits + y * ShutSnap->Stride;
+            for (LONG x = y & 1; x < W; x += 2) row[x] = 0xFF000000;
+        }
+    }
+    SHWINDOW *t = &ShutWin;
+    t->Title = "Shut Down Apex99";
+    t->Rect = MakeRect(0, 0, W, H);
+    t->Frameless = TRUE;
+    t->FixedSize = TRUE;
+    t->Dialog = TRUE;
+    t->Quiet = TRUE;
+    t->Paint = ShutPaint;
+    t->HitTest = ShutHit;
+    t->Click = ShutClick;
+    t->Key = ShutKey;
+    t->QueryClose = ShutQueryClose;
+    static BOOLEAN registered;
+    if (!registered) { ShRegisterWindow(t); registered = TRUE; }
+    ShutChoice = 1;
+    ShOpenWindow(t);
+    ShBringToFront(t);
+    ShInvalidateWindow(t);
 }

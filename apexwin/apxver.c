@@ -1,8 +1,7 @@
 /*
- * apxver.c - About ApexOS (apxver, or winver), Milestone 29: the version box
- * Windows has shown since 3.0. The current family's logo and the edition's
- * name across the top, then the version, build and architecture, and who
- * this copy of ApexOS is licensed to.
+ * apxver.c - About Apex99 (apxver, or winver): Windows 2000's About box. The banner across the top, then
+ * the version, "Copyright (C) 1983-1999 ApexSoft", who this copy is licensed to (Setup's name and
+ * organization) and the memory.
  */
 #include "shell.h"
 
@@ -15,45 +14,42 @@ enum { AV_OK = EL_FIRST };
 #define ARCH_TEXT "x86 (32-bit)"
 #endif
 
-static RECT OkRect(RECT c) { return MakeRect(c.right - 96, c.bottom - 40, 80, 26); }
+static RECT OkRect(RECT c) { return MakeRect(c.right - 12 - 75, c.bottom - 33, 75, 23); }
 
+/* Windows 2000's About box: the banner across the top (Apex99's own: the mark, "ApexSoft" and "Apex99"), an
+   etched line, then the version, the copyright, who it's licensed to and the memory, with the computer's icon */
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    GdiFillRect(s, c, RGB(255, 255, 255));
-    /* the banner: the family's logo and the edition, on the theme's colour */
-    RECT ban = { c.left, c.top, c.right, c.top + 96 };
-    ULONG acc = ShColors.Accent & 0xFFFFFF;
-    GdiGradientRect(s, ban, ShMix(acc, RGB(0, 0, 0), 120), ShMix(acc, RGB(0, 0, 0), 40));
-    GdiSoftGlow(s, ban.left + 60, ban.top + 48, 90, ARGB(70, 255, 255, 255));
-    PAPXIMAGE logo = StyLogo(FALSE);
-    if (ShStyle == STYLE_AERO) logo = Apxw.OrbBig ? Apxw.OrbBig : Apxw.Orb;
-    GdiDrawImageScaled(s, logo, MakeRect(ban.left + 24, ban.top + 16, 64, 64), 255);
-    FontDraw(s, Apxw.FontDisplay, ban.left + 104, ban.top + 52, ShEditionName(), RGB(255, 255, 255));
-    FontDraw(s, Apxw.FontUi, ban.left + 106, ban.top + 74, "The operating system with five eras of looks", ARGB(220, 255, 255, 255));
-    GdiFillRect(s, MakeRect(c.left, ban.bottom, c.right - c.left, 3), ShMix(acc, RGB(255, 255, 255), 120));
+    GdiFillRect(s, c, ShY2kFace);
+    RECT bn = MakeRect(c.left, c.top, c.right - c.left, 72);
+    GdiGradientRect(s, bn, RGB(255, 255, 255), RGB(226, 232, 242));
+    PAPXIMAGE logo = Apxw.Logo ? Apxw.Logo : Apxw.Orb;
+    GdiDrawImageScaled(s, logo, MakeRect(bn.left + 22, bn.top + 10, 52, 52), 255);
+    FontDraw(s, Apxw.FontUiBold, bn.left + 88, bn.top + 22, "ApexSoft", RGB(70, 90, 140));
+    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 54, "Apex99", RGB(10, 36, 106));
+    GdiFillRect(s, MakeRect(bn.left, bn.bottom - 3, bn.right - bn.left, 3), RGB(10, 36, 106));
 
-    LONG x = c.left + 24, y = ban.bottom + 30;
-    ULONG ink = RGB(30, 38, 50), soft = RGB(90, 100, 114);
+    LONG x = c.left + 64, y = bn.bottom + 26;
+    ULONG ink = RGB(0, 0, 0);
     CHAR b[160];
-    FontDraw(s, Apxw.FontUiBold, x, y, "Apex99", ink);
-    y += 22;
-    _snprintf(b, sizeof(b), "Version %s (Build %u)  -  " ARCH_TEXT, APEX_MILESTONE_STR, (ULONG)APEX_BUILD_NUMBER);
-    FontDraw(s, Apxw.FontUi, x, y, b, ink);
-    y += 20;
-    FontDraw(s, Apxw.FontUi, x, y, "Copyright (c) 2026 Apex Studios. All rights reserved.", soft);
-    y += 30;
-    _snprintf(b, sizeof(b), "%s and its look are protected by the Apex99 License Terms.", ShEditionName());
-    FontDrawFit(s, Apxw.FontUi, x, y, b, soft, c.right - x - 20);
-    y += 20;
-    if (ShPlusParts()) { FontDraw(s, Apxw.FontUi, x, y, "Apex Plus is installed.", soft); y += 20; }
+    if (ShIcons.Pc) GdiDrawImageScaled(s, ShIcons.Pc, MakeRect(c.left + 16, bn.bottom + 14, 32, 32), 255);
+    FontDraw(s, Apxw.FontUi, x, y, "ApexSoft (R) Apex99", ink); y += 18;
+    _snprintf(b, sizeof(b), "Version 5.0 (Build %u)", (ULONG)APEX_BUILD_NUMBER);
+    FontDraw(s, Apxw.FontUi, x, y, b, ink); y += 18;
+    FontDraw(s, Apxw.FontUi, x, y, "Copyright (C) 1983-1999 ApexSoft", ink); y += 32;
+    FontDraw(s, Apxw.FontUi, x, y, "This product is licensed under the terms of the", ink); y += 18;
+    FontDraw(s, Apxw.FontUi, x, y, "End User License Agreement to:", ink); y += 22;
+    FontDrawFit(s, Apxw.FontUi, x + 20, y, ShOwnerName[0] ? ShOwnerName : ShUserName[0] ? ShUserName : "(not installed)", ink, c.right - x - 32); y += 18;
+    if (ShOrgName[0]) { FontDrawFit(s, Apxw.FontUi, x + 20, y, ShOrgName, ink, c.right - x - 32); y += 18; }
     y += 14;
-    GdiFillRect(s, MakeRect(x, y - 14, c.right - x - 24, 1), RGB(220, 224, 232));
-    FontDraw(s, Apxw.FontUi, x, y + 4, "This product is licensed under the Apex99 License Terms to:", ink);
-    y += 26;
-    FontDraw(s, Apxw.FontUiBold, x + 24, y, ShUserName[0] ? ShUserName : "(the live disc)", ink);
-    y += 20;
-    if (ShComputerName[0]) FontDraw(s, Apxw.FontUi, x + 24, y, ShComputerName, soft);
-    ShDrawButton(s, OkRect(c), "OK", w->Hot == AV_OK, w->Pressed == AV_OK);
+    GdiFillRect(s, MakeRect(x, y - 10, c.right - x - 16, 1), RGB(128, 128, 128));
+    GdiFillRect(s, MakeRect(x, y - 9, c.right - x - 16, 1), RGB(255, 255, 255));
+    ULONG kb = (ULONG)MmStatistics.InstalledMegabytes * 1024;
+    if (kb >= 1000000) _snprintf(b, sizeof(b), "Physical memory available to Apex99:  %u,%03u,%03u KB", kb / 1000000, kb / 1000 % 1000, kb % 1000);
+    else if (kb >= 1000) _snprintf(b, sizeof(b), "Physical memory available to Apex99:  %u,%03u KB", kb / 1000, kb % 1000);
+    else _snprintf(b, sizeof(b), "Physical memory available to Apex99:  %u KB", kb);
+    FontDraw(s, Apxw.FontUi, x, y + 8, b, ink);
+    Cl99Button(s, OkRect(c), "OK", w->Pressed == AV_OK, TRUE, TRUE);
 }
 
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
@@ -86,8 +82,9 @@ VOID ApxVerInitialize(VOID)
 {
     SHWINDOW *w = &ApxVerWindow;
     w->Title = "About Apex99";
-    w->Icon = ShIcons.Pc;
-    w->Rect = MakeRect(200, 120, 500, 400);
+    w->Icon = ShIcons.Pc16;
+    w->Dialog = TRUE;
+    w->Rect = MakeRect(200, 120, 412 + 2 * FRAME, 318 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = Paint;
     w->HitTest = HitTest;

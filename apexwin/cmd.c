@@ -976,7 +976,7 @@ static VOID CmdCls(ARGS *A) { UNREFERENCED_PARAMETER(A); if (!Cap) Cls(); }
 static VOID CmdVer(ARGS *A)
 {
     UNREFERENCED_PARAMETER(A);
-    Out("\nApex99 [Version %u.%u.%u]\n", APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber);
+    Out("\nApexSoft Apex99 [Version 5.00.%u]\n", (ULONG)APEX_BUILD_NUMBER);
 }
 
 /* THEME: lists the themes, or changes to one ("theme fluent dark", "theme 7") */
@@ -1865,7 +1865,7 @@ static VOID AnswerQuestion(PCSTR Ans)
 }
 
 /* ================================================================ layout and painting */
-#define TABBAR_H 32
+#define TABBAR_H 0                  /* Apex99: no tabs, as Windows 2000's console had none */
 static RECT TextRect(RECT c) { return (RECT){ c.left, c.top + TABBAR_H, c.right - SB, c.bottom }; }
 static RECT ScrollRect(RECT c) { return (RECT){ c.right - SB, c.top + TABBAR_H, c.right, c.bottom }; }
 static LONG ColsFor(RECT c) { RECT t = TextRect(c); return MAX(10, (t.right - t.left - 2 * PAD) * 16 / Adv16); }
@@ -1972,6 +1972,7 @@ static VOID DrawX(PSURFACE s, RECT r, ULONG col)
 
 static VOID PaintTabs(PSHWINDOW w, PSURFACE s, RECT c)
 {
+    if (!TABBAR_H) { UNREFERENCED_PARAMETER(w); UNREFERENCED_PARAMETER(s); UNREFERENCED_PARAMETER(c); return; }
     GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, TABBAR_H), RGB(32, 32, 34));
     for (int i = 0; i < TabCount; i++) {
         RECT t = TabRect(c, i);
@@ -1997,6 +1998,7 @@ static VOID PaintTabs(PSHWINDOW w, PSURFACE s, RECT c)
 
 static int TabHit(RECT c, LONG x, LONG y)
 {
+    if (!TABBAR_H) return 0;
     if (y >= c.top + TABBAR_H) return 0;
     for (int i = 0; i < TabCount; i++) {
         RECT r = TabX(c, i);
@@ -2075,17 +2077,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         GdiSetClip(s, &clip);
     }
     /* scroll bar */
-    RECT sb = ScrollRect(c);
-    GdiGradientRect(s, sb, RGB(240, 240, 240), RGB(230, 230, 230));
-    GdiFillRect(s, MakeRect(sb.left, sb.top, 1, sb.bottom - sb.top), RGB(220, 220, 220));
-    if (total > vis) {
-        LONG track = sb.bottom - sb.top - 4;
-        LONG thumb = MAX(18, track * vis / total);
-        LONG at = (track - thumb) * (maxScroll - ScrollRows) / MAX(1, maxScroll);
-        RECT th = MakeRect(sb.left + 3, sb.top + 2 + at, SB - 6, thumb);
-        GdiRoundRect(s, th, 3, RGB(246, 246, 246), RGB(208, 208, 208));
-        GdiRoundFrame(s, th, 3, ScrollDrag ? ShColors.SelBorder : RGB(150, 150, 150));
-    }
+    Cl99ScrollBar(s, ScrollRect(c), TRUE, maxScroll - ScrollRows, vis, MAX(total, vis));   /* Apex99: Windows 2000's */
 }
 
 static VOID Changed(VOID)
@@ -2206,7 +2198,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
     UNREFERENCED_PARAMETER(w);
     if (k->Code != 0x0F) TabActive = FALSE;
     /* tabs: Ctrl+Shift+T new, Ctrl+Shift+W close, Ctrl+Tab / Ctrl+Shift+Tab next and previous, Ctrl+Alt+1..8 */
-    if (k->Ctrl && k->Shift && k->Code == 0x14 && !k->E0) { NewTab(); return; }
+    if (k->Ctrl && k->Shift && k->Code == 0x14 && !k->E0) { return; }      /* (Apex99: one console to a window) */
     if (k->Ctrl && k->Shift && k->Code == 0x11 && !k->E0) { CloseTab(TabCur); return; }
     if (k->Ctrl && k->Code == 0x0F && !k->E0) { if (TabCount > 1) ShowTab((TabCur + (k->Shift ? TabCount - 1 : 1)) % TabCount); return; }
     if (k->Ctrl && k->Alt && k->Code >= 0x02 && k->Code <= 0x09 && !k->E0) { ShowTab(k->Code - 0x02); return; }
@@ -2348,8 +2340,8 @@ static VOID Tick(PSHWINDOW w)
 
 static VOID Banner(VOID)
 {
-    Out("Apex99 [Version %u.%u.%u]\n", APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber);
-    Out("(c) Apex99. Type HELP for a list of commands.\n\n");
+    Out("ApexSoft Apex99 [Version 5.00.%u]\n", (ULONG)APEX_BUILD_NUMBER);
+    Out("(C) Copyright 1983-1999 ApexSoft.\n\n");
 }
 
 static VOID ResetSession(VOID)

@@ -124,7 +124,7 @@ def variant(im, set_name, size):
     """the icon (a PIL RGBA picture, any size) in a style, as a straight-alpha float array at size"""
     arr = _arr(im)
     if set_name == 'W2K':
-        return _w2k(arr, size, _HALF, 0.12)
+        return _w2k(arr, size, _HALF, 0)          # 256 colours: never dithered
     if set_name == 'W2K16':
         return _w2k(arr, size, _VGA16, 0.28 if size > 16 else 0.1)
     if set_name == 'CLASSIC':

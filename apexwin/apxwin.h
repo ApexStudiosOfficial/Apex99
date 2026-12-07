@@ -122,7 +122,10 @@ typedef struct _APXW_GLOBALS {
     PDEVICE_OBJECT WaveDevice;
     FAST_MUTEX ScreenLock;      /* serializes access to the framebuffer */
     ULONG Scale;                /* display scaling, percent (Milestone 27): Width/Height are Video's * 100 / Scale */
-    ULONG Zoom;                 /* Magnifier (Milestone 37): 100 off, 150..1600; the screen shows the back buffer from View* */
+    ULONG Zoom;                 /* Apex99: Magnifier docks along the top half of the screen (APXW_MAG_DOCKED) */
+#define APXW_MAG_DOCKED (Apxw.Zoom > 100 && Apxw.Scale <= 100)
+#define APXW_MAG_H (Apxw.Height / 2)     /* the docked Magnifier's height */
+                    /* Magnifier (Milestone 37): 100 off, 150..1600; the screen shows the back buffer from View* */
     LONG ViewX, ViewY;
     ULONG Filter;               /* colour filter (Milestone 37): APXW_FILTER_* */
 } APXW_GLOBALS;

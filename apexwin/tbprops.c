@@ -33,7 +33,7 @@ static PCSTR ThemeMenuName(VOID)
     default: return "Windows 7 style";
     }
 }
-static PCSTR MenuStyleText(UCHAR v)
+static __attribute__((unused)) PCSTR MenuStyleText(UCHAR v)
 {
     static CHAR t[48];
     if (v == SMS_CLASSIC) return "Classic";
@@ -90,7 +90,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     static const PCSTR labels[] = { "Auto-hide the taskbar", "Use small taskbar buttons", NULL, NULL, "Show the clock",
                                     "Show the volume icon", "Show the \"Show desktop\" button at the end of the taskbar" };
     for (int id = TB_AUTOHIDE; id <= TB_PEEK; id++) {
-        if (id == TB_LOCATION || id == TB_COMBINE || id == TB_SMALL) continue;     /* Apex99: always small, never combined */
+        if (id == TB_LOCATION || id == TB_COMBINE || id == TB_SMALL || id == TB_PEEK) continue;     /* Apex99: always small, never combined */
         RECT r = Check(c, id);
         ShDrawCheckbox(s, r.left, r.top + 1, *Flag(id), w->Hot == id);
         FontDrawFit(s, Apxw.FontUi, r.left + 22, r.top + 13, labels[id - TB_AUTOHIDE], RGB(20, 20, 20), r.right - r.left - 24);
@@ -101,12 +101,6 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDrawFit(s, Apxw.FontSmall, c.left + 28, c.top + 236, "Every window has a button of its own, with its icon and title.",
                 RGB(96, 104, 116), c.right - c.left - 56);
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 272, "Notification area", ShColors.Heading);
-    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 380, "Start menu", ShColors.Heading);
-    FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 412, "Start menu style:", RGB(20, 20, 20));
-    ShDrawCombo(s, MenuStyleRect(c), MenuStyleText(Pend.MenuStyle), w->Hot == TB_MENU, TRUE);
-    FontDrawFit(s, Apxw.FontSmall, c.left + 28, c.top + 438, "Classic is Windows 95's menu, with cascading Programs.", RGB(96, 104, 116),
-                c.right - c.left - 56);
-
     ShDrawButton(s, Button(c, TB_OK), "OK", w->Hot == TB_OK, w->Pressed == TB_OK);
     ShDrawButton(s, Button(c, TB_CANCEL), "Cancel", w->Hot == TB_CANCEL, w->Pressed == TB_CANCEL);
     ShDrawFlatButton(s, Button(c, TB_APPLY), "Apply", w->Hot == TB_APPLY, w->Pressed == TB_APPLY, PendDirty);
@@ -118,13 +112,12 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     UNREFERENCED_PARAMETER(w);
     RECT r;
     for (int id = TB_AUTOHIDE; id <= TB_PEEK; id++) {
-        if (id == TB_LOCATION || id == TB_COMBINE || id == TB_SMALL) continue;
+        if (id == TB_LOCATION || id == TB_COMBINE || id == TB_SMALL || id == TB_PEEK) continue;
         r = Check(c, id);
         r.right = r.left + 24 + FontMeasure(Apxw.FontUi, "Show the \"Show desktop\" button at the end of the taskbar");
         if (PtInRect(&r, x, y)) return id;
     }
     r = LocRect(c); if (PtInRect(&r, x, y)) return TB_LOCATION;
-    r = MenuStyleRect(c); if (PtInRect(&r, x, y)) return TB_MENU;
     for (int id = TB_OK; id <= TB_APPLY; id++) { r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
     return 0;
 }
@@ -195,7 +188,7 @@ VOID TaskbarPropsInitialize(VOID)
     SHWINDOW *w = &TaskbarPropsWindow;
     w->Title = "Taskbar and Start Menu Properties";
     w->Icon = ShIcons.Taskbar16;
-    w->Rect = MakeRect(320, 70, 440 + 2 * FRAME, 504 + TITLE_H + FRAME);
+    w->Rect = MakeRect(320, 70, 440 + 2 * FRAME, 410 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = Paint;
     w->HitTest = HitTest;

@@ -426,6 +426,8 @@ $(B)/Apex99.iso: $(B)/ApexOS-Full-$(ARCH).iso tools/mkotf.py $(wildcard assets/p
 	rm -rf $(B)/iso-99 && cp -r $(B)/iso $(B)/iso-99
 	$(PY) tools/mkotf.py $(B)/iso-99/APEX/FONTS
 	cp assets/plus99/*.JPG $(B)/iso-99/APEX/WEB/
+	rm -rf $(B)/iso-99/APEX/PINBALL            # 3D Pinball waits for ApexOS 2003 (its code stays in apexwin/spacecadet)
+	rm -f $(B)/iso-99/APEX/SYSTEM32/ICONS/USER*.AIM   # Windows 2000 had no account pictures
 	printf '[Edition]\r\nEdition=Professional\r\nArch=x86\r\nProduct=Apex99\r\n' > $(B)/iso-99/APEX/EDITION.INI
 	rm -rf $(B)/iso-99/APEX/WEB/EDITIONS $(B)/iso-99/SETUP-WINDOWS.EXE $(B)/iso-99/Setup-Linux
 	printf 'ApexSoft Apex99 installation disc\r\nStart the computer from this disc to install Apex99 on the hard disk.\r\nTo upgrade Apex97, run SETUP.EXE on this disc from the Apex97 desktop.\r\n' > $(B)/iso-99/README.TXT

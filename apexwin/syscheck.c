@@ -229,8 +229,11 @@ static VOID Fill(int n)
         Item("OS Name", "%s", ShEditionName());
         Item("Version", "%u.%u.%u Build %u", APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber, NtBuildNumber);
         Item("Other OS Description", "Not Available");
-        Item("OS Manufacturer", "The Apex99 project");
+        Item("OS Manufacturer", "ApexSoft");
         Item("System Name", "%s", ShComputerName[0] ? ShComputerName : "APEXOS-PC");
+        Item("Workgroup", "%s", ShWorkgroup);
+        if (ShOwnerName[0]) Item("Registered Owner", "%s", ShOwnerName);
+        if (ShOrgName[0]) Item("Registered Organization", "%s", ShOrgName);
         Item("System Manufacturer", "%s", OrNA(SysMaker));
         Item("System Model", "%s", OrNA(SysModel));
         Item("System Type", "%s", APEX_BITS == 64 ? "x64-based PC" : "X86-based PC");
@@ -332,7 +335,6 @@ static VOID Fill(int n)
         Item("Resolution", "%u x %u", Apxw.Video.Width, Apxw.Video.Height);
         Item("Bits/Pixel", "%u", Apxw.Video.BitsPerPixel);
         Item("Screen Memory", "0x%08llX", (ULONGLONG)KeLoaderBlock->Framebuffer.PhysicalBase);
-        Item("3D Acceleration", "%s", ShAccelerate3d ? "On" : "Off");
         break;
     case N_SOUND: {
         Columns(2, "Item", 32, "Value", 68);

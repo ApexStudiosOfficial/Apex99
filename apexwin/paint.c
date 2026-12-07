@@ -70,12 +70,13 @@ static CHAR TextBuf[1024];
 static ULONG TextLen;
 
 /* ------------------------------------------------------------ layout */
-static RECT MenuRect(RECT c, int i)
-{
-    static const LONG xs[] = { 0, 40, 80, 124, 174, 214 };
-    return MakeRect(c.left + 4 + xs[i], c.top + 1, xs[i + 1] - xs[i], BAR_H - 2);
-}
 static PCSTR const MenuNames[MENUS] = { "File", "Edit", "View", "Image", "Help" };
+static RECT MenuRect(RECT c, int i)              /* where Cl99MenuBar puts each name */
+{
+    LONG x = c.left + 2;
+    for (int k = 0; k < i; k++) x += FontMeasure(Apxw.FontUi, MenuNames[k]) + 14;
+    return MakeRect(x, c.top + 1, FontMeasure(Apxw.FontUi, MenuNames[i]) + 14, BAR_H - 2);
+}
 static RECT ToolRect(RECT c, int i) { return MakeRect(c.left + 5 + (i % 2) * 25, c.top + BAR_H + 6 + (i / 2) * 25, 24, 24); }
 static RECT SizeRect(RECT c, int i) { return MakeRect(c.left + 6, c.top + BAR_H + 165 + i * 18, 46, 16); }
 static RECT ModeRect(RECT c, int i) { return MakeRect(c.left + 6, c.top + BAR_H + 247 + i * 22, 46, 20); }
@@ -474,21 +475,13 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     if (!Canvas) NewCanvas(DEF_W, DEF_H);
     /* menu bar */
-    GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), RGB(245, 246, 248));
-    GdiFillRect(s, MakeRect(c.left, c.top + BAR_H - 1, c.right - c.left, 1), RGB(220, 222, 228));
-    for (int i = 0; i < MENUS; i++) {
-        RECT r = MenuRect(c, i);
-        if (w->Hot == PT_MENU + i) ShDrawSelection(s, r, FALSE, TRUE);
-        LONG tw = FontMeasure(Apxw.FontUi, MenuNames[i]);
-        FontDraw(s, Apxw.FontUi, r.left + (r.right - r.left - tw) / 2, r.top + 14, MenuNames[i], RGB(20, 20, 20));
-    }
+    Cl99MenuBar(s, MakeRect(c.left, c.top, c.right - c.left, BAR_H), MenuNames, MENUS, w->Hot - PT_MENU, w->Pressed - PT_MENU, NULL);
     /* the workspace and the canvas */
     RECT v = View(c), clip = s->Clip, vc;
-    GdiFillRect(s, v, RGB(171, 182, 198));
+    GdiFillRect(s, v, RGB(128, 128, 128));               /* Windows 2000's: a grey workspace */
     if (IntersectRect(&vc, &clip, &v)) {
         GdiSetClip(s, &vc);
         RECT k = CanvasScreen(c);
-        GdiFillRect(s, MakeRect(k.left + 3, k.top + 3, k.right - k.left, k.bottom - k.top), ARGB(70, 0, 0, 0));
         DrawZoomed(s, k, Canvas, 0, 0);
         if (Float) DrawZoomed(s, k, Float, FloatX, FloatY);
         if (HasSel || Float) {
@@ -507,8 +500,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             }
         }
         RECT h = HandleRect(c);
-        GdiFillRect(s, h, RGB(255, 255, 255));
-        GdiRoundFrame(s, h, 0, RGB(60, 70, 90));
+        GdiFillRect(s, h, RGB(0, 0, 128));                   /* the navy resize handles */
+        GdiFillRect(s, MakeRect(k.right, (k.top + k.bottom) / 2 - 3, 6, 6), RGB(0, 0, 128));
+        GdiFillRect(s, MakeRect((k.left + k.right) / 2 - 3, k.bottom, 6, 6), RGB(0, 0, 128));
         if (w->Pressed == PT_HANDLE && ResizeW) {              /* the new size, dotted */
             RECT n = MakeRect(k.left, k.top, ResizeW * Zoom, ResizeH * Zoom);
             for (LONG x = n.left; x < n.right; x += 4) { GdiFillRect(s, MakeRect(x, n.top, 2, 1), RGB(0, 0, 0)); GdiFillRect(s, MakeRect(x, n.bottom, 2, 1), RGB(0, 0, 0)); }
@@ -518,67 +512,58 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     }
     /* the tool box */
     RECT tb = { c.left, c.top + BAR_H, c.left + TOOLS_W, c.bottom - PAL_H - STATUS_H };
-    GdiGradientRect(s, tb, RGB(242, 244, 248), RGB(226, 231, 238));
-    GdiFillRect(s, MakeRect(tb.right - 1, tb.top, 1, tb.bottom - tb.top), RGB(196, 202, 212));
+    GdiFillRect(s, tb, ShY2kFace);                      /* Windows 2000's tool box: buttons that stay in when chosen */
     for (int i = 0; i < T_COUNT; i++) {
         RECT r = ToolRect(c, i);
-        ShDrawSelection(s, r, Tool == (TOOL)i, w->Hot == PT_TOOL + i);
-        ToolGlyph(s, r, i, RGB(30, 30, 40));
+        Cl99ToolButton(s, r, w->Hot == PT_TOOL + i, Tool == (TOOL)i);
+        ToolGlyph(s, r, i, RGB(0, 0, 0));
     }
-    GdiFillRect(s, MakeRect(c.left + 6, c.top + BAR_H + 159, 46, 1), RGB(196, 202, 212));
+    Cl99Sunken(s, MakeRect(c.left + 4, c.top + BAR_H + 160, 50, 4 * 18 + 6), 0);       /* the options box */
     for (int i = 0; i < 4; i++) {
         RECT r = SizeRect(c, i);
-        ShDrawSelection(s, r, SizeIdx == (ULONG)i, w->Hot == PT_SIZE + i);
+        if (SizeIdx == (ULONG)i) GdiFillRect(s, r, ShY2kHot);
         if (Tool == T_TEXT) {                            /* the four text sizes */
             static PCSTR const n[4] = { "Small", "Normal", "Bold", "Large" };
             LONG tw = FontMeasure(Apxw.FontSmall, n[i]);
-            FontDraw(s, Apxw.FontSmall, r.left + (r.right - r.left - tw) / 2, r.top + 12, n[i], RGB(20, 20, 20));
+            FontDraw(s, Apxw.FontSmall, r.left + (r.right - r.left - tw) / 2, r.top + 12, n[i], SizeIdx == (ULONG)i ? RGB(255, 255, 255) : RGB(0, 0, 0));
             continue;
         }
         LONG th = Sizes[i];
-        GdiFillRect(s, MakeRect(r.left + 6, r.top + 8 - th / 2, 34, th), RGB(20, 20, 20));
+        GdiFillRect(s, MakeRect(r.left + 6, r.top + 8 - th / 2, 34, th), SizeIdx == (ULONG)i ? RGB(255, 255, 255) : RGB(0, 0, 0));
     }
-    GdiFillRect(s, MakeRect(c.left + 6, c.top + BAR_H + 241, 46, 1), RGB(196, 202, 212));
+    Cl99Sunken(s, MakeRect(c.left + 4, c.top + BAR_H + 243, 50, 3 * 22 + 6), 0);
     for (int i = 0; i < (Tool == T_TEXT ? 2 : 3); i++) {
         RECT r = ModeRect(c, i);
-        ShDrawSelection(s, r, Mode == (ULONG)i, w->Hot == PT_MODE + i);
+        if (Mode == (ULONG)i) GdiFillRect(s, r, ShY2kHot);
         RECT b = MakeRect(r.left + 9, r.top + 4, 28, 12);
         if (i) GdiFillRect(s, b, i == 2 ? RGB(60, 70, 90) : RGB(170, 180, 196));
         if (i != 2) GdiRoundFrame(s, b, 0, RGB(30, 30, 40));
     }
     /* the palette */
     RECT pb = { c.left, c.bottom - STATUS_H - PAL_H, c.right, c.bottom - STATUS_H };
-    GdiGradientRect(s, pb, RGB(238, 241, 246), RGB(224, 229, 236));
-    GdiFillRect(s, MakeRect(pb.left, pb.top, pb.right - pb.left, 1), RGB(196, 202, 212));
-    RECT bk = MakeRect(c.left + 22, pb.top + 18, 22, 22), fr = MakeRect(c.left + 10, pb.top + 8, 22, 22);
-    GdiFillRect(s, bk, Back); GdiRoundFrame(s, bk, 0, RGB(60, 60, 70));
-    GdiFillRect(s, fr, Fore); GdiRoundFrame(s, fr, 0, RGB(60, 60, 70));
+    GdiFillRect(s, pb, ShY2kFace);                       /* the colour box */
+    RECT well = MakeRect(c.left + 8, pb.top + 6, 40, 36);
+    Cl99Sunken(s, well, RGB(255, 255, 255));
+    for (LONG yy = well.top + 2; yy < well.bottom - 2; yy++)       /* the dotted ground behind the two colours */
+        for (LONG xx = well.left + 2 + ((yy + well.left) & 1); xx < well.right - 2; xx += 2) GdiFillRect(s, MakeRect(xx, yy, 1, 1), ShY2kFace);
+    RECT bk = MakeRect(well.left + 15, well.top + 14, 16, 16), fr = MakeRect(well.left + 6, well.top + 5, 16, 16);
+    GdiFillRect(s, bk, Back); Cl99Edge(s, bk, RGB(255, 255, 255), RGB(128, 128, 128));
+    GdiFillRect(s, fr, Fore); Cl99Edge(s, fr, RGB(255, 255, 255), RGB(128, 128, 128));
     for (int i = 0; i < 28; i++) {
         RECT r = ColorRect(c, i);
-        GdiFillRect(s, r, Palette[i]);
-        GdiRoundFrame(s, r, 0, w->Hot == PT_COLOR + i ? RGB(255, 255, 255) : RGB(110, 116, 128));
+        Cl99Sunken(s, r, Palette[i]);
     }
-    FontDrawFit(s, Apxw.FontSmall, c.left + 320, pb.top + 22, "Left-click a colour to draw with it, right-click for the background colour.",
-                RGB(90, 100, 115), c.right - c.left - 330);
-    /* status bar */
+    /* status bar: Windows 2000's three panes */
     RECT sb = { c.left, c.bottom - STATUS_H, c.right, c.bottom };
-    GdiFillRect(s, sb, RGB(241, 243, 247));
-    GdiFillRect(s, MakeRect(sb.left, sb.top, sb.right - sb.left, 1), RGB(214, 218, 226));
-    CHAR t[96];
-    if (MouseCX >= 0) _snprintf(t, sizeof(t), "%d, %dpx", MouseCX, MouseCY); else t[0] = 0;
-    FontDraw(s, Apxw.FontUi, c.left + 10, sb.top + 16, t, RGB(60, 70, 85));
-    _snprintf(t, sizeof(t), "%d x %dpx", w->Pressed == PT_HANDLE && ResizeW ? ResizeW : Canvas->Width,
-              w->Pressed == PT_HANDLE && ResizeW ? ResizeH : Canvas->Height);
-    FontDraw(s, Apxw.FontUi, c.left + 140, sb.top + 16, t, RGB(60, 70, 85));
-    FontDraw(s, Apxw.FontUi, c.left + 270, sb.top + 16, ToolNames[Tool], RGB(60, 70, 85));
-    if (HasSel || Float) {
-        RECT b = SelBounds();
-        _snprintf(t, sizeof(t), "Selection %d x %dpx", b.right - b.left, b.bottom - b.top);
-        FontDraw(s, Apxw.FontUi, c.left + 400, sb.top + 16, t, RGB(60, 70, 85));
-    }
-    _snprintf(t, sizeof(t), "%d%%", Zoom * 100);
-    LONG zw = FontMeasure(Apxw.FontUi, t);
-    FontDraw(s, Apxw.FontUi, c.right - 12 - zw, sb.top + 16, t, RGB(60, 70, 85));
+    CHAR t1[96], t2[48], t3[48];
+    if (HasSel || Float) { RECT b = SelBounds(); _snprintf(t1, sizeof(t1), "Selection: %d x %d", b.right - b.left, b.bottom - b.top); }
+    else _snprintf(t1, sizeof(t1), "%s.  For Help, click Help Topics on the Help menu.", ToolNames[Tool]);
+    if (MouseCX >= 0) _snprintf(t2, sizeof(t2), "%d,%d", MouseCX, MouseCY); else t2[0] = 0;
+    _snprintf(t3, sizeof(t3), "%dx%d  %d%%", w->Pressed == PT_HANDLE && ResizeW ? ResizeW : Canvas->Width,
+              w->Pressed == PT_HANDLE && ResizeW ? ResizeH : Canvas->Height, Zoom * 100);
+    PCSTR parts[3] = { t1, t2, t3 };
+    static const LONG widths[3] = { 0, 90, 110 };
+    Cl99StatusBar(s, sb, parts, widths, 3);
 }
 
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)

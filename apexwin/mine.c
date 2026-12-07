@@ -10,10 +10,10 @@
  */
 #include "shell.h"
 
-#define CELL        24
-#define MARGIN      12
+#define CELL        16                  /* Apex99: the classic 16-pixel squares */
+#define MARGIN      9
 #define BAR_H       22
-#define HEAD_H      44
+#define HEAD_H      37
 #define MAX_CELLS   (30 * 24)
 
 enum { MS_EL_MENU = EL_FIRST, MS_EL_FACE = EL_FIRST + 10, MS_EL_CELL = 100 };
@@ -98,13 +98,13 @@ static VOID SaveStats(VOID)
 /* ================================================================ layout */
 static RECT BarRect(RECT c) { return (RECT){ c.left, c.top, c.right, c.top + BAR_H }; }
 static RECT HeadRect(RECT c) { return (RECT){ c.left + MARGIN, c.top + BAR_H + 8, c.right - MARGIN, c.top + BAR_H + 8 + HEAD_H }; }
-static RECT FaceRect(RECT c) { RECT h = HeadRect(c); return MakeRect((h.left + h.right) / 2 - 18, h.top + 4, 36, 36); }
-static RECT CounterRect(RECT c) { RECT h = HeadRect(c); return MakeRect(h.left + 6, h.top + 6, 3 * 15 + 8, 32); }
-static RECT TimerRect(RECT c) { RECT h = HeadRect(c); return MakeRect(h.right - 6 - (3 * 15 + 8), h.top + 6, 3 * 15 + 8, 32); }
+static RECT FaceRect(RECT c) { RECT h = HeadRect(c); return MakeRect((h.left + h.right) / 2 - 13, h.top + 5, 26, 26); }
+static RECT CounterRect(RECT c) { RECT h = HeadRect(c); return MakeRect(h.left + 6, h.top + 5, 3 * 15 + 6, 27); }
+static RECT TimerRect(RECT c) { RECT h = HeadRect(c); return MakeRect(h.right - 6 - (3 * 15 + 6), h.top + 5, 3 * 15 + 6, 27); }
 static LONG BoardTop(RECT c) { return HeadRect(c).bottom + 8; }
 static LONG BoardLeft(RECT c) { return c.left + MAX(MARGIN, (c.right - c.left - Cols * CELL) / 2); }
 static RECT CellRect(RECT c, int i) { return MakeRect(BoardLeft(c) + (i % Cols) * CELL, BoardTop(c) + (i / Cols) * CELL, CELL, CELL); }
-static RECT MenuItemRect(RECT c, int i) { return MakeRect(c.left + 2 + i * 48, c.top + 1, i ? 40 : 46, BAR_H - 2); }
+static RECT MenuItemRect(RECT c, int i) { return MakeRect(c.left + 2 + (i ? FontMeasure(Apxw.FontUi, "Game") + 14 : 0), c.top + 1, FontMeasure(Apxw.FontUi, i ? "Help" : "Game") + 14, BAR_H - 2); }
 static PCSTR const MenuNames[] = { "Game", "Help" };
 
 static VOID SizeWindow(VOID)
@@ -284,14 +284,14 @@ static VOID Segment(PSURFACE s, LONG x, LONG y, int Seg, BOOLEAN On)
 static VOID DrawDigits(PSURFACE s, RECT r, LONG Value)
 {
     static const UCHAR masks[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
-    GdiRoundRect(s, r, 4, RGB(20, 20, 22), RGB(8, 8, 10));
-    GdiRoundFrame(s, r, 4, ARGB(200, 255, 255, 255));
+    GdiFillRect(s, r, RGB(0, 0, 0));
+    Cl99Edge(s, r, RGB(128, 128, 128), RGB(255, 255, 255));
     BOOLEAN neg = Value < 0;
     ULONG v = (ULONG)(neg ? -Value : Value);
     if (v > 999) v = 999;
     if (neg && v > 99) v = 99;
     for (int d = 0; d < 3; d++) {
-        LONG x = r.left + 5 + d * 15, y = r.top + 5;
+        LONG x = r.left + 3 + d * 15, y = r.top + 2;
         int digit = d == 0 ? (int)(v / 100) : d == 1 ? (int)(v / 10 % 10) : (int)(v % 10);
         UCHAR m = masks[digit];
         if (d == 0 && neg) m = 0x40;                  /* a minus sign */
@@ -316,59 +316,68 @@ static VOID DrawFace(PSHWINDOW w, PSURFACE s, RECT c)
 {
     RECT b = FaceRect(c);
     BOOLEAN pressed = w->Pressed == MS_EL_FACE, hot = w->Hot == MS_EL_FACE;
-    GdiRoundRect(s, b, 6, pressed ? ShColors.SelBottom : hot ? ShColors.HotTop : RGB(250, 250, 250),
-                 pressed ? ShColors.SelTop : hot ? ShColors.HotBottom : RGB(214, 218, 224));
-    GdiRoundFrame(s, b, 6, pressed || hot ? ShColors.SelBorder : RGB(130, 136, 146));
-    LONG cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2 + (pressed ? 1 : 0);
-    RECT f = MakeRect(cx - 13, cy - 13, 26, 26);
-    GdiRoundRect(s, f, 13, RGB(255, 236, 110), RGB(240, 176, 20));
-    GdiRoundRect(s, MakeRect(cx - 8, cy - 11, 16, 8), 4, ARGB(140, 255, 255, 255), ARGB(10, 255, 255, 255));
-    GdiRoundFrame(s, f, 13, RGB(150, 100, 0));
-    ULONG ink = RGB(50, 30, 0);
+    UNREFERENCED_PARAMETER(hot);
+    GdiFillRect(s, b, RGB(192, 192, 192));
+    if (pressed) Cl99Edge(s, b, RGB(128, 128, 128), RGB(128, 128, 128));
+    else { Cl99Edge(s, b, RGB(255, 255, 255), RGB(128, 128, 128)); Cl99Edge(s, InflateRectR(b, -1), RGB(255, 255, 255), RGB(128, 128, 128)); }
+    LONG cx = (b.left + b.right) / 2 + (pressed ? 1 : 0), cy = (b.top + b.bottom) / 2 + (pressed ? 1 : 0);
+    RECT f = MakeRect(cx - 9, cy - 9, 18, 18);
+    GdiRoundRect(s, f, 9, RGB(255, 255, 0), RGB(255, 255, 0));
+    GdiRoundFrame(s, f, 9, RGB(0, 0, 0));
+    ULONG ink = RGB(0, 0, 0);
     BOOLEAN worried = w->Pressed >= MS_EL_CELL && (State == GS_READY || State == GS_PLAYING);
     if (State == GS_WON) {                                            /* sunglasses */
-        GdiRoundRect(s, MakeRect(cx - 10, cy - 6, 9, 6), 2, RGB(20, 20, 20), RGB(60, 60, 60));
-        GdiRoundRect(s, MakeRect(cx + 1, cy - 6, 9, 6), 2, RGB(20, 20, 20), RGB(60, 60, 60));
-        GdiFillRect(s, MakeRect(cx - 12, cy - 5, 24, 1), RGB(20, 20, 20));
-        Arc(s, cx, cy + 3, 6, TRUE, ink);
+        GdiFillRect(s, MakeRect(cx - 6, cy - 4, 5, 3), ink);
+        GdiFillRect(s, MakeRect(cx + 1, cy - 4, 5, 3), ink);
+        GdiFillRect(s, MakeRect(cx - 8, cy - 4, 16, 1), ink);
+        Arc(s, cx, cy + 2, 4, TRUE, ink);
     } else if (State == GS_LOST) {                                    /* X eyes and a frown */
         for (int e = -1; e <= 1; e += 2) {
             LONG ex = cx + e * 5;
-            GdiLine(s, ex - 2, cy - 6, ex + 2, cy - 2, ink);
-            GdiLine(s, ex + 2, cy - 6, ex - 2, cy - 2, ink);
+            LONG ex2 = cx + e * 3;
+            GdiLine(s, ex2 - 1, cy - 4, ex2 + 1, cy - 2, ink);
+            GdiLine(s, ex2 + 1, cy - 4, ex2 - 1, cy - 2, ink);
+            UNREFERENCED_PARAMETER(ex);
         }
-        Arc(s, cx, cy + 9, 6, FALSE, ink);
+        Arc(s, cx, cy + 6, 4, FALSE, ink);
     } else {
-        GdiRoundRect(s, MakeRect(cx - 6, cy - 6, 3, 4), 1, ink, ink);
-        GdiRoundRect(s, MakeRect(cx + 3, cy - 6, 3, 4), 1, ink, ink);
-        if (worried) { GdiRoundFrame(s, MakeRect(cx - 3, cy + 2, 6, 6), 3, ink); GdiRoundFrame(s, MakeRect(cx - 2, cy + 3, 4, 4), 2, ink); }
-        else Arc(s, cx, cy + 2, 7, TRUE, ink);
+        GdiFillRect(s, MakeRect(cx - 4, cy - 4, 2, 2), ink);
+        GdiFillRect(s, MakeRect(cx + 2, cy - 4, 2, 2), ink);
+        if (worried) GdiRoundFrame(s, MakeRect(cx - 2, cy + 1, 5, 5), 2, ink);
+        else Arc(s, cx, cy + 1, 5, TRUE, ink);
     }
 }
 
 static VOID DrawFlag(PSURFACE s, RECT r)
 {
-    LONG x = r.left, y = r.top;
-    GdiFillRect(s, MakeRect(x + 7, y + 18, 11, 2), RGB(40, 40, 40));
-    GdiFillRect(s, MakeRect(x + 12, y + 5, 2, 14), RGB(40, 40, 40));
-    for (int i = 0; i <= 8; i++) {                                    /* a red pennant pointing left */
-        int len = 8 - (i < 4 ? 4 - i : i - 4) * 2;
-        GdiFillRect(s, MakeRect(x + 12 - len, y + 4 + i, len, 1), i < 3 ? RGB(255, 90, 70) : RGB(214, 30, 20));
+    LONG x = r.left, y = r.top;                                       /* the classic flag: black foot, red pennant */
+    GdiFillRect(s, MakeRect(x + 4, y + 12, 8, 2), RGB(0, 0, 0));
+    GdiFillRect(s, MakeRect(x + 6, y + 11, 4, 1), RGB(0, 0, 0));
+    GdiFillRect(s, MakeRect(x + 8, y + 3, 1, 9), RGB(0, 0, 0));
+    for (int i = 0; i <= 4; i++) {
+        int len = 5 - (i < 2 ? 2 - i : i - 2) * 2;
+        GdiFillRect(s, MakeRect(x + 8 - len, y + 3 + i, len, 1), RGB(255, 0, 0));
     }
 }
 
 static VOID DrawMine(PSURFACE s, RECT r)
 {
-    GdiDrawImageScaled(s, ShIcons.Mine ? ShIcons.Mine : Apxw.Orb, MakeRect(r.left + 2, r.top + 2, CELL - 4, CELL - 4), 255);
+    LONG cx = r.left + 8, cy = r.top + 8;                             /* the classic mine: a black ball with spikes and a shine */
+    GdiFillRect(s, MakeRect(cx - 6, cy, 13, 1), RGB(0, 0, 0));
+    GdiFillRect(s, MakeRect(cx, cy - 6, 1, 13), RGB(0, 0, 0));
+    GdiLine(s, cx - 4, cy - 4, cx + 4, cy + 4, RGB(0, 0, 0));
+    GdiLine(s, cx + 4, cy - 4, cx - 4, cy + 4, RGB(0, 0, 0));
+    GdiRoundRect(s, MakeRect(cx - 4, cy - 4, 9, 9), 4, RGB(0, 0, 0), RGB(0, 0, 0));
+    GdiFillRect(s, MakeRect(cx - 2, cy - 2, 2, 2), RGB(255, 255, 255));
 }
 
-static ULONG PanelTop(VOID) { return ShMix(RGB(255, 255, 255), ShColors.Accent, 22); }
-static ULONG PanelBottom(VOID) { return ShMix(RGB(255, 255, 255), ShColors.Accent, 50); }
+static __attribute__((unused)) ULONG PanelTop(VOID) { return ShMix(RGB(255, 255, 255), ShColors.Accent, 22); }
+static __attribute__((unused)) ULONG PanelBottom(VOID) { return ShMix(RGB(255, 255, 255), ShColors.Accent, 50); }
 
 static PSURFACE TileSurf[2];
 static ULONG TileAccent = 0xFFFFFFFF;
 
-static PSURFACE Tile(BOOLEAN Hot)
+static __attribute__((unused)) PSURFACE Tile(BOOLEAN Hot)
 {
     if (TileAccent != ShColors.Accent) {                  /* the theme changed: redraw the two tiles */
         TileAccent = ShColors.Accent;
@@ -405,22 +414,22 @@ static VOID DrawCell(PSHWINDOW w, PSURFACE s, RECT c, int i)
                                         RGB(130, 20, 20), RGB(0, 128, 128), RGB(0, 0, 0), RGB(110, 110, 110) };
     if (Open[i] || ShowPressed(w, i)) {
         BOOLEAN boom = i == Exploded;
-        GdiGradientRect(s, r, boom ? RGB(255, 120, 100) : RGB(242, 245, 249), boom ? RGB(220, 40, 30) : RGB(226, 232, 240));
-        GdiFillRect(s, MakeRect(r.left, r.bottom - 1, CELL, 1), RGB(200, 208, 220));
-        GdiFillRect(s, MakeRect(r.right - 1, r.top, 1, CELL), RGB(200, 208, 220));
+        GdiFillRect(s, r, boom ? RGB(255, 0, 0) : RGB(192, 192, 192));
+        GdiFillRect(s, MakeRect(r.left, r.top, CELL, 1), RGB(128, 128, 128));
+        GdiFillRect(s, MakeRect(r.left, r.top, 1, CELL), RGB(128, 128, 128));
         if (!Open[i]) return;
         if (Mine[i]) { DrawMine(s, r); return; }
         if (Num[i]) {
             CHAR t[2] = { (CHAR)('0' + Num[i]), 0 };
             LONG tw = FontMeasure(Apxw.FontUiBold, t);
-            FontDraw(s, Apxw.FontUiBold, r.left + (CELL - tw) / 2, r.top + 17, t, numColors[Num[i]]);
+            FontDraw(s, Apxw.FontUiBold, r.left + (CELL - tw) / 2 + 1, r.top + 13, t, numColors[Num[i]]);
         }
         return;
     }
-    /* an unopened glossy tile in the theme's colour (drawn once, then copied) */
-    BOOLEAN hot = w->Hot == MS_EL_CELL + i && State != GS_WON && State != GS_LOST;
-    PSURFACE tile = Tile(hot);
-    if (tile) GdiBlit(s, r.left, r.top, tile);
+    /* an unopened square: grey and raised, two pixels of edge, as in its day */
+    GdiFillRect(s, r, RGB(192, 192, 192));
+    Cl99Edge(s, r, RGB(255, 255, 255), RGB(128, 128, 128));
+    Cl99Edge(s, InflateRectR(r, -1), RGB(255, 255, 255), RGB(128, 128, 128));
     if (Mark[i] == 1) {
         DrawFlag(s, r);
         if (Wrong[i]) {                                               /* a flag on a square without a mine */
@@ -431,7 +440,7 @@ static VOID DrawCell(PSHWINDOW w, PSURFACE s, RECT c, int i)
         }
     } else if (Mark[i] == 2) {
         LONG tw = FontMeasure(Apxw.FontUiBold, "?");
-        FontDrawGlow(s, Apxw.FontUiBold, r.left + (CELL - tw) / 2, r.top + 17, "?", RGB(255, 255, 255), ARGB(90, 0, 0, 0));
+        FontDraw(s, Apxw.FontUiBold, r.left + (CELL - tw) / 2, r.top + 13, "?", RGB(0, 0, 0));
     }
 }
 
@@ -447,26 +456,22 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     /* menu bar */
     RECT bar = BarRect(c);
-    GdiGradientRect(s, bar, RGB(255, 255, 255), RGB(236, 241, 248));
-    GdiFillRect(s, MakeRect(bar.left, bar.bottom, bar.right - bar.left, 1), RGB(214, 222, 232));
-    for (int i = 0; i < 2; i++) {
-        RECT r = MenuItemRect(c, i);
-        ShDrawSelection(s, r, w->Pressed == MS_EL_MENU + i, w->Hot == MS_EL_MENU + i);
-        LONG tw = FontMeasure(Apxw.FontUi, MenuNames[i]);
-        FontDraw(s, Apxw.FontUi, r.left + (r.right - r.left - tw) / 2, r.top + 14, MenuNames[i], RGB(20, 20, 20));
-    }
-    /* the panel behind the game takes a light tint of the theme */
+    Cl99MenuBar(s, (RECT){ bar.left, bar.top, bar.right, bar.bottom + 1 }, MenuNames, 2, w->Hot - MS_EL_MENU, w->Pressed - MS_EL_MENU, NULL);
+    /* Apex97's: grey, the counters and the face in a sunken strip, the board sunken under it */
     RECT game = { c.left, bar.bottom + 1, c.right, c.bottom };
-    GdiGradientRect(s, game, PanelTop(), PanelBottom());
+    GdiFillRect(s, game, RGB(192, 192, 192));
+    Cl99Edge(s, game, RGB(255, 255, 255), RGB(128, 128, 128));
     RECT h = HeadRect(c);
-    GdiRoundRect(s, h, 6, ARGB(150, 255, 255, 255), ARGB(70, 255, 255, 255));
-    GdiRoundFrame(s, h, 6, ARGB(120, 40, 60, 90));
+    Cl99Edge(s, h, RGB(128, 128, 128), RGB(255, 255, 255));
+    Cl99Edge(s, InflateRectR(h, -1), RGB(128, 128, 128), RGB(255, 255, 255));
     DrawDigits(s, CounterRect(c), Mines - Flags);
     DrawDigits(s, TimerRect(c), (LONG)Seconds);
     DrawFace(w, s, c);
     /* board */
-    RECT board = { BoardLeft(c) - 2, BoardTop(c) - 2, BoardLeft(c) + Cols * CELL + 2, BoardTop(c) + Rows * CELL + 2 };
-    GdiRoundFrame(s, board, 2, ARGB(160, 40, 60, 90));
+    RECT board = { BoardLeft(c) - 3, BoardTop(c) - 3, BoardLeft(c) + Cols * CELL + 3, BoardTop(c) + Rows * CELL + 3 };
+    Cl99Edge(s, board, RGB(128, 128, 128), RGB(255, 255, 255));
+    Cl99Edge(s, InflateRectR(board, -1), RGB(128, 128, 128), RGB(255, 255, 255));
+    Cl99Edge(s, InflateRectR(board, -2), RGB(128, 128, 128), RGB(255, 255, 255));
     RECT clip = s->Clip;
     for (int i = 0; i < Rows * Cols; i++) {
         RECT r = CellRect(c, i), x;

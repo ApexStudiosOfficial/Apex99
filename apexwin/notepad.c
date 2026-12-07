@@ -81,12 +81,13 @@ static LONG VisibleLines(RECT c) { RECT t = TextRect(c); return MAX(1, (t.bottom
 static LONG VisibleCols(RECT c) { RECT t = TextRect(c); return MAX(1, (t.right - t.left - 2 * PAD) * 16 / Adv16); }
 static LONG ColX(RECT t, LONG Col) { return t.left + PAD + (((Col - LeftCol) * Adv16 + 8) >> 4); }
 
-static RECT MenuItemRect(RECT c, int i)
-{
-    static const LONG xs[] = { 0, 40, 80, 136, 180 }, ws[] = { 38, 38, 54, 42, 40 };
-    return MakeRect(c.left + 2 + xs[i], c.top + 1, ws[i], BAR_H - 2);
-}
 static PCSTR const MenuNames[] = { "File", "Edit", "Format", "View", "Help" };
+static RECT MenuItemRect(RECT c, int i)          /* where Cl99MenuBar puts each name */
+{
+    LONG x = c.left + 2;
+    for (int k = 0; k < i; k++) x += FontMeasure(Apxw.FontUi, MenuNames[k]) + 14;
+    return MakeRect(x, c.top + 1, FontMeasure(Apxw.FontUi, MenuNames[i]) + 14, BAR_H - 2);
+}
 
 /* ================================================================ text helpers */
 static BOOLEAN IsCont(UCHAR c) { return (c & 0xC0) == 0x80; }
@@ -663,9 +664,9 @@ static VOID AskSaveThen(int Action)
     Pending = Action;
     if (!Modified) { RunPending(); return; }
     CHAR m[240];
-    _snprintf(m, sizeof(m), "Do you want to save changes to %s?", Path[0] ? FileName : "Untitled");
-    static PCSTR const b[] = { "Save", "Don't Save", "Cancel" };
-    ShMessageBox(&NotepadWindow, "Notepad", m, MB_ICON_NONE, b, 3, 0, 2, SaveAnswer, NULL);
+    _snprintf(m, sizeof(m), "The text in the %s file has changed.\n\nDo you want to save the changes?", Path[0] ? FileName : "Untitled");
+    static PCSTR const b[] = { "Yes", "No", "Cancel" };            /* Windows 2000's words */
+    ShMessageBox(&NotepadWindow, "Notepad", m, MB_ICON_WARNING, b, 3, 0, 2, SaveAnswer, NULL);
 }
 
 VOID NotepadOpenFile(PCWSTR P)
@@ -924,28 +925,7 @@ static VOID ContextMenu(PSHWINDOW w, int id, LONG x, LONG y)
 /* ================================================================ painting */
 static VOID PaintScrollBar(PSURFACE s, RECT r, BOOLEAN Vertical, LONG Pos, LONG Page, LONG Total)
 {
-    GdiGradientRect(s, r, RGB(240, 240, 240), RGB(232, 232, 232));
-    if (Vertical) GdiFillRect(s, MakeRect(r.left, r.top, 1, r.bottom - r.top), RGB(225, 225, 225));
-    else GdiFillRect(s, MakeRect(r.left, r.top, r.right - r.left, 1), RGB(225, 225, 225));
-    LONG len = Vertical ? r.bottom - r.top : r.right - r.left;
-    LONG track = len - 2 * SB;
-    /* arrow buttons */
-    for (int k = 0; k < 2; k++) {
-        RECT a = Vertical ? (k ? MakeRect(r.left, r.bottom - SB, SB, SB) : MakeRect(r.left, r.top, SB, SB))
-                          : (k ? MakeRect(r.right - SB, r.top, SB, SB) : MakeRect(r.left, r.top, SB, SB));
-        LONG cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2;
-        for (LONG d = 0; d < 4; d++) {
-            if (Vertical) GdiFillRect(s, MakeRect(cx - d, k ? cy + 1 - d : cy - 2 + d, d * 2 + 1, 1), RGB(96, 96, 96));
-            else GdiFillRect(s, MakeRect(k ? cx + 1 - d : cx - 2 + d, cy - d, 1, d * 2 + 1), RGB(96, 96, 96));
-        }
-    }
-    if (track <= 8 || Total <= Page) return;
-    LONG thumb = MAX(16, track * Page / Total);
-    LONG at = (track - thumb) * Pos / MAX(1, Total - Page);
-    RECT t = Vertical ? MakeRect(r.left + 2, r.top + SB + at, SB - 4, thumb) : MakeRect(r.left + SB + at, r.top + 2, thumb, SB - 4);
-    GdiRoundRect(s, t, 3, RGB(246, 246, 246), RGB(214, 214, 214));
-    GdiRoundFrame(s, t, 3, RGB(150, 150, 150));
-    if (ScrollPart == 1) GdiRoundFrame(s, t, 3, ShColors.SelBorder);
+    Cl99ScrollBar(s, r, Vertical, Pos, Page, Total);         /* Apex99: Windows 2000's */
 }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
@@ -955,14 +935,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 
     /* menu bar */
     RECT bar = BarRect(c);
-    GdiGradientRect(s, bar, RGB(255, 255, 255), RGB(236, 241, 248));
-    GdiFillRect(s, MakeRect(bar.left, bar.bottom, bar.right - bar.left, 1), RGB(214, 222, 232));
-    for (int i = 0; i < 5; i++) {
-        RECT r = MenuItemRect(c, i);
-        ShDrawSelection(s, r, w->Pressed == NP_EL_MENU + i, w->Hot == NP_EL_MENU + i);
-        LONG tw = FontMeasure(Apxw.FontUi, MenuNames[i]);
-        FontDraw(s, Apxw.FontUi, r.left + (r.right - r.left - tw) / 2, r.top + 14, MenuNames[i], RGB(20, 20, 20));
-    }
+    Cl99MenuBar(s, (RECT){ bar.left, bar.top, bar.right, bar.bottom + 1 }, MenuNames, 5, w->Hot - NP_EL_MENU, w->Pressed - NP_EL_MENU, NULL);
 
     /* text */
     RECT t = TextRect(c), clip = s->Clip, tc;
@@ -971,7 +944,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         GdiSetClip(s, &tc);
         LONG vis = VisibleLines(c), cols = VisibleCols(c);
         ULONG s0 = SelStart(), s1 = SelEnd();
-        ULONG selColor = active ? ShColors.Accent : RGB(205, 210, 216);
+        ULONG selColor = active ? ShY2kHot : RGB(192, 192, 192);
         CHAR line[640];
         for (LONG k = 0; k <= vis && Top + k < (LONG)VlCount; k++) {
             ULONG v = (ULONG)(Top + k), a = Vl[v], e = LineEnd(v);
@@ -1025,28 +998,19 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     PaintScrollBar(s, VScrollRect(c), TRUE, Top, VisibleLines(c), (LONG)VlCount);
     if (!WordWrap) {
         PaintScrollBar(s, HScrollRect(c), FALSE, LeftCol, VisibleCols(c), MaxCols + 1);
-        GdiFillRect(s, MakeRect(c.right - SB, HScrollRect(c).top, SB, SB), RGB(240, 240, 240));
+        GdiFillRect(s, MakeRect(c.right - SB, HScrollRect(c).top, SB, SB), ShY2kFace);
     }
 
-    /* status bar */
+    /* status bar: Windows 2000's, a sunken pane for the line and column */
     if (ShowStatus) {
         RECT st = { c.left, c.bottom - STATUS_H, c.right, c.bottom };
-        GdiGradientRect(s, st, RGB(241, 244, 249), RGB(226, 232, 240));
-        GdiFillRect(s, MakeRect(st.left, st.top, st.right - st.left, 1), RGB(200, 210, 222));
         ULONG ln, col;
         CaretLineCol(&ln, &col);
         CHAR b[48];
-        static PCSTR const encNames[] = { "UTF-8", "UTF-8 with BOM", "UTF-16 LE", "ANSI" };
-        PCSTR parts[4] = { b, "100%", CrLf ? "Windows (CRLF)" : "Unix (LF)", encNames[Encoding] };
-        _snprintf(b, sizeof(b), "Ln %u, Col %u", ln, col);
-        static const LONG widths[] = { 140, 56, 120, 116 };
-        LONG x = st.right;
-        for (int i = 3; i >= 0; i--) {
-            x -= widths[i];
-            if (x < st.left + 4) break;
-            GdiFillRect(s, MakeRect(x, st.top + 4, 1, STATUS_H - 8), RGB(196, 206, 218));
-            FontDraw(s, Apxw.FontSmall, x + 10, st.top + 15, parts[i], RGB(50, 62, 78));
-        }
+        _snprintf(b, sizeof(b), "   Ln %u, Col %u", ln, col);
+        PCSTR parts[2] = { "", b };
+        static const LONG widths[2] = { 0, 150 };
+        Cl99StatusBar(s, st, parts, widths, 2);
     }
 }
 
