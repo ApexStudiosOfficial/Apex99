@@ -38,6 +38,7 @@
 
 /* Apex99 Setup shows the coloured logo (the black mark if a disc has no colour one; an older disc: the orb) */
 #define SETUP_LOGO       (Apxw.Logo ? Apxw.Logo : Apxw.LogoBlack ? Apxw.LogoBlack : Apxw.OrbBig)
+#define FontHead FontUiBold          /* the exterior pages' heading (Windows 2000's: bold, not big) */
 #define SETUP_LOGO_SMALL (Apxw.Logo ? Apxw.Logo : Apxw.LogoBlack ? Apxw.LogoBlack : Apxw.Orb)
 #include "../boot/inc/apxlz.h"
 
@@ -45,7 +46,8 @@ enum {
     PG_WELCOME, PG_KEY, PG_LICENSE, PG_TYPE, PG_DISK, PG_FEATURES, PG_ICONS, PG_ACCOUNT, PG_PERSONALIZE, PG_SUMMARY,
     PG_INSTALL, PG_DONE, PG_FAILED, PG_REPAIR, PG_REPAIRING,
     PG_FB_WELCOME, PG_FB_NETWORK, PG_FB_THANKS,         /* First Boot (with PG_ACCOUNT and PG_PERSONALIZE) */
-    PG_FB_EXTRAS                                        /* Ultimate: Apex Office and Apex Games going in (Milestone 38) */
+    PG_FB_EXTRAS,                                       /* Ultimate: Apex Office and Apex Games going in (Milestone 38) */
+    PG_GUIWELCOME                                       /* Apex99: the wizard's start after the text screens' restart */
 };
 enum {
     E_NEXT = EL_FIRST, E_BACK, E_INSTALLNOW, E_REPAIR, E_TRY, E_KEY, E_ACCEPT, E_LICTEXT, E_UPGRADE, E_CUSTOM,
@@ -203,7 +205,7 @@ static PAPXIMAGE Thumbs[SH_THEME_COUNT];
 static const ULONG WallColors[4] = { RGB(26, 72, 128), RGB(0, 110, 120), RGB(90, 40, 120), RGB(60, 60, 70) };
 
 /* the work, run by a worker thread */
-enum { OP_NONE, OP_INSTALL, OP_DELETE, OP_FORMAT, OP_CREATE, OP_REPAIR };
+enum { OP_NONE, OP_INSTALL, OP_DELETE, OP_FORMAT, OP_CREATE, OP_REPAIR, OP_TEXTCOPY };
 static volatile int Op;
 static volatile BOOLEAN Busy, OpDone;
 static volatile NTSTATUS OpStatus;
@@ -224,6 +226,7 @@ static WCHAR TargetLetter;
 static ULONGLONG DoneAt;
 static BOOLEAN Restarting;              /* Setup restarts the computer: let it close */
 static BOOLEAN FirstBoot;               /* the First Boot pages (account, theme, network, thank you) */
+static BOOLEAN GuiPhase;                /* Apex99: the wizard after the text screens copied the files and restarted (GUISETUP.INI) */
 static int SetupEdition(VOID) { return FirstBoot ? ShEffectiveEdition() : KeyEdition; }
 static int NetLocation;                 /* First Boot: 0 Home, 1 Work, 2 Public */
 static volatile BOOLEAN NetChecking;
@@ -1061,15 +1064,11 @@ static NTSTATUS SaveAccountFiles(WCHAR L)
     return STATUS_SUCCESS;
 }
 
-static VOID InstallWork(VOID)
+/* the partition Apex99 goes on: made and formatted if it's unallocated space; its drive letter in TargetLetter,
+   and an Apex99 already there moved to ApexOS.old for a new installation. Path gets X:\ApexOS. */
+static BOOLEAN PrepareTarget(PULONG PartOut, PWCHAR EfiOut, PWCHAR path)
 {
     NTSTATUS st;
-    WCHAR media[8], path[260];
-    Step = 0;
-    Permille = 10;
-    strcpy(Current, "Checking the disc");
-    if (!FindMedia(media)) { Fail("The Apex99 disc can't be read", STATUS_NO_MEDIA_IN_DEVICE); return; }
-
     /* the partition */
     ULONG part = TargetRow.Part;
     WCHAR efiLetter = 0;
@@ -1079,17 +1078,17 @@ static VOID InstallWork(VOID)
         ULONGLONG main = esp ? ((TargetRow.Sectors - ESP_SECTORS) & ~2047ull) : TargetRow.Sectors;
         strcpy(Current, "Creating a partition");
         st = IoCreatePartition(0, TargetRow.Start, main, &part);
-        if (!NT_SUCCESS(st)) { Fail("The new partition could not be created", st); return; }
+        if (!NT_SUCCESS(st)) { Fail("The new partition could not be created", st); return FALSE; }
         _snprintf(Current, sizeof(Current), "Formatting the partition (%s)", FsNames[FsChoice]);
         Permille = 40;
         st = IoFormatPartitionEx(0, part, "APEXOS", FsChoice);
-        if (!NT_SUCCESS(st)) { Fail("The new partition could not be formatted", st); return; }
+        if (!NT_SUCCESS(st)) { Fail("The new partition could not be formatted", st); return FALSE; }
         if (esp) {
             ULONG sys;
             strcpy(Current, "Creating the System Reserved partition");
             st = IoCreatePartition(0, TargetRow.Start + main, TargetRow.Sectors - main, &sys);
             if (NT_SUCCESS(st)) st = IoFormatPartitionEx(0, sys, "SYSTEM", IO_FS_EFI);
-            if (!NT_SUCCESS(st)) { Fail("The System Reserved partition could not be made", st); return; }
+            if (!NT_SUCCESS(st)) { Fail("The System Reserved partition could not be made", st); return FALSE; }
             DISK_LAYOUT sl;
             if (NT_SUCCESS(IoQueryDiskLayout(0, &sl)))
                 for (ULONG i = 0; i < sl.Count; i++) if (sl.Partitions[i].Number == sys) efiLetter = sl.Partitions[i].Letter;
@@ -1099,9 +1098,9 @@ static VOID InstallWork(VOID)
     TargetLetter = 0;
     if (NT_SUCCESS(IoQueryDiskLayout(0, &lay)))
         for (ULONG i = 0; i < lay.Count; i++) if (lay.Partitions[i].Number == part) TargetLetter = lay.Partitions[i].Letter;
-    if (!TargetLetter) { Fail("The partition for Apex99 has no drive letter", STATUS_OBJECT_NAME_NOT_FOUND); return; }
+    if (!TargetLetter) { Fail("The partition for Apex99 has no drive letter", STATUS_OBJECT_NAME_NOT_FOUND); return FALSE; }
     LetterPath(path, TargetLetter, L"");
-    if (!DirExists(path)) { Fail("The partition for Apex99 can't be read; format it first", STATUS_UNRECOGNIZED_VOLUME); return; }
+    if (!DirExists(path)) { Fail("The partition for Apex99 can't be read; format it first", STATUS_UNRECOGNIZED_VOLUME); return FALSE; }
     DbgPrint("Setup: installing to %c: (disk 0 partition %u)%s\n", (CHAR)TargetLetter, part, Upgrade ? ", upgrade" : "");
 
     /* a new installation over an old one: keep the old as ApexOS.old, like Windows.old */
@@ -1115,9 +1114,26 @@ static VOID InstallWork(VOID)
             _snwprintf(name, ARRAYSIZE(name), L"ApexOS.old%u", k);
         }
         st = RenameFolder(path, name);
-        if (!NT_SUCCESS(st)) { Fail("The Apex99 already on this partition could not be moved to ApexOS.old", st); return; }
+        if (!NT_SUCCESS(st)) { Fail("The Apex99 already on this partition could not be moved to ApexOS.old", st); return FALSE; }
     }
     Permille = 80;
+
+    *PartOut = part;
+    *EfiOut = efiLetter;
+    return TRUE;
+}
+
+static VOID InstallWork(VOID)
+{
+    NTSTATUS st;
+    WCHAR media[8], path[260];
+    Step = 0;
+    Permille = 10;
+    strcpy(Current, "Checking the disc");
+    if (!FindMedia(media)) { Fail("The Apex99 disc can't be read", STATUS_NO_MEDIA_IN_DEVICE); return; }
+    ULONG part;
+    WCHAR efiLetter;
+    if (!PrepareTarget(&part, &efiLetter, path)) return;
 
     /* the files */
     Step = 1;
@@ -1179,6 +1195,148 @@ static VOID InstallWork(VOID)
     DbgPrint("Setup: Apex99 installed\n");
 }
 
+/* ---------------------------------------------------------------- Apex99: Setup in two parts, like Windows 2000's
+ * The text screens (from the disc) make and format the partition, then copy every file from the disc to
+ * X:\ApexOS, write the boot manager and leave GUISETUP.INI there; the computer restarts from the hard disk
+ * into the Setup Wizard (GuiPhase), which asks for the product key and the components, takes out what
+ * wasn't wanted, saves the settings and removes GUISETUP.INI. The next start is First Boot. */
+#define GUISETUP_INI L"\\SystemRoot\\GUISETUP.INI"
+
+static VOID TextCopyWork(VOID)
+{
+    NTSTATUS st;
+    WCHAR media[8], path[260], src[16];
+    Step = 0;
+    Permille = 0;
+    strcpy(Current, "Checking the disc");
+    if (!FindMedia(media)) { Fail("Setup can't read the Apex99 disc", STATUS_NO_MEDIA_IN_DEVICE); return; }
+    ULONG part;
+    WCHAR efiLetter;
+    if (!PrepareTarget(&part, &efiLetter, path)) return;
+    for (int i = 0; i < FEATURE_COUNT; i++) FeatOn[i] = TRUE;       /* everything; the wizard takes out what isn't wanted */
+    Step = 1;
+    wcscpy(src, media);
+    wcscat(src, L"APEX");
+    strcpy(Current, "Counting the files");
+    TotalBytes = CountTree(src, L"", 0);
+    CopiedBytes = 0;
+    st = CopyTree(src, path, L"", 0);
+    if (!NT_SUCCESS(st)) { Fail("Setup could not copy the Apex99 files", st); return; }
+    Step = 3;
+    Permille = 860;
+    strcpy(Current, "Writing the boot manager");
+    st = InstallBootManager(media, part, ShDiscEdition != ED_NONE ? ShEditionNames[ShDiscEdition] : NULL);
+    InstallUefiBootFiles(media, efiLetter ? efiLetter : TargetLetter);
+    if (st == STATUS_DISK_FULL) {
+        Fail("There isn't room for the boot manager in front of the first partition. Delete this disk's partitions and try again", st);
+        return;
+    }
+    if (!NT_SUCCESS(st)) { Fail("Setup could not write the boot manager", st); return; }
+    Step = 4;
+    Permille = 960;
+    strcpy(Current, "Saving the Setup information");
+    CHAR text[200];
+    int n = _snprintf(text, sizeof(text), "; Apex99 Setup: the Setup Wizard runs at the next start\r\n[GuiSetup]\r\nUpgrade=%u\r\n"
+                      "FileSystem=%s\r\nPartition=%u\r\n", Upgrade ? 1 : 0, FsNames[FsChoice], part);
+    LetterPath(path, TargetLetter, L"ApexOS\\GUISETUP.INI");
+    st = IoWriteWholeFile(path, text, (ULONG)n);
+    if (!NT_SUCCESS(st)) { Fail("Setup could not save its information on the hard disk", st); return; }
+    Permille = 1000;
+    Step = 5;
+    DbgPrint("Setup: the files are on %c:, the Setup Wizard runs after the restart\n", (CHAR)TargetLetter);
+}
+
+/* take out of Dir (the installed \ApexOS) what SkipPath says the chosen components don't have */
+static VOID RemoveUnwanted(PCWSTR Dir, PCWSTR Rel, ULONG Depth)
+{
+    if (Depth > 8) return;
+    HANDLE h;
+    if (!NT_SUCCESS(ZwOpenFile(&h, Dir, FILE_DIRECTORY_FILE))) return;
+    PUCHAR buf = ExAllocatePoolWithTag(NonPagedPool, 4096, 'tuSA');
+    WCHAR *a = ExAllocatePoolWithTag(NonPagedPool, 520, 'tuSA'), *r = ExAllocatePoolWithTag(NonPagedPool, 520, 'tuSA');
+    /* the names first (deleting while the directory is being read would move its entries) */
+    static WCHAR names[256][64];
+    static BOOLEAN dirs[256];
+    int count = 0;
+    ULONG got;
+    BOOLEAN restart = TRUE;
+    while (buf && a && r && count < 256 && NT_SUCCESS(ZwQueryDirectoryFile(h, buf, 4096, FALSE, restart, &got))) {
+        restart = FALSE;
+        for (PFILE_DIRECTORY_INFORMATION d = (PVOID)buf; count < 256; d = (PVOID)((PUCHAR)d + d->NextEntryOffset)) {
+            ULONG n = MIN(d->FileNameLength / 2, 63u);
+            memcpy(names[count], d->FileName, n * 2);
+            names[count][n] = 0;
+            dirs[count] = (d->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            if (wcscmp(names[count], L".") && wcscmp(names[count], L"..")) count++;
+            if (!d->NextEntryOffset) break;
+        }
+    }
+    ZwClose(h);
+    int start = 0;
+    WCHAR (*mine)[64] = ExAllocatePoolWithTag(NonPagedPool, sizeof(names[0]) * (count ? count : 1), 'tuSA');
+    BOOLEAN *mdir = ExAllocatePoolWithTag(NonPagedPool, (count ? count : 1), 'tuSA');
+    if (mine && mdir) { memcpy(mine, names, sizeof(names[0]) * count); memcpy(mdir, dirs, count); }
+    for (int i = start; mine && mdir && a && r && i < count; i++) {
+        if (Rel[0]) Join(r, Rel, mine[i]); else wcscpy(r, mine[i]);
+        Join(a, Dir, mine[i]);
+        if (SkipPath(r, mdir[i])) {
+            ShUtf16ToUtf8(Current, sizeof(Current), r, (ULONG)wcslen(r));
+            NTSTATUS st = mdir[i] ? ShDeleteTree(a) : ZwDeleteFile(a);
+            DbgPrint("Setup: removed %S (%08x)\n", a, st);
+        } else if (mdir[i]) {
+            WCHAR *sub = ExAllocatePoolWithTag(NonPagedPool, 520, 'tuSA'), *subrel = ExAllocatePoolWithTag(NonPagedPool, 520, 'tuSA');
+            if (sub && subrel) { wcscpy(sub, a); wcscpy(subrel, r); RemoveUnwanted(sub, subrel, Depth + 1); }
+            if (sub) ExFreePool(sub);
+            if (subrel) ExFreePool(subrel);
+        }
+    }
+    if (mine) ExFreePool(mine);
+    if (mdir) ExFreePool(mdir);
+    if (buf) ExFreePool(buf);
+    if (a) ExFreePool(a);
+    if (r) ExFreePool(r);
+}
+
+static VOID GuiInstallWork(VOID)
+{
+    NTSTATUS st;
+    Step = 0;
+    Permille = 20;
+    strcpy(Current, "Detecting and installing devices");
+    PCI_DEVICE_INFO pci[48];
+    ULONG npci = HalPciEnumerate(pci, ARRAYSIZE(pci));
+    for (ULONG i = 0; i < npci; i++) {
+        _snprintf(Current, sizeof(Current), "Installing device %04X:%04X", pci[i].VendorId, pci[i].DeviceId);
+        Permille = 20 + i * 180 / MAX(npci, 1u);
+        KeSleepMs(40);
+    }
+    Step = 1;
+    Permille = 220;
+    strcpy(Current, "Installing the components you chose");
+    RemoveUnwanted(L"\\SystemRoot", L"", 0);
+    Step = 2;
+    Permille = 800;
+    strcpy(Current, "Saving your settings");
+    st = SaveSettingsFiles(L'C');
+    if (!NT_SUCCESS(st)) { Fail("Your settings could not be saved", st); return; }
+    Step = 3;
+    Permille = 940;
+    strcpy(Current, "Removing temporary files");
+    ZwDeleteFile(GUISETUP_INI);
+    KeSleepMs(400);
+    Permille = 1000;
+    Step = 4;
+    DbgPrint("Setup: Setup Wizard finished\n");
+}
+
+BOOLEAN SetupGuiPending(VOID)
+{
+    HANDLE h;
+    if (!NT_SUCCESS(ZwOpenFile(&h, GUISETUP_INI, FILE_NON_DIRECTORY_FILE))) return FALSE;
+    ZwClose(h);
+    return TRUE;
+}
+
 static VOID RepairWork(VOID)
 {
     WCHAR media[8];
@@ -1225,7 +1383,8 @@ static VOID Worker(PVOID Ctx)
     OpStatus = STATUS_SUCCESS;
     DROW *r = &Rows[OpRow];
     switch (Op) {
-    case OP_INSTALL: InstallWork(); break;
+    case OP_INSTALL: if (GuiPhase) GuiInstallWork(); else InstallWork(); break;
+    case OP_TEXTCOPY: TextCopyWork(); break;
     case OP_REPAIR: RepairWork(); break;
     case OP_DELETE: OpStatus = IoDeletePartition(r->Disk, r->Part); break;
     case OP_FORMAT: OpStatus = IoFormatPartitionEx(r->Disk, r->Part, r->Label[0] ? r->Label : NULL, r->Type == 0xEF ? IO_FS_EFI : FsChoice); break;
@@ -1278,47 +1437,52 @@ PSURFACE SetupBuildBackground(LONG W, LONG H)
  * title, a subtitle and the mark) over a silver page. < Back, Next > and Cancel sit along the bottom,
  * under an etched line.
  */
-#define HEAD_H 58                       /* the interior pages' white header */
-#define FOOT_H 46                       /* the buttons' strip */
-#define WM_W   180                      /* the exterior pages' watermark */
-static RECT ContentRect(RECT c) { return (RECT){ c.left + 36, c.top + 50, c.right - 36, c.bottom - 58 }; }
-static RECT ExtRect(RECT c) { return (RECT){ c.left + WM_W + 24, c.top + 24, c.right - 24, c.bottom - FOOT_H - 12 }; }
-static RECT CancelRect(RECT c) { return MakeRect(c.right - 12 - 86, c.bottom - 35, 86, 25); }
-static RECT NextRect(RECT c) { return MakeRect(c.right - 12 - 86 - 10 - 86, c.bottom - 35, 86, 25); }
-static RECT BackRect(RECT c) { return MakeRect(c.right - 12 - 86 - 10 - 86 - 86, c.bottom - 35, 86, 25); }
-static RECT WelcomeOptRect(RECT c, int i) { RECT r = ExtRect(c); return MakeRect(r.left, r.top + 176 + i * 30, r.right - r.left, 26); }
+#define HEAD_H 54                       /* the interior pages' white header */
+#define FOOT_H 42                       /* the buttons' strip */
+#define WM_W   164                      /* the exterior pages' watermark */
+#define WIZ_W  480                      /* Apex99: the wizard's size, like the old Apex99 Setup's (480 x 340) */
+#define WIZ_H  340
+static RECT ContentRect(RECT c) { return (RECT){ c.left + 22, c.top + HEAD_H + 4, c.right - 22, c.bottom - FOOT_H - 6 }; }
+static RECT ExtRect(RECT c) { return (RECT){ c.left + WM_W + 16, c.top + 16, c.right - 16, c.bottom - FOOT_H - 10 }; }
+static RECT CancelRect(RECT c) { return MakeRect(c.right - 10 - 75, c.bottom - 32, 75, 23); }
+static RECT NextRect(RECT c) { return MakeRect(c.right - 10 - 75 - 8 - 75, c.bottom - 32, 75, 23); }
+static RECT BackRect(RECT c) { return MakeRect(c.right - 10 - 75 - 8 - 75 - 75, c.bottom - 32, 75, 23); }
+static RECT WelcomeOptRect(RECT c, int i) { RECT r = ExtRect(c); return MakeRect(r.left, r.top + 166 + i * 24, r.right - r.left, 22); }
 static RECT InstallNowRect(RECT c) { return WelcomeOptRect(c, 0); }
 static RECT RepairRect(RECT c) { return WelcomeOptRect(c, 1); }
 static RECT TryRect(RECT c) { return WelcomeOptRect(c, 2); }
-static RECT KeyRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 100, 420, 34); }
-static RECT LicRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 30, r.right - r.left, r.bottom - r.top - 74); }
-static RECT AcceptRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.bottom - 32, 300, 24); }
-static RECT TypeRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 50 + i * 100, r.right - r.left, 90); }
-#define ROW_H  30
-#define TABLE_ROWS 7
-static RECT TableRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 28, r.right - r.left, 26 + ROW_H * TABLE_ROWS + 4); }
+static RECT KeyRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left + 96, r.top + 76, 270, 26); }
+static RECT LicRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 4, r.right - r.left, r.bottom - r.top - 32); }
+static RECT AcceptRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.bottom - 22, 240, 20); }
+static RECT TypeRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 26 + i * 100, r.right - r.left, 94); }
+#define ROW_H  20
+#define TABLE_ROWS 5
+static RECT TableRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 2, r.right - r.left, 26 + ROW_H * TABLE_ROWS + 4); }
 static RECT RowRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(t.left + 2, t.top + 26 + (i - RowTop) * ROW_H, t.right - t.left - 4, ROW_H); }
-static RECT DiskBtnRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(t.left + i * 104, t.bottom + 10, 96, 28); }
-static RECT SizeRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 4 * 104 + 44, t.bottom + 10, 80, 28); }
-static RECT ApplyRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 4 * 104 + 164, t.bottom + 10, 70, 28); }
-static RECT CancelNewRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 4 * 104 + 240, t.bottom + 10, 70, 28); }
-static RECT FsRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(t.left + 84 + i * 84, t.bottom + 10 + 28 + 12, 76, 20); }
-static RECT FeatRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 30 + i * 34, r.right - r.left, 32); }
-static RECT UserRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 52, 280, 28); }
-static RECT PwRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 120, 280, 28); }
-static RECT Pw2Rect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 180, 280, 28); }
-static RECT PcRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 248, 280, 28); }
-static RECT PicRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + 330 + (i % 5) * 58, r.top + 52 + (i / 5) * 58, 52, 52); }
-#define TH_W 74                         /* six to a row: the 16 themes in three rows (Milestone 38) */
-#define TH_H 50
-static RECT ThemeRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + (i % 6) * (TH_W + 6), r.top + 26 + (i / 6) * (TH_H + 26), TH_W, TH_H + 22); }
+static RECT DiskBtnRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(t.left + i * 81, t.bottom + 6, 75, 23); }
+static RECT FsRect(RECT c, int i) { RECT t = TableRect(c); return MakeRect(t.left + 74 + i * 66, t.bottom + 36, 62, 18); }
+static RECT SizeRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 36, t.bottom + 60, 64, 22); }
+static RECT ApplyRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 136, t.bottom + 60, 75, 23); }
+static RECT CancelNewRect(RECT c) { RECT t = TableRect(c); return MakeRect(t.left + 217, t.bottom + 60, 75, 23); }
+static RECT FeatRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 2 + i * 23, r.right - r.left, 22); }
+static RECT UserRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 18, 210, 22); }
+static RECT PwRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 62, 210, 22); }
+static RECT Pw2Rect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 106, 210, 22); }
+static RECT PcRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 150, 210, 22); }
+static RECT PicRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + 240 + (i % 5) * 39, r.top + 20 + (i / 5) * 39, 34, 34); }
+#define TH_W 56                         /* four to a row */
+#define TH_H 38
+static RECT ThemeRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left + (i % 4) * (TH_W + 6), r.top + 2 + (i / 4) * (TH_H + 18), TH_W, TH_H + 15); }
 static RECT WallRect(RECT c, int i)  /* i: 0 = the theme's, 1..13 pictures, 14..17 colours */
 {
     RECT r = ContentRect(c);
-    return MakeRect(r.left + i * 38, r.top + 300, 34, 26);
+    return MakeRect(r.left + i * 25, r.top + 186, 22, 16);
 }
-static RECT PreviewRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.right - 216, r.top + 30, 216, 150); }
-static RECT RepOptRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 40 + i * 64, r.right - r.left, 56); }
+static RECT PreviewRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.right - 158, r.top + 8, 150, 100); }
+static RECT RepOptRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 2 + i * 44, r.right - r.left, 42); }
+static RECT NetStatusRect(RECT c) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 4, r.right - r.left, 48); }
+static RECT NetRetryRect(RECT c) { RECT st = NetStatusRect(c); return MakeRect(st.right - 92, st.top + 12, 84, 23); }
+static RECT NetLocRect(RECT c, int i) { RECT r = ContentRect(c); return MakeRect(r.left, r.top + 82 + i * 46, r.right - r.left, 44); }
 
 /* ================================================================ painting */
 #define INK       RGB(0, 0, 0)
@@ -1509,30 +1673,29 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
     RECT t = TableRect(c);
     GdiFillRect(s, t, RGB(255, 255, 255));
     Sunken(s, t);
-    LONG cName = t.left + 40, cTotal = t.right - 330, cFree = t.right - 220, cType = t.right - 110;
+    LONG cName = t.left + 26, cTotal = t.right - 222, cFree = t.right - 146, cType = t.right - 70;
     /* the list's column headers: raised silver buttons, as in Windows 2000 */
-    LONG cuts[5] = { t.left + 2, cTotal - 8, cFree, cType - 8, t.right - 2 };
-    for (int i = 0; i < 4; i++) Raised(s, MakeRect(cuts[i], t.top + 2, cuts[i + 1] - cuts[i], 23));
-    FontDraw(s, Apxw.FontUi, cName, t.top + 18, "Name", TEXT);
-    FontDraw(s, Apxw.FontUi, cTotal + 92 - FontMeasure(Apxw.FontUi, "Total size"), t.top + 18, "Total size", TEXT);
-    FontDraw(s, Apxw.FontUi, cFree + 80 - FontMeasure(Apxw.FontUi, "Free space"), t.top + 18, "Free space", TEXT);
-    FontDraw(s, Apxw.FontUi, cType, t.top + 18, "Type", TEXT);
+    LONG cuts[5] = { t.left + 2, cTotal - 4, cFree - 2, cType - 4, t.right - 2 };
+    for (int i = 0; i < 4; i++) Raised(s, MakeRect(cuts[i], t.top + 2, cuts[i + 1] - cuts[i], 22));
+    FontDraw(s, Apxw.FontUi, cName, t.top + 17, "Name", TEXT);
+    FontDraw(s, Apxw.FontUi, cFree - 8 - FontMeasure(Apxw.FontUi, "Total"), t.top + 17, "Total", TEXT);
+    FontDraw(s, Apxw.FontUi, cType - 10 - FontMeasure(Apxw.FontUi, "Free"), t.top + 17, "Free", TEXT);
+    FontDraw(s, Apxw.FontUi, cType, t.top + 17, "Type", TEXT);
     RECT clip = s->Clip, tc;
     IntersectRect(&tc, &clip, &(RECT){ t.left + 1, t.top + 26, t.right - 1, t.bottom - 1 });
     GdiSetClip(s, &tc);
     if (!RowCount)
-        FontDraw(s, Apxw.FontUi, cName, t.top + 50, DiskCount ? "No partitions or free space" : "No hard disks were found", DIM);
+        FontDraw(s, Apxw.FontUi, cName, t.top + 44, DiskCount ? "No partitions or free space" : "No hard disks were found", DIM);
     for (int i = RowTop; i < RowCount && i < RowTop + TABLE_ROWS; i++) {
         DROW *d = &Rows[i];
         RECT rr = RowRect(c, i);
         BOOLEAN on = i == RowSel;
-        if (on) GdiFillRect(s, MakeRect(cName - 4, rr.top + 4, t.right - cName - 2, rr.bottom - rr.top - 6), RGB(10, 36, 106));
-        if (ShIcons.Hdd16) GdiDrawImage(s, ShIcons.Hdd16, t.left + 14, rr.top + 7, d->Free ? 120 : 255);
+        if (on) GdiFillRect(s, MakeRect(cName - 3, rr.top + 1, t.right - cName - 2, rr.bottom - rr.top - 2), RGB(10, 36, 106));
+        if (ShIcons.Hdd16) GdiDrawImage(s, ShIcons.Hdd16, t.left + 6, rr.top + 2, d->Free ? 120 : 255);
         CHAR name[96], tot[24], fr[24], type[24];
-        if (d->Free) _snprintf(name, sizeof(name), "Disk %u Unallocated Space", d->Disk);
+        if (d->Free) _snprintf(name, sizeof(name), "Disk %u Unallocated", d->Disk);
         else {
             int n = _snprintf(name, sizeof(name), "Disk %u Partition %u", d->Disk, d->Part);
-            if (d->Label[0]) n += _snprintf(name + n, sizeof(name) - n, ": %s", d->Label);
             if (d->Letter) _snprintf(name + n, sizeof(name) - n, " (%c:)", (CHAR)d->Letter);
         }
         SizeText(tot, sizeof(tot), d->Sectors * 512);
@@ -1543,13 +1706,13 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
         else if (!d->Formatted) _snprintf(type, sizeof(type), d->Type == 0x0C || d->Type == 0x0B ? "Raw" : "Type %02X", d->Type);
         else if (d->Type == 0xEF) strcpy(type, "Reserved");
         else _snprintf(type, sizeof(type), "%s", d->Fs[0] ? d->Fs : d->Active ? "System" : "Primary");
-        LONG base = rr.top + 20;
+        LONG base = rr.top + 15;
         ULONG ink = on ? RGB(255, 255, 255) : TEXT;
-        FontDrawFit(s, Apxw.FontUi, cName, base, name, on ? ink : d->Free ? DIM : INK, cTotal - cName - 8);
-        FontDraw(s, Apxw.FontUi, cTotal + 92 - FontMeasure(Apxw.FontUi, tot), base, tot, ink);
-        FontDraw(s, Apxw.FontUi, cFree + 80 - FontMeasure(Apxw.FontUi, fr), base, fr, ink);
+        FontDrawFit(s, Apxw.FontUi, cName, base, name, on ? ink : d->Free ? DIM : INK, cTotal - cName - 6);
+        FontDraw(s, Apxw.FontUi, cFree - 8 - FontMeasure(Apxw.FontUi, tot), base, tot, ink);
+        FontDraw(s, Apxw.FontUi, cType - 10 - FontMeasure(Apxw.FontUi, fr), base, fr, ink);
         FontDraw(s, Apxw.FontUi, cType, base, type, ink);
-        if (d->HasApex) GdiDrawImageScaled(s, SETUP_LOGO_SMALL, MakeRect(cType + 60, rr.top + 7, 16, 16), 255);
+        if (d->HasApex) GdiDrawImageScaled(s, SETUP_LOGO_SMALL, MakeRect(t.right - 20, rr.top + 2, 16, 16), 255);
     }
     GdiSetClip(s, &clip);
     if (RowCount > TABLE_ROWS) {                       /* a thin scroll position */
@@ -1564,40 +1727,33 @@ static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
     static PCSTR const names[] = { "Refresh", "Delete", "Format", "New" };
     BOOLEAN en[4] = { !Busy, d && !d->Free, d && !d->Free, d && d->Free };
     for (int i = 0; i < 4; i++) {
-        if (NewOpen && i == 3) continue;
         RECT b = DiskBtnRect(c, i);
-        if (en[i]) ShDrawButton(s, b, names[i], w->Hot == E_REFRESH + i, w->Pressed == E_REFRESH + i);
+        if (en[i] && !(NewOpen && i == 3)) ShDrawButton(s, b, names[i], w->Hot == E_REFRESH + i, w->Pressed == E_REFRESH + i);
         else ShDrawFlatButton(s, b, names[i], FALSE, FALSE, FALSE);
     }
-    if (NewOpen) {
-        RECT sr = SizeRect(c);
-        FontDraw(s, Apxw.FontUi, sr.left - 40, sr.top + 19, "Size:", TEXT);
-        ShEditPaint(s, sr, &SizeEdit, ShIsActive(w) && Focus == E_SIZE, CaretOn);
-        FontDraw(s, Apxw.FontUi, sr.right + 6, sr.top + 19, "MB", TEXT);
-        ShDrawButton(s, ApplyRect(c), "Apply", w->Hot == E_APPLY, w->Pressed == E_APPLY);
-        ShDrawButton(s, CancelNewRect(c), "Cancel", w->Hot == E_CANCELNEW, w->Pressed == E_CANCELNEW);
-    }
     /* the file system to format with (Milestone 38) */
-    LONG fy = DiskBtnRect(c, 0).bottom + 12;
-    FontDraw(s, Apxw.FontUi, r.left, fy + 14, "File system:", TEXT);
+    RECT f0 = FsRect(c, 0);
+    FontDraw(s, Apxw.FontUi, t.left, f0.top + 13, "File system:", TEXT);
     for (int i = 0; i < 3; i++) {
         RECT o = FsRect(c, i);
-        BOOLEAN on = FsChoice == (ULONG)i, hot = w->Hot == E_FS_FAT32 + i && !Busy;
-        (void)hot;
-        Radio(s, o.left, o.top + 4, on, !Busy);
-        FontDraw(s, Apxw.FontUi, o.left + 20, o.top + 14, FsNames[i], Busy ? DIM : TEXT);
+        Radio(s, o.left, o.top + 2, FsChoice == (ULONG)i, !Busy);
+        FontDraw(s, Apxw.FontUi, o.left + 18, o.top + 13, FsNames[i], Busy ? DIM : TEXT);
     }
-    FontDrawFit(s, Apxw.FontSmall, FsRect(c, 2).right + 10, fy + 14, FsChoice == IO_FS_FAT32 ? "Works with every PC and most other systems"
-                : FsChoice == IO_FS_EXFAT ? "Large files; read by Windows, macOS and Linux" : "Windows' own: large files and big drives",
-                DIM, r.right - FsRect(c, 2).right - 10);
-    LONG y = fy + 34;
-    if (Busy) {
+    LONG y = f0.bottom + 8;
+    if (NewOpen) {
+        RECT sr = SizeRect(c);
+        FontDraw(s, Apxw.FontUi, t.left, sr.top + 15, "Size:", TEXT);
+        ShEditPaint(s, sr, &SizeEdit, ShIsActive(w) && Focus == E_SIZE, CaretOn);
+        FontDraw(s, Apxw.FontUi, sr.right + 6, sr.top + 15, "MB", TEXT);
+        ShDrawButton(s, ApplyRect(c), "Apply", w->Hot == E_APPLY, w->Pressed == E_APPLY);
+        ShDrawButton(s, CancelNewRect(c), "Cancel", w->Hot == E_CANCELNEW, w->Pressed == E_CANCELNEW);
+    } else if (Busy) {
         Spinner(s, r.left + 8, y + 8, RGB(0, 0, 128));
         FontDraw(s, Apxw.FontUi, r.left + 24, y + 13, Op == OP_FORMAT ? "Formatting..." : Op == OP_DELETE ? "Deleting the partition..."
                  : "Creating the partition...", TEXT);
     } else if (DiskMsg[0]) {
         WarnIcon(s, r.left, y, DiskMsgBad);
-        Wrapped(s, Apxw.FontUi, r.left + 24, y + 13, r.right - r.left - 24, DiskMsg, DiskMsgBad ? RGB(150, 70, 10) : TEXT);
+        Wrapped(s, Apxw.FontSmall, r.left + 22, y + 11, r.right - r.left - 22, DiskMsg, DiskMsgBad ? RGB(150, 70, 10) : TEXT);
     }
 }
 
@@ -1614,10 +1770,10 @@ static VOID PaintPreview(PSURFACE s, RECT p)
     else GdiGradientRect(s, p, RGB(t->Tint[0], t->Tint[1], t->Tint[2]), RGB(t->Accent[0], t->Accent[1], t->Accent[2]));
     if (WallSel >= 0 && img) {
         /* the theme's own thumbnail shows its windows; a picture shows a sample window in the theme's colours */
-        RECT win = MakeRect(p.left + 40, p.top + 26, 120, 76);
+        RECT win = MakeRect(p.left + 26, p.top + 16, 90, 56);
         ULONG tint = RGB(t->Tint[0], t->Tint[1], t->Tint[2]);
         GdiRoundRect(s, win, t->Style == STYLE_METRO || t->Style == STYLE_CLASSIC ? 0 : 4, ShMix(tint, RGB(255, 255, 255), 60), tint);
-        GdiFillRect(s, MakeRect(win.left + 4, win.top + 16, 112, 56), t->Dark ? RGB(40, 42, 48) : RGB(250, 250, 250));
+        GdiFillRect(s, MakeRect(win.left + 3, win.top + 13, 84, 40), t->Dark ? RGB(40, 42, 48) : RGB(250, 250, 250));
         RECT tb = MakeRect(p.left, p.bottom - 12, p.right - p.left, 12);
         GdiFillRect(s, tb, RGB(t->Taskbar[0], t->Taskbar[1], t->Taskbar[2]));
         LONG ox = t->Style == STYLE_FLUENT ? (p.left + p.right) / 2 - 5 : p.left + 3;
@@ -1629,8 +1785,8 @@ static VOID PaintPreview(PSURFACE s, RECT p)
 static VOID SummaryLine(PSURFACE s, LONG x, LONG *y, LONG w, PCSTR Label, PCSTR Value)
 {
     FontDraw(s, Apxw.FontUi, x, *y, Label, INK);
-    LONG ny = Wrapped(s, Apxw.FontUi, x + 150, *y, w - 150, Value, INK);
-    *y = MAX(ny, *y + 22) + 2;
+    LONG ny = Wrapped(s, Apxw.FontUi, x + 104, *y, w - 104, Value, INK);
+    *y = MAX(ny, *y + 18) + 2;
 }
 
 static const CHAR LicText[] =
@@ -1655,12 +1811,12 @@ static const CHAR LicText[] =
 
 static BOOLEAN Exterior(VOID)
 {
-    return Page == PG_WELCOME || Page == PG_DONE || Page == PG_FAILED || Page == PG_FB_WELCOME || Page == PG_FB_THANKS;
+    return Page == PG_WELCOME || Page == PG_DONE || Page == PG_FAILED || Page == PG_FB_WELCOME || Page == PG_FB_THANKS || Page == PG_GUIWELCOME;
 }
 
 static BOOLEAN CancelOk(VOID)
 {
-    return !FirstBoot && !Busy && !Restarting && Page != PG_INSTALL && Page != PG_REPAIRING && Page != PG_DONE;
+    return !FirstBoot && !GuiPhase && !Busy && !Restarting && Page != PG_INSTALL && Page != PG_REPAIRING && Page != PG_DONE;
 }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
@@ -1678,66 +1834,66 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     CHAR b[300];
     switch (Page) {
     case PG_WELCOME: {
-        LONG y = Wrapped(s, Apxw.FontDisplay, r.left, r.top + 22, mw, "Welcome to the Apex99 Setup Wizard", RGB(0, 0, 0));
-        y = Wrapped(s, Apxw.FontUi, r.left, y + 26, mw, "This wizard installs Apex99 on your computer. It can also repair an Apex99 "
-                    "that is already installed, or start Apex99 from the disc so you can try it first.", TEXT);
-        FontDraw(s, Apxw.FontUi, r.left, InstallNowRect(c).top - 14, "What do you want to do?", TEXT);
-        static PCSTR const opts[3] = { "&Install Apex99", "&Repair an installed Apex99 (Recovery Options)", "&Try Apex99 without installing" };
+        LONG y = Wrapped(s, Apxw.FontHead, r.left, r.top + 14, mw, "Welcome to the Apex99 Setup Wizard", RGB(0, 0, 0));
+        y = Wrapped(s, Apxw.FontUi, r.left, y + 20, mw, "This wizard installs Apex99 on your computer, repairs an Apex99 that is "
+                    "already installed, or starts Apex99 from the disc so you can try it first.", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, InstallNowRect(c).top - 8, "What do you want to do?", TEXT);
+        static PCSTR const opts[3] = { "&Install Apex99", "&Repair an installed Apex99", "&Try Apex99 without installing" };
         for (int i = 0; i < 3; i++) {
             RECT o = WelcomeOptRect(c, i);
-            Radio(s, o.left + 2, o.top + 7, WelcomeChoice == i, TRUE);
+            Radio(s, o.left + 2, o.top + 4, WelcomeChoice == i, TRUE);
             LONG x = o.left + 22;
             for (PCSTR p = opts[i]; *p; p++) {      /* the access key, underlined */
                 CHAR one[2] = { *p == '&' ? p[1] : *p, 0 };
-                LONG cw = FontDraw(s, Apxw.FontUi, x, o.top + 17, one, TEXT);
-                if (*p == '&') { GdiFillRect(s, MakeRect(x, o.top + 19, cw, 1), TEXT); p++; }
+                LONG cw = FontDraw(s, Apxw.FontUi, x, o.top + 14, one, TEXT);
+                if (*p == '&') { GdiFillRect(s, MakeRect(x, o.top + 16, cw, 1), TEXT); p++; }
                 x += cw;
             }
         }
-        Wrapped(s, Apxw.FontUi, r.left, r.bottom - 34, mw, "Press Shift+F10 at any time for a Command Prompt.", DIM);
+        FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To continue, click Next.", TEXT);
+        break;
+    }
+    case PG_GUIWELCOME: {
+        LONG y = Wrapped(s, Apxw.FontHead, r.left, r.top + 14, mw, "Welcome to the Apex99 Setup Wizard", RGB(0, 0, 0));
+        y = Wrapped(s, Apxw.FontUi, r.left, y + 20, mw, Upgrade ?
+                    "This wizard finishes upgrading your computer to Apex99. Setup copied the files from the disc; your files, "
+                    "settings and programs are kept." :
+                    "This wizard finishes installing Apex99 on your computer. Setup copied the files from the disc, and now needs "
+                    "a little information about how you want to set it up.", TEXT);
+        Wrapped(s, Apxw.FontUi, r.left, y + 14, mw, "The wizard takes a few minutes. You can't cancel it: Apex99 isn't finished "
+                "until it's done.", TEXT);
         FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To continue, click Next.", TEXT);
         break;
     }
     case PG_KEY: {
         Title(s, r, "Type your product key for activation");
-        Wrapped(s, Apxw.FontUi, r.left, r.top + 44, mw,
-                "You can find the product key on the label inside the box, or in docs\\ProductKeys.txt on the Apex99 source. "
-                "It looks like this: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX. The dashes are added for you.", TEXT);
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw,
+                "Type the 25-character product key that came with Apex99. It looks like this: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX "
+                "(the dashes are added for you).", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 94, "Product key:", TEXT);
         RECT k = KeyRect(c);
         GdiFillRect(s, k, RGB(255, 255, 255));
         Sunken(s, k);
         CHAR f[32];
         ShFormatProductKey(KeyRaw, f);
-        LONG x = k.left + 10 + FontDraw(s, Apxw.FontMono, k.left + 10, k.top + 23, f, INK);
-        if (CaretOn && ShIsActive(w)) GdiFillRect(s, MakeRect(x + 1, k.top + 8, 1, 18), RGB(0, 0, 0));
+        LONG x = k.left + 8 + FontDraw(s, Apxw.FontMono, k.left + 8, k.top + 18, f, INK);
+        if (CaretOn && ShIsActive(w)) GdiFillRect(s, MakeRect(x + 1, k.top + 5, 1, 16), RGB(0, 0, 0));
         ULONG n = (ULONG)strlen(KeyRaw);
         if (n == 25 && KeyEdition != ED_NONE) {
-            Tick16(s, k.right + 12, k.top + 22, RGB(0, 128, 0));
-            FontDraw(s, Apxw.FontUiBold, k.right + 34, k.top + 22, "Apex99", RGB(0, 128, 0));
-            Wrapped(s, Apxw.FontUi, r.left, k.bottom + 30, mw,
-                    KeyEdition == ED_HOME ? "Home: everything for home and play, with Apex Thundershock and Apex Security." :
-                    KeyEdition == ED_PROFESSIONAL ? "Professional: everything in Home, plus Administrative Tools (Disk Management, Event Viewer, Network Utilities)." :
-                    KeyEdition == ED_WORKSTATION ? "Workstation: everything in Professional, plus the SysAdmin Console and Apex Server Connect, to work with Apex Servers." :
-                    KeyEdition == ED_MEDIACENTER ? "Media Center: everything in Professional, plus Apex Media Center for your pictures, music and videos on the big screen." :
-                    KeyEdition == ED_ULTIMATE ? "Ultimate: everything in Home and Professional, plus Apex Media Center, and Apex Office and Apex Games built in." :
-                    KeyEdition == ED_STARTER ? "Starter: the essentials - Apex Thundershock, Paint, Media Player, Solitaire and Minesweeper, Notepad and Apex Security - in Fluent Light or Dark." :
-                    KeyEdition == ED_ENTERPRISE ? "Enterprise: everything in Professional and Workstation, plus Remote Desktop and the IT tools, managed for your organization: Fluent and Classic, and the Apex99 background." :
-                    KeyEdition == ED_BUSINESS ? "Business: everything in Professional and Workstation, plus Apex Office built in." :
-                    KeyEdition == ED_EMBEDDED ? "Embedded: a lean Apex99 for tills, kiosks and signs - the core, Notepad, Command Prompt and the Theater POS sample, in Classic." :
-                    KeyEdition == ED_STUDENT ? "Student: for school computers and labs - Notepad, Apex Thundershock and the essentials, in Fluent Dark or Light; its teacher can see it." :
-                    KeyEdition == ED_EDUCATOR ? "Educator: for teachers and school staff - Student's essentials plus Classroom, to see and guide every computer in the lab." :
-                    "Server: Server Manager (file sharing, a web server and remote administration), Administrative Tools and the SysAdmin tools. "
-                    "No games, Paint, Photos, Media Player or browser.", TEXT);
+            Tick16(s, k.right + 10, k.top + 18, RGB(0, 128, 0));
+            FontDraw(s, Apxw.FontUiBold, k.right + 30, k.top + 18, "Apex99", RGB(0, 128, 0));
+            Wrapped(s, Apxw.FontUi, r.left, k.bottom + 24, mw, "The key is right. Apex99 Professional: the desktop, Explorer, "
+                    "Apex Thundershock, Apex Mail, the games, Administrative Tools and Device Manager.", TEXT);
         } else if (n == 25 && KeyWrongDisc) {
-            WarnIcon(s, k.right + 12, k.top + 9, TRUE);
+            WarnIcon(s, k.right + 10, k.top + 5, TRUE);
             KeyWrongText(b, sizeof(b));
-            Wrapped(s, Apxw.FontUi, r.left, k.bottom + 30, mw, b, RGB(128, 0, 0));
+            Wrapped(s, Apxw.FontUi, r.left, k.bottom + 24, mw, b, RGB(128, 0, 0));
         } else if (n == 25) {
-            WarnIcon(s, k.right + 12, k.top + 9, TRUE);
-            Wrapped(s, Apxw.FontUi, r.left, k.bottom + 30, mw, "This product key didn't work. Check it and try again.", RGB(128, 0, 0));
+            WarnIcon(s, k.right + 10, k.top + 5, TRUE);
+            Wrapped(s, Apxw.FontUi, r.left, k.bottom + 24, mw, "This product key didn't work. Check it and try again.", RGB(128, 0, 0));
         } else {
             _snprintf(b, sizeof(b), "%u of 25 characters", n);
-            FontDraw(s, Apxw.FontSmall, r.left, k.bottom + 24, b, DIM);
+            FontDraw(s, Apxw.FontSmall, r.left, k.bottom + 18, b, DIM);
         }
         break;
     }
@@ -1746,12 +1902,11 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         RECT lr = LicRect(c);
         GdiFillRect(s, lr, RGB(255, 255, 255));
         Sunken(s, lr);
-
         RECT clip = s->Clip, tc, inner = InflateRectR(lr, -2);
         IntersectRect(&tc, &clip, &inner);
         GdiSetClip(s, &tc);
-        LONG end = Wrapped(s, Apxw.FontUi, lr.left + 10, lr.top + 22 - LicScroll, lr.right - lr.left - 40, LicText, TEXT);
-        LicHeight = end - (lr.top + 22 - LicScroll);
+        LONG end = Wrapped(s, Apxw.FontUi, lr.left + 6, lr.top + 18 - LicScroll, lr.right - lr.left - 30, LicText, TEXT);
+        LicHeight = end - (lr.top + 18 - LicScroll);
         GdiSetClip(s, &clip);
         LONG view = lr.bottom - lr.top - 8;
         if (LicHeight > view) {
@@ -1760,32 +1915,31 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             ScrollBar(s, MakeRect(lr.right - 18, lr.top + 2, 16, lr.bottom - lr.top - 4), by, bh);
         }
         RECT a = AcceptRect(c);
-        Check(s, a.left, a.top + 5, Accepted, w->Hot == E_ACCEPT, TRUE);
-        FontDraw(s, Apxw.FontUi, a.left + 22, a.top + 17, "I accept this agreement", INK);
+        Check(s, a.left, a.top + 3, Accepted, w->Hot == E_ACCEPT, TRUE);
+        FontDraw(s, Apxw.FontUi, a.left + 20, a.top + 15, "I accept this agreement", INK);
         break;
     }
     case PG_TYPE: {
         Title(s, r, "Which type of installation do you want?");
         int inst = FindInstalled();
-        Wrapped(s, Apxw.FontUi, r.left, r.top + 30, mw, "Choose how Setup installs Apex99 on this computer:", TEXT);
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 14, mw, "Choose how Setup installs Apex99 on this computer:", TEXT);
         for (int i = 0; i < 2; i++) {
             RECT t = TypeRect(c, i);
             BOOLEAN en = i == 1 || inst >= 0;
-            Radio(s, t.left + 2, t.top + 6, TypeChoice == i, en);
-            FontDraw(s, Apxw.FontUiBold, t.left + 24, t.top + 17, i == 0 ? "Upgrade to Apex99 (Recommended)" : "Install a new copy of Apex99 (Clean install)",
+            Radio(s, t.left + 2, t.top + 4, TypeChoice == i, en);
+            FontDraw(s, Apxw.FontUiBold, t.left + 22, t.top + 15, i == 0 ? "Upgrade to Apex99 (Recommended)" : "Install a new copy of Apex99 (Clean install)",
                      en ? INK : SHADOW);
             if (i == 0) {
                 if (inst >= 0)
                     _snprintf(b, sizeof(b), "Keep your files, settings, accounts and programs, and upgrade the Apex99 on "
                               "disk 0 partition %u to this version (%u).", Rows[inst].Part, NtBuildNumber);
                 else
-                    _snprintf(b, sizeof(b), "Keep your files, settings and programs and upgrade Apex99. No installed Apex99 was "
-                              "found on disk 0, so this isn't available.");
+                    _snprintf(b, sizeof(b), "Keep your files, settings and programs. No installed Apex99 was found on disk 0, "
+                              "so this isn't available.");
             } else {
-                strcpy(b, "Pick the partition, make or delete partitions and choose the components. An Apex99 already on that "
-                          "partition is kept in ApexOS.old.");
+                strcpy(b, "Pick the partition and the components. An Apex99 already on that partition is kept in ApexOS.old.");
             }
-            Wrapped(s, Apxw.FontUi, t.left + 24, t.top + 40, t.right - t.left - 24, b, en ? TEXT : SHADOW);
+            Wrapped(s, Apxw.FontUi, t.left + 22, t.top + 34, t.right - t.left - 22, b, en ? TEXT : SHADOW);
         }
         break;
     }
@@ -1799,115 +1953,119 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             if (!ExtraAllowed(i)) continue;                 /* only Ultimate (and Business, Apex Office) shows them */
             BOOLEAN on = FeatWanted(i), fixed = Features[i].Required || NotInEdition(i);
             Select(s, f, FALSE, w->Hot == E_FEAT + i && !fixed);
-            Check(s, f.left + 8, f.top + 9, on, w->Hot == E_FEAT + i, !fixed);
-            FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 21, Features[i].Name, fixed ? DIM : INK);
-            FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, !NotInEdition(i) ? Features[i].Description : Features[i].Ultimate ? "Not on this disc" :
-                        KeyEdition >= 0 && KeyEdition != ED_SERVER ? (KeyEdition == ED_EMBEDDED ? "Not in Apex99 Embedded" : KeyEdition == ED_STUDENT ? "Not in Apex99 Student" : "Not in Apex99 Educator") : "Not in Apex99 Server",
-                        NotInEdition(i) ? DIM : TEXT, f.right - f.left - 330);
+            Check(s, f.left + 4, f.top + 4, on, w->Hot == E_FEAT + i, !fixed);
+            FontDrawFit(s, Apxw.FontUiBold, f.left + 24, f.top + 15, Features[i].Name, fixed ? DIM : INK, 150);
+            FontDrawFit(s, Apxw.FontSmall, f.left + 178, f.top + 15, !NotInEdition(i) ? Features[i].Description : "Not on this disc",
+                        NotInEdition(i) ? DIM : TEXT, f.right - f.left - 178 - 62);
             if (FeatBytes[i]) SizeText(b, sizeof(b), FeatBytes[i]);
             else strcpy(b, "built in");
-            FontDraw(s, Apxw.FontUi, f.right - 10 - FontMeasure(Apxw.FontUi, b), f.top + 21, b, DIM);
+            FontDraw(s, Apxw.FontSmall, f.right - 4 - FontMeasure(Apxw.FontSmall, b), f.top + 15, b, DIM);
         }
         CHAR sz[24];
         SizeText(sz, sizeof(sz), NeededBytes());
-        _snprintf(b, sizeof(b), "Space needed: %s. The programs you leave out don't show up on the Start menu.", sz);
-        FontDraw(s, Apxw.FontSmall, r.left, FeatRect(c, LastShownFeature()).bottom + 20, b, TEXT);
+        _snprintf(b, sizeof(b), "Space needed: %s. What you leave out isn't on the Start menu.", sz);
+        FontDrawFit(s, Apxw.FontSmall, r.left, FeatRect(c, LastShownFeature()).bottom + 16, b, TEXT, mw);
         break;
     }
     case PG_ICONS: {
         Title(s, r, "Desktop icons");
-        _snprintf(b, sizeof(b), "Apex99 %s sets up the extras you picked while it finishes installing, so "
-                  "they're ready the first time you sign in. Should their icons be on the desktop too? They're always on the Start menu.",
-                  KeyEdition >= 0 ? ShEditionNames[KeyEdition] : "Ultimate");
-        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, b, TEXT);
+        _snprintf(b, sizeof(b), "Apex99 sets up the extras you picked while it finishes installing, so they're ready the first time "
+                  "you sign in. Should their icons be on the desktop too? They're always on the Start menu.");
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, b, TEXT);
         for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
             if (!Features[i].Ultimate || !FeatWanted(i)) continue;
-            RECT f = MakeRect(r.left, r.top + 110 + row++ * 40, r.right - r.left, 34);
+            RECT f = MakeRect(r.left, r.top + 80 + row++ * 30, r.right - r.left, 26);
             int id = Features[i].Product[0] == 'A' ? E_ICON_OFFICE : E_ICON_GAMES;
             Select(s, f, FALSE, w->Hot == id);
-            Check(s, f.left + 8, f.top + 10, DeskIcon[i], w->Hot == id, TRUE);
+            Check(s, f.left + 6, f.top + 6, DeskIcon[i], w->Hot == id, TRUE);
             SIZE_T nl = strlen(Features[i].Name);
             _snprintf(b, sizeof(b), "Put %s%s icons on the desktop", Features[i].Name, nl && Features[i].Name[nl - 1] == 's' ? "'" : "'s");
-            FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 22, b, INK);
+            FontDraw(s, Apxw.FontUiBold, f.left + 28, f.top + 17, b, INK);
         }
         break;
     }
     case PG_ACCOUNT: {
         Title(s, r, "Choose a user name, a password and a picture");
-        FontDraw(s, Apxw.FontUi, r.left, r.top + 44, "Type a user name (for example, John):", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 12, "User name:", TEXT);
         ShEditPaint(s, UserRect(c), &UserEdit, ShIsActive(w) && Focus == E_USER, CaretOn);
-        FontDraw(s, Apxw.FontUi, r.left, r.top + 112, "Type a password (or leave it blank):", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 56, "Password (or leave it blank):", TEXT);
         ShEditPaint(s, PwRect(c), &PwEdit, ShIsActive(w) && Focus == E_PW, CaretOn);
-        FontDraw(s, Apxw.FontUi, r.left, r.top + 172, "Retype your password:", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 100, "Confirm password:", TEXT);
         ShEditPaint(s, Pw2Rect(c), &Pw2Edit, ShIsActive(w) && Focus == E_PW2, CaretOn);
-        FontDraw(s, Apxw.FontUi, r.left, r.top + 240, "Type a computer name:", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 144, "Computer name:", TEXT);
         ShEditPaint(s, PcRect(c), &PcEdit, ShIsActive(w) && Focus == E_PC, CaretOn);
-        FontDraw(s, Apxw.FontUi, r.left + 330, r.top + 44, "Your picture:", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left + 240, r.top + 12, "Your picture:", TEXT);
         for (int i = 0; i < SH_USER_PICTURES; i++) {
             RECT p = PicRect(c, i);
             BOOLEAN sel = Picture == (ULONG)i + 1;
-            Select(s, InflateRectR(p, 3), sel, w->Hot == E_PIC + i);
+            Select(s, InflateRectR(p, 2), sel, w->Hot == E_PIC + i);
             PAPXIMAGE img = ShUserPicture(i + 1);
-            if (img) GdiDrawImageScaled(s, img, InflateRectR(p, -3), 255);
+            if (img) GdiDrawImageScaled(s, img, InflateRectR(p, -2), 255);
         }
         if (AccountMsg[0]) {
-            WarnIcon(s, r.left, r.top + 296, TRUE);
-            Wrapped(s, Apxw.FontUi, r.left + 24, r.top + 309, mw - 24, AccountMsg, RGB(150, 70, 10));
+            WarnIcon(s, r.left, r.top + 180, TRUE);
+            Wrapped(s, Apxw.FontSmall, r.left + 22, r.top + 192, mw - 22, AccountMsg, RGB(150, 70, 10));
         } else {
-            Wrapped(s, Apxw.FontSmall, r.left, r.top + 306, mw,
-                    "This account is an administrator. With a password, Apex99 asks for it on the Welcome screen; without one, "
-                    "it signs you in by itself.", TEXT);
+            Wrapped(s, Apxw.FontSmall, r.left, r.top + 192, mw,
+                    "This account is an administrator. With a password, Apex99 asks for it when it starts; without one, it signs "
+                    "you in by itself.", TEXT);
         }
         break;
     }
     case PG_PERSONALIZE: {
         Title(s, r, "Pick a theme and a desktop background");
         FixThemeSel();
-        for (int slot = 0; SlotTheme(slot) >= 0; slot++) {
+        for (int slot = 0; SlotTheme(slot) >= 0 && slot < 12; slot++) {
             ULONG i = (ULONG)SlotTheme(slot);
             RECT t = ThemeRect(c, slot);
             Select(s, InflateRectR(t, 2), ThemeSel == i, w->Hot == E_THEME + (int)i);
             RECT im = MakeRect(t.left + 2, t.top + 2, TH_W - 4, TH_H - 4);
             PAPXIMAGE th = Thumb(i);
             if (th) GdiDrawImageScaled(s, th, im, 255);
-            else GdiFillRect(s, im, RGB(ShThemes[i].Tint[0], ShThemes[i].Tint[1], ShThemes[i].Tint[2]));
-            GdiRoundFrame(s, im, 1, RGB(150, 156, 164));
-            FontDrawFit(s, Apxw.FontSmall, t.left + 3, t.bottom - 6, ShThemes[i].Name, INK, TH_W - 4);
+            else GdiGradientRect(s, im, RGB(ShThemes[i].Tint[0], ShThemes[i].Tint[1], ShThemes[i].Tint[2]),
+                                 RGB(ShThemes[i].Accent[0], ShThemes[i].Accent[1], ShThemes[i].Accent[2]));
+            GdiRoundFrame(s, im, 0, RGB(128, 128, 128));
+            FontDrawFit(s, Apxw.FontSmall, t.left + 2, t.bottom - 3, ShThemes[i].Name, INK, TH_W - 2);
         }
-        PaintPreview(s, PreviewRect(c));
+        RECT pv = PreviewRect(c);
+        PaintPreview(s, pv);
         _snprintf(b, sizeof(b), "%s: %s", ShThemes[ThemeSel].Name, ShThemes[ThemeSel].Description);
-        Wrapped(s, Apxw.FontSmall, PreviewRect(c).left - 6, PreviewRect(c).bottom + 40, 230, b, TEXT);
-        FontDraw(s, Apxw.FontUi, r.left, r.top + 292, "Desktop background:", TEXT);
+        Wrapped(s, Apxw.FontSmall, pv.left - 4, pv.bottom + 34, pv.right - pv.left + 8, b, TEXT);
+        FontDraw(s, Apxw.FontUi, r.left, r.top + 180, "Desktop background:", TEXT);
         for (int i = 0; i < 1 + SH_WALL_PICTURES + 4; i++) {
             RECT wr = WallRect(c, i);
-            wr.top += 8; wr.bottom += 8;
+            wr.top += 6; wr.bottom += 6;
             int val = i == 0 ? -1 : i <= SH_WALL_PICTURES ? (int)ShWallPictureTheme((ULONG)i - 1) : 100 + i - 1 - SH_WALL_PICTURES;
-            Select(s, InflateRectR(wr, 3), WallSel == val, w->Hot == E_WALL + i);
+            Select(s, InflateRectR(wr, 2), WallSel == val, w->Hot == E_WALL + i);
             if (i == 0) {
-                GdiFillRect(s, wr, RGB(240, 242, 246));
-                FontDraw(s, Apxw.FontSmall, wr.left + 3, wr.top + 19, "Auto", INK);
+                GdiFillRect(s, wr, RGB(255, 255, 255));
+                FontDraw(s, Apxw.FontSmall, wr.left + 2, wr.top + 12, "Auto", INK);
             } else if (i <= SH_WALL_PICTURES) {
-                PAPXIMAGE th = Thumb(ShWallPictureTheme((ULONG)i - 1));
+                ULONG t = ShWallPictureTheme((ULONG)i - 1);
+                PAPXIMAGE th = Thumb(t);
                 if (th) GdiDrawImageScaled(s, th, wr, 255);
+                else GdiGradientRect(s, wr, RGB(ShThemes[t].Tint[0], ShThemes[t].Tint[1], ShThemes[t].Tint[2]),
+                                     RGB(ShThemes[t].Accent[0], ShThemes[t].Accent[1], ShThemes[t].Accent[2]));
             } else GdiFillRect(s, wr, WallColors[i - 1 - SH_WALL_PICTURES]);
-            GdiRoundFrame(s, wr, 1, RGB(150, 156, 164));
+            GdiRoundFrame(s, wr, 0, RGB(128, 128, 128));
         }
-        Wrapped(s, Apxw.FontSmall, r.left, r.top + 360, mw,
-                WallSel < 0 ? "Auto uses the theme's own picture." : WallSel < 100 ? "A picture from another theme, with this theme's windows."
-                : "A solid colour.", DIM);
+        FontDrawFit(s, Apxw.FontSmall, r.left, r.top + 226,
+                    WallSel < 0 ? "Auto uses the theme's own picture." : WallSel < 100 ? "A picture from another theme, with this theme's colours."
+                    : "A solid colour.", DIM, mw);
         break;
     }
     case PG_SUMMARY: {
         Title(s, r, Upgrade ? "Ready to upgrade Apex99" : "Ready to install Apex99");
-        LONG y = r.top + 50;
+        LONG y = r.top + 14;
         CHAR v[200], key[32];
         _snprintf(v, sizeof(v), "Apex99");
         SummaryLine(s, r.left, &y, mw, "Edition", v);
         ShFormatProductKey(KeyRaw, key);
         _snprintf(v, sizeof(v), "XXXXX-XXXXX-XXXXX-XXXXX-%s", key + 24);
         SummaryLine(s, r.left, &y, mw, "Product key", v);
-        if (TargetRow.Free) _snprintf(v, sizeof(v), "A new %u MB partition in the unallocated space on disk 0 (formatted %s)",
-                                      Mb(TargetRow.Sectors) - (FsChoice != IO_FS_FAT32 ? 100 : 0), FsNames[FsChoice]);
+        if (GuiPhase) _snprintf(v, sizeof(v), "Drive C:, where Setup copied the files%s", Upgrade ? " (upgrading the Apex99 on it)" : "");
+        else if (TargetRow.Free) _snprintf(v, sizeof(v), "A new %u MB partition in the unallocated space on disk 0 (formatted %s)",
+                                           Mb(TargetRow.Sectors) - (FsChoice != IO_FS_FAT32 ? 100 : 0), FsNames[FsChoice]);
         else _snprintf(v, sizeof(v), "Disk 0 partition %u%s%s (%c:)%s", TargetRow.Part, TargetRow.Label[0] ? ": " : "", TargetRow.Label,
                        TargetRow.Letter ? (CHAR)TargetRow.Letter : '?', Upgrade ? ", upgrading the Apex99 on it" : "");
         SummaryLine(s, r.left, &y, mw, Upgrade ? "Upgrade" : "Install to", v);
@@ -1916,7 +2074,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             v[0] = 0;
             for (int i = 1; i < FEATURE_COUNT; i++)
                 if (FeatWanted(i)) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
-            SummaryLine(s, r.left, &y, mw, "Features", n ? v : "Only Apex99 itself");
+            SummaryLine(s, r.left, &y, mw, "Components", n ? v : "Only Apex99 itself");
             if (IconsPage()) {
                 n = 0;
                 v[0] = 0;
@@ -1924,52 +2082,56 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     if (Features[i].Ultimate && FeatWanted(i) && DeskIcon[i]) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
                 SummaryLine(s, r.left, &y, mw, "Desktop icons", n ? v : "None (they're on the Start menu)");
             }
-            SummaryLine(s, r.left, &y, mw, "Then", "Your account, theme and network are chosen when Apex99 first starts");
+            SummaryLine(s, r.left, &y, mw, "Then", "Your account, theme and network, when Apex99 first starts");
         } else {
-            SummaryLine(s, r.left, &y, mw, "Kept", "Your accounts, files, settings, installed programs and features");
+            SummaryLine(s, r.left, &y, mw, "Kept", "Your accounts, files, settings, programs and components");
         }
-        Wrapped(s, Apxw.FontSmall, r.left, y + 16, mw, "Click Install to start. Setup restarts the computer when it's done; it can't "
-                "be stopped halfway.", TEXT);
+        Wrapped(s, Apxw.FontSmall, r.left, y + 10, mw, "Click Install to start. Setup restarts the computer when it's done; it "
+                "can't be stopped halfway.", TEXT);
         break;
     }
     case PG_INSTALL: {
         Title(s, r, Upgrade ? "Upgrading Apex99..." : "Installing Apex99...");
-        FontDraw(s, Apxw.FontUi, r.left, r.top + 40, "That's all the information Setup needs. Your computer restarts when Setup is done.", TEXT);
+        FontDrawFit(s, Apxw.FontUi, r.left, r.top + 14, "That's all Setup needs to know. It restarts the computer when it's done.", TEXT, mw);
         static PCSTR const steps[] = { "Preparing the disk", "Copying Apex99 files", "Installing features",
                                        "Installing the boot manager", "Saving your settings", "Completing installation" };
-        for (int i = 0; i < 6; i++) {
-            LONG y = r.top + 80 + i * 28;
+        static PCSTR const gsteps[] = { "Installing devices", "Installing components", "Saving your settings", "Removing temporary files" };
+        int count = GuiPhase ? 4 : 6;
+        for (int i = 0; i < count; i++) {
+            LONG y = r.top + 42 + i * 21;
             BOOLEAN done = i < Step, cur = i == Step;
             if (done) Tick16(s, r.left, y, RGB(0, 0, 0));
             else if (cur) for (LONG k = 0; k < 5; k++) GdiFillRect(s, MakeRect(r.left + 4 + k, y - 10 + k, 1, 10 - 2 * k), RGB(0, 0, 0));   /* the arrow */
             CHAR line[120];
-            if (cur && (i == 1 || i == 2)) _snprintf(line, sizeof(line), "%s (%u%%)", steps[i], Permille / 10);
-            else strcpy(line, steps[i]);
-            FontDraw(s, cur ? Apxw.FontUiBold : Apxw.FontUi, r.left + 24, y, line,
-                     done || cur ? INK : SHADOW);
+            if (!GuiPhase && cur && (i == 1 || i == 2)) _snprintf(line, sizeof(line), "%s (%u%%)", steps[i], Permille / 10);
+            else strcpy(line, GuiPhase ? gsteps[i] : steps[i]);
+            FontDraw(s, cur ? Apxw.FontUiBold : Apxw.FontUi, r.left + 22, y, line, done || cur ? INK : SHADOW);
         }
-        ProgressBar(s, MakeRect(r.left, r.top + 262, mw, 20), Permille, 1000);
-        FontDrawFit(s, Apxw.FontSmall, r.left, r.top + 298, Current, TEXT, mw);
+        ProgressBar(s, MakeRect(r.left, r.top + 176, mw, 18), Permille, 1000);
+        FontDrawFit(s, Apxw.FontSmall, r.left, r.top + 214, Current, TEXT, mw);
         break;
     }
     case PG_DONE: {
-        LONG y = Wrapped(s, Apxw.FontDisplay, r.left, r.top + 22, mw, Upgrade ? "Completing the Apex99 Upgrade" : "Completing the Apex99 Setup Wizard", RGB(0, 0, 0));
+        LONG y = Wrapped(s, Apxw.FontHead, r.left, r.top + 14, mw, Upgrade ? "Completing the Apex99 Upgrade" : "Completing the Apex99 Setup Wizard", RGB(0, 0, 0));
         ULONGLONG left = DoneAt ? (DoneAt + 10000 > ShTicks() ? (DoneAt + 10000 - ShTicks() + 999) / 1000 : 0) : 10;
-        _snprintf(b, sizeof(b), "Setup has finished copying Apex99 to %c:.\n\nYour computer restarts in %u seconds, and Apex99 starts from "
-                  "the hard disk%s. If the disc is still in the drive, Apex99 asks you to press a key to start from it: don't press "
-                  "anything, and the installed Apex99 starts after a few seconds.",
-                  (CHAR)(TargetLetter ? TargetLetter : 'C'), (ULONG)left, Upgrade ? "" : " (it's drive C: there)");
-        y = Wrapped(s, Apxw.FontUi, r.left, y + 26, mw, b, TEXT);
-        ProgressBar(s, MakeRect(r.left, y + 20, mw, 18), (ULONG)(10 - MIN(left, 10ull)), 10);
-        FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To restart your computer now, click Finish.", TEXT);
+        if (GuiPhase)
+            _snprintf(b, sizeof(b), "Apex99 is %s. If there's a disc in the drive, take it out.\n\nYour computer restarts in %u seconds%s.",
+                      Upgrade ? "upgraded" : "installed", (ULONG)left, Upgrade ? "" : "; then Apex99 helps you set up your account");
+        else
+            _snprintf(b, sizeof(b), "Setup has finished copying Apex99 to %c:.\n\nYour computer restarts in %u seconds. If the disc is "
+                      "still in the drive, don't press a key when it asks: the installed Apex99 starts after a few seconds.",
+                      (CHAR)(TargetLetter ? TargetLetter : 'C'), (ULONG)left);
+        y = Wrapped(s, Apxw.FontUi, r.left, y + 20, mw, b, TEXT);
+        ProgressBar(s, MakeRect(r.left, y + 14, mw, 16), (ULONG)(10 - MIN(left, 10ull)), 10);
+        FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To restart now, click Finish.", TEXT);
         break;
     }
     case PG_FAILED: {
-        LONG y = Wrapped(s, Apxw.FontDisplay, r.left, r.top + 22, mw, "Setup Could Not Install Apex99", RGB(0, 0, 0));
-        WarnIcon(s, r.left, y + 16, TRUE);
-        y = Wrapped(s, Apxw.FontUi, r.left + 24, y + 30, mw - 24, FailText, TEXT);
-        Wrapped(s, Apxw.FontUi, r.left, y + 20, mw,
-                "Click Close to go back to the start of Setup. You can repartition the disk on the Installation Location page and try again.", TEXT);
+        LONG y = Wrapped(s, Apxw.FontHead, r.left, r.top + 14, mw, "Setup Could Not Install Apex99", RGB(0, 0, 0));
+        WarnIcon(s, r.left, y + 12, TRUE);
+        y = Wrapped(s, Apxw.FontUi, r.left + 22, y + 26, mw - 22, FailText, TEXT);
+        Wrapped(s, Apxw.FontUi, r.left, y + 16, mw, GuiPhase ? "Click Close to restart the computer and start Setup from the disc again."
+                : "Click Close to go back to the start of Setup.", TEXT);
         break;
     }
     case PG_REPAIR: {
@@ -1983,35 +2145,35 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         static const int ids[] = { E_REP_STARTUP, E_REP_DISK, E_REP_CMD, E_REP_RESTART };
         for (int i = 0; i < 4; i++) {
             RECT o = RepOptRect(c, i);
-            ShDrawButton(s, MakeRect(o.left, o.top + 8, 150, 28), names[i], FALSE, w->Pressed == ids[i]);
-            Wrapped(s, Apxw.FontUi, o.left + 166, o.top + 27, o.right - o.left - 166, desc[i], TEXT);
+            ShDrawButton(s, MakeRect(o.left, o.top + 4, 116, 23), names[i], FALSE, w->Pressed == ids[i]);
+            Wrapped(s, Apxw.FontUi, o.left + 126, o.top + 16, o.right - o.left - 126, desc[i], TEXT);
         }
         if (RepairText[0]) {
-            WarnIcon(s, r.left, r.top + 306, !NT_SUCCESS(OpStatus));
-            Wrapped(s, Apxw.FontUi, r.left + 24, r.top + 319, mw - 24, RepairText, TEXT);
+            WarnIcon(s, r.left, r.top + 180, !NT_SUCCESS(OpStatus));
+            Wrapped(s, Apxw.FontSmall, r.left + 22, r.top + 192, mw - 22, RepairText, TEXT);
         }
         break;
     }
     case PG_REPAIRING:
         Title(s, r, "Startup Repair is checking your computer...");
-        Spinner(s, r.left + 8, r.top + 60, RGB(0, 0, 128));
-        FontDraw(s, Apxw.FontUi, r.left + 26, r.top + 65, "Looking for Apex99 and rewriting the boot manager. Please wait...", TEXT);
+        Spinner(s, r.left + 8, r.top + 24, RGB(0, 0, 128));
+        FontDrawFit(s, Apxw.FontUi, r.left + 26, r.top + 29, "Looking for Apex99 and rewriting the boot manager. Please wait...", TEXT, mw - 26);
         break;
     case PG_FB_WELCOME: {
-        LONG y = Wrapped(s, Apxw.FontDisplay, r.left, r.top + 22, mw, "Welcome to Apex99", RGB(0, 0, 0));
+        LONG y = Wrapped(s, Apxw.FontHead, r.left, r.top + 14, mw, "Welcome to Apex99", RGB(0, 0, 0));
         _snprintf(b, sizeof(b), "%s is installed. Before you start, this wizard helps you set up your computer:", ShEditionName());
-        y = Wrapped(s, Apxw.FontUi, r.left, y + 26, mw, b, TEXT);
+        y = Wrapped(s, Apxw.FontUi, r.left, y + 20, mw, b, TEXT);
         static PCSTR const steps[3][2] = {
             { "Users and Passwords", "A user name, a password and a picture" },
-            { "Desktop Appearance", "How windows, the taskbar and the desktop look" },
-            { "Network Settings", "Connect to the Internet and pick where you are" },
+            { "Desktop Appearance", "A theme and a desktop background" },
+            { "Network Settings", "The Internet, and where you are" },
         };
         for (int i = 0; i < 3; i++) {
-            LONG yy = y + 30 + i * 46;
+            LONG yy = y + 22 + i * 34;
             CHAR num[4] = { (CHAR)('1' + i), '.', 0 };
-            FontDraw(s, Apxw.FontUiBold, r.left + 8, yy, num, INK);
-            FontDraw(s, Apxw.FontUiBold, r.left + 30, yy, steps[i][0], INK);
-            FontDraw(s, Apxw.FontUi, r.left + 30, yy + 18, steps[i][1], TEXT);
+            FontDraw(s, Apxw.FontUiBold, r.left + 4, yy, num, INK);
+            FontDraw(s, Apxw.FontUiBold, r.left + 22, yy, steps[i][0], INK);
+            FontDrawFit(s, Apxw.FontSmall, r.left + 22, yy + 15, steps[i][1], TEXT, mw - 22);
         }
         FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To continue, click Next.", TEXT);
         break;
@@ -2020,36 +2182,37 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         Title(s, r, "Connect to the Internet, and pick your computer's location");
         NET_CONFIG nc;
         NetQueryConfig(&nc);
-        RECT st = MakeRect(r.left, r.top + 34, mw, 64);
+        RECT st = NetStatusRect(c);
         GdiFillRect(s, st, RGB(255, 255, 255));
         Sunken(s, st);
-        if (ShIcons.Network) GdiDrawImageScaled(s, ShIcons.Network, MakeRect(st.left + 12, st.top + 8, 48, 48), 255);
+        if (ShIcons.Network) GdiDrawImageScaled(s, ShIcons.Network, MakeRect(st.left + 8, st.top + 8, 32, 32), 255);
         ULONG dot = !nc.Present || !nc.LinkUp ? RGB(255, 0, 0) : nc.Configured ? RGB(0, 255, 0) : RGB(255, 255, 0);
-        ShDrawStatusDot(s, st.left + 72, st.top + 14, dot);
+        ShDrawStatusDot(s, st.left + 48, st.top + 11, dot);
         PCSTR state = NetChecking ? "Looking for a network..." : !nc.Present ? "No network adapter was found"
                     : !nc.LinkUp ? "The network cable is unplugged" : !nc.Configured ? "Connected, but no address yet"
                     : "Connected to the Internet";
-        FontDraw(s, Apxw.FontUiBold, st.left + 90, st.top + 25, state, INK);
+        RECT rb = NetRetryRect(c);
+        FontDrawFit(s, Apxw.FontUiBold, st.left + 64, st.top + 20, state, INK, rb.left - st.left - 70);
         if (nc.Configured) {
             CHAR ip[16];
             NetFormatAddress(nc.Address, ip);
-            _snprintf(b, sizeof(b), "%s, address %s (from DHCP)", nc.AdapterName, ip);
-        } else if (nc.Present) _snprintf(b, sizeof(b), "%s. In VirtualBox, attach the adapter to NAT.", nc.AdapterName);
-        else strcpy(b, "You can set up the network later, in Control Panel > Network.");
-        FontDrawFit(s, Apxw.FontUi, st.left + 90, st.top + 45, b, DIM, mw - 240);
-        if (nc.Present && !NetChecking) ShDrawButton(s, MakeRect(st.right - 130, st.top + 18, 116, 28), "Check again", w->Hot == E_NETRETRY, w->Pressed == E_NETRETRY);
-        else if (NetChecking) Spinner(s, st.right - 70, st.top + 32, RGB(0, 0, 128));
-        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 134, "Where is this computer?", INK);
+            _snprintf(b, sizeof(b), "%s, address %s", nc.AdapterName, ip);
+        } else if (nc.Present) _snprintf(b, sizeof(b), "%s. In VirtualBox, attach it to NAT.", nc.AdapterName);
+        else strcpy(b, "Set up the network later, in Control Panel.");
+        FontDrawFit(s, Apxw.FontSmall, st.left + 64, st.top + 37, b, DIM, rb.left - st.left - 70);
+        if (nc.Present && !NetChecking) ShDrawButton(s, rb, "Check again", w->Hot == E_NETRETRY, w->Pressed == E_NETRETRY);
+        else if (NetChecking) Spinner(s, rb.left + 40, rb.top + 12, RGB(0, 0, 128));
+        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 72, "Where is this computer?", INK);
         static PCSTR const loc[3][2] = {
             { "Home network", "Other computers and devices at home can see this one" },
-            { "Work network", "Like home, for an office: file shares and Apex99 Servers" },
+            { "Work network", "Like home, for an office: file shares and servers" },
             { "Public network", "A cafe or an airport: this computer keeps to itself" },
         };
         for (int i = 0; i < 3; i++) {
-            RECT t = MakeRect(r.left, r.top + 146 + i * 58, mw, 52);
-            Radio(s, t.left + 4, t.top + 12, NetLocation == i, TRUE);
-            FontDraw(s, Apxw.FontUiBold, t.left + 26, t.top + 22, loc[i][0], INK);
-            FontDraw(s, Apxw.FontUi, t.left + 26, t.top + 40, loc[i][1], TEXT);
+            RECT t = NetLocRect(c, i);
+            Radio(s, t.left + 2, t.top + 6, NetLocation == i, TRUE);
+            FontDraw(s, Apxw.FontUiBold, t.left + 22, t.top + 17, loc[i][0], INK);
+            FontDrawFit(s, Apxw.FontSmall, t.left + 22, t.top + 33, loc[i][1], TEXT, mw - 22);
         }
         break;
     }
@@ -2057,27 +2220,27 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         Title(s, r, "Finishing installation");
         _snprintf(b, sizeof(b), "Setup is installing the extras that come with %s. This takes a few minutes; your computer may seem to pause.",
                   ShEditionName());
-        Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, b, TEXT);
+        Wrapped(s, Apxw.FontUi, r.left, r.top + 16, mw, b, TEXT);
         for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
             if (!ExtraPending[i]) continue;
-            LONG y = r.top + 120 + row++ * 34;
+            LONG y = r.top + 80 + row++ * 28;
             BOOLEAN done = ShProductInstalled(Features[i].Product) || (ExtraNow >= 0 && i < ExtraNow), now = i == ExtraNow && !done;
             if (now) Spinner(s, r.left + 4, y - 5, RGB(0, 0, 128));
             else if (done) Tick16(s, r.left, y, RGB(0, 0, 0));
             _snprintf(b, sizeof(b), now ? "Installing %s..." : "%s", Features[i].Name);
-            FontDraw(s, now ? Apxw.FontUiBold : Apxw.FontUi, r.left + 28, y, b, done ? DIM : INK);
+            FontDraw(s, now ? Apxw.FontUiBold : Apxw.FontUi, r.left + 24, y, b, done ? DIM : INK);
         }
         break;
     }
     case PG_FB_THANKS: {
-        LONG y = Wrapped(s, Apxw.FontDisplay, r.left, r.top + 22, mw, "Completing the Apex99 Setup Wizard", RGB(0, 0, 0));
+        LONG y = Wrapped(s, Apxw.FontHead, r.left, r.top + 14, mw, "Completing the Apex99 Setup Wizard", RGB(0, 0, 0));
         _snprintf(b, sizeof(b), "You have successfully set up %s, %s.", ShEditionName(), UserEdit.Text);
-        y = Wrapped(s, Apxw.FontUi, r.left, y + 26, mw, b, TEXT);
-        y = Wrapped(s, Apxw.FontUi, r.left, y + 16, mw, "Thank you for choosing Apex99. We hope you enjoy it.", TEXT);
+        y = Wrapped(s, Apxw.FontUi, r.left, y + 20, mw, b, TEXT);
+        y = Wrapped(s, Apxw.FontUi, r.left, y + 12, mw, "Thank you for choosing Apex99. We hope you enjoy it.", TEXT);
         if (FinishAt) {
             Spinner(s, r.left + 6, r.bottom - 8, 0);
             FontDraw(s, Apxw.FontUi, r.left + 20, r.bottom - 2, "Preparing your desktop. Please wait...", TEXT);
-        } else FontDraw(s, Apxw.FontUi, r.left, r.bottom - 2, "To close this wizard and start using Apex99, click Finish.", TEXT);
+        } else FontDrawFit(s, Apxw.FontUi, r.left, r.bottom - 2, "To start using Apex99, click Finish.", TEXT, mw);
         break;
     }
     }
@@ -2088,25 +2251,26 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         switch (Page) {
         case PG_KEY: HeadTitle = "Your Product Key"; sub = "Your product key identifies your copy of Apex99."; break;
         case PG_LICENSE: HeadTitle = "License Agreement"; sub = "Please read the following license agreement."; break;
-        case PG_TYPE: HeadTitle = "Installation Type"; sub = "You can upgrade an installed Apex99 or install a new copy."; break;
+        case PG_TYPE: HeadTitle = "Installation Type"; sub = "Upgrade an installed Apex99, or install a new copy."; break;
         case PG_DISK: HeadTitle = DiskUtilityOnly ? "Disk Utility" : "Installation Location";
-            sub = DiskUtilityOnly ? "Make, delete and format partitions on this computer's disks." : "Choose the partition where Setup installs Apex99."; break;
+            sub = DiskUtilityOnly ? "Make, delete and format partitions." : "Choose the partition for Apex99."; break;
         case PG_FEATURES: HeadTitle = "Select Components"; sub = "Choose the parts of Apex99 you want to install."; break;
         case PG_ICONS: HeadTitle = "Desktop Icons"; sub = "Choose which extras get icons on the desktop."; break;
-        case PG_ACCOUNT: HeadTitle = "Users and Passwords"; sub = "Type a user name, a password and a name for this computer."; break;
+        case PG_ACCOUNT: HeadTitle = "Users and Passwords"; sub = "Type a user name, a password and a computer name."; break;
         case PG_PERSONALIZE: HeadTitle = "Desktop Appearance"; sub = "Choose a theme and a picture for your desktop."; break;
-        case PG_SUMMARY: HeadTitle = Upgrade ? "Ready to Upgrade" : "Ready to Install"; sub = "Setup has the information it needs. Check it before you go on."; break;
-        case PG_INSTALL: HeadTitle = Upgrade ? "Upgrading Apex99" : "Installing Apex99"; sub = "Please wait while Setup copies files and completes the installation."; break;
+        case PG_SUMMARY: HeadTitle = Upgrade ? "Ready to Upgrade" : "Ready to Install"; sub = "Check what Setup is about to do."; break;
+        case PG_INSTALL: HeadTitle = GuiPhase ? "Installing Components" : Upgrade ? "Upgrading Apex99" : "Installing Apex99";
+            sub = "Please wait while Setup completes the installation."; break;
         case PG_REPAIR: HeadTitle = "Recovery Options"; sub = "Choose a tool to repair an installed Apex99."; break;
         case PG_REPAIRING: HeadTitle = "Startup Repair"; sub = "Setup is checking your computer."; break;
-        case PG_FB_NETWORK: HeadTitle = "Network Settings"; sub = "Connect to the Internet and choose where this computer is."; break;
-        case PG_FB_EXTRAS: HeadTitle = "Performing Final Tasks"; sub = "Please wait while Setup installs the extras that come with Apex99."; break;
+        case PG_FB_NETWORK: HeadTitle = "Network Settings"; sub = "Connect to the Internet and choose where you are."; break;
+        case PG_FB_EXTRAS: HeadTitle = "Performing Final Tasks"; sub = "Please wait while Setup installs the extras."; break;
         }
         GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, HEAD_H), RGB(255, 255, 255));
         Etched(s, c.left, c.top + HEAD_H, c.right - c.left);
-        if (HeadTitle) FontDraw(s, Apxw.FontUiBold, c.left + 22, c.top + 22, HeadTitle, INK);
-        if (sub) FontDrawFit(s, Apxw.FontUi, c.left + 44, c.top + 42, sub, TEXT, c.right - c.left - 130);
-        if (SETUP_LOGO) GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(c.right - 58, c.top + 5, 48, 48), 255);
+        if (HeadTitle) FontDraw(s, Apxw.FontUiBold, c.left + 18, c.top + 20, HeadTitle, INK);
+        if (sub) FontDrawFit(s, Apxw.FontUi, c.left + 34, c.top + 38, sub, TEXT, c.right - c.left - 100);
+        if (SETUP_LOGO) GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(c.right - 50, c.top + 7, 40, 40), 255);
     }
 
     /* the buttons, under an etched line */
@@ -2116,7 +2280,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     PCSTR next = NULL;
     BOOLEAN ok = TRUE;
     switch (Page) {
-    case PG_WELCOME: next = "Next >"; break;
+    case PG_WELCOME: case PG_GUIWELCOME: next = "Next >"; break;
     case PG_KEY: next = "Next >"; ok = KeyEdition != ED_NONE || KeyWrongDisc; break;
     case PG_LICENSE: next = "Next >"; ok = Accepted; break;
     case PG_TYPE: next = "Next >"; break;
@@ -2156,9 +2320,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         if (Page != PG_FB_WELCOME && !FinishAt) HIT(BackRect(c), E_BACK);
         if (!FinishAt) HIT(NextRect(c), E_NEXT);
         if (Page == PG_FB_NETWORK) {
-            RECT r0 = ContentRect(c);
-            HIT(MakeRect(r0.right - 130, r0.top + 52, 116, 28), E_NETRETRY);
-            for (int i = 0; i < 3; i++) HIT(MakeRect(r0.left, r0.top + 146 + i * 58, r0.right - r0.left, 52), E_NETLOC + i);
+            HIT(NetRetryRect(c), E_NETRETRY);
+            for (int i = 0; i < 3; i++) HIT(NetLocRect(c, i), E_NETLOC + i);
             return 0;
         }
         if (Page != PG_ACCOUNT && Page != PG_PERSONALIZE) return 0;
@@ -2189,7 +2352,7 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         RECT r = ContentRect(c);
         for (int i = 0, row = 0; i < FEATURE_COUNT; i++) {
             if (!Features[i].Ultimate || !FeatWanted(i)) continue;
-            HIT(MakeRect(r.left, r.top + 110 + row++ * 40, r.right - r.left, 34), Features[i].Product[0] == 'A' ? E_ICON_OFFICE : E_ICON_GAMES);
+            HIT(MakeRect(r.left, r.top + 80 + row++ * 30, r.right - r.left, 26), Features[i].Product[0] == 'A' ? E_ICON_OFFICE : E_ICON_GAMES);
         }
         break;
     }
@@ -2198,8 +2361,8 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
         for (int i = 0; i < SH_USER_PICTURES; i++) HIT(PicRect(c, i), E_PIC + i);
         break;
     case PG_PERSONALIZE:
-        for (int slot = 0; SlotTheme(slot) >= 0; slot++) HIT(ThemeRect(c, slot), E_THEME + SlotTheme(slot));
-        for (int i = 0; i < 1 + SH_WALL_PICTURES + 4; i++) { RECT wr = WallRect(c, i); wr.top += 8; wr.bottom += 8; HIT(wr, E_WALL + i); }
+        for (int slot = 0; SlotTheme(slot) >= 0 && slot < 12; slot++) HIT(ThemeRect(c, slot), E_THEME + SlotTheme(slot));
+        for (int i = 0; i < 1 + SH_WALL_PICTURES + 4; i++) { RECT wr = WallRect(c, i); wr.top += 6; wr.bottom += 6; HIT(wr, E_WALL + i); }
         break;
     case PG_REPAIR:
         HIT(RepOptRect(c, 0), E_REP_STARTUP); HIT(RepOptRect(c, 1), E_REP_DISK);
@@ -2299,6 +2462,7 @@ static int OpenAtPage;
 static BOOLEAN ActNow;                  /* Next carrying out the chosen option (Click with it set acts, not selects) */
 static VOID Next(VOID)
 {
+    if (GuiPhase && Page == PG_GUIWELCOME) { GoTo(PG_KEY); return; }
     if (!FirstBoot && Page == PG_WELCOME) {
         if (WelcomeChoice == 0) { Upgrade = FALSE; GoTo(PG_KEY); }
         else if (WelcomeChoice == 1) { RepairText[0] = 0; GoTo(PG_REPAIR); }
@@ -2323,7 +2487,7 @@ static VOID Next(VOID)
     }
     switch (Page) {
     case PG_KEY:
-        if (KeyEdition != ED_NONE && FromText) GoTo(Upgrade ? PG_SUMMARY : PG_FEATURES);   /* the licence and the partition: the text screens */
+        if (KeyEdition != ED_NONE && (FromText || GuiPhase)) GoTo(Upgrade ? PG_SUMMARY : PG_FEATURES);   /* the licence and the partition: the text screens */
         else if (KeyEdition != ED_NONE) GoTo(PG_LICENSE);
         else if (KeyWrongDisc) {
             CHAR m[300];
@@ -2349,7 +2513,7 @@ static VOID Next(VOID)
         GoTo(PG_INSTALL);
         break;
     case PG_DONE: Restart(); break;
-    case PG_FAILED: GoTo(PG_WELCOME); break;
+    case PG_FAILED: if (GuiPhase) Restart(); else GoTo(PG_WELCOME); break;
     default: break;
     }
 }
@@ -2366,11 +2530,11 @@ static VOID Back(VOID)
         return;
     }
     switch (Page) {
-    case PG_KEY: if (FromText) BackToText(Upgrade ? 2 : 3); else GoTo(PG_WELCOME); break;
+    case PG_KEY: if (GuiPhase) GoTo(PG_GUIWELCOME); else if (FromText) BackToText(Upgrade ? 2 : 3); else GoTo(PG_WELCOME); break;
     case PG_REPAIR: RepairText[0] = 0; if (FromText) BackToText(0); else GoTo(PG_WELCOME); break;
     case PG_DISK: if (DiskUtilityOnly) { DiskUtilityOnly = FALSE; GoTo(PG_REPAIR); } else GoTo(PG_TYPE); break;
-    case PG_SUMMARY: GoTo(Upgrade ? (FromText ? PG_KEY : PG_TYPE) : IconsPage() ? PG_ICONS : PG_FEATURES); break;
-    case PG_FEATURES: GoTo(FromText ? PG_KEY : PG_DISK); break;
+    case PG_SUMMARY: GoTo(Upgrade ? (FromText || GuiPhase ? PG_KEY : PG_TYPE) : IconsPage() ? PG_ICONS : PG_FEATURES); break;
+    case PG_FEATURES: GoTo(FromText || GuiPhase ? PG_KEY : PG_DISK); break;
     default: if (Page > PG_KEY && Page <= PG_SUMMARY) GoTo(Page - 1); break;
     }
 }
@@ -2684,7 +2848,12 @@ static VOID Tick(PSHWINDOW w)
 
 static BOOLEAN QueryClose(PSHWINDOW w)
 {
-    if (FirstBoot) { ShDing(); return FALSE; }            /* there's nothing to go back to yet */
+    if (FirstBoot || GuiPhase) {                         /* there's nothing to go back to yet */
+        if (Restarting) return TRUE;
+        if (GuiPhase && Page == PG_DONE) { Restart(); return FALSE; }
+        ShDing();
+        return FALSE;
+    }
     if (Busy || Page == PG_INSTALL) { ShDing(); return FALSE; }        /* can't stop halfway */
     if (Restarting) return TRUE;
     if (Page == PG_DONE) { Restart(); return FALSE; }
@@ -2707,7 +2876,7 @@ static BOOLEAN QueryClose(PSHWINDOW w)
 static VOID WindowOpened(PSHWINDOW w)
 {
     w->Dialog = ShSetupMode;                   /* no minimize button: there's no taskbar to come back from */
-    if (FirstBoot) return;
+    if (FirstBoot || GuiPhase) return;
     if (OpenAtPage >= 0) { int p = OpenAtPage; OpenAtPage = -1; GoTo(p); return; }    /* from the text screens */
     if (!Busy && Page != PG_DONE && Page != PG_INSTALL) { Page = PG_WELCOME; DiskUtilityOnly = FALSE; Upgrade = FALSE; }
 }
@@ -2724,6 +2893,40 @@ VOID SetupBeginFirstBoot(VOID)
     ThemeSel = SH_DEFAULT_THEME;
     WallSel = -1;
     GoTo(PG_FB_WELCOME);
+    ShOpenWindow(&SetupWindow);
+    ShBringToFront(&SetupWindow);
+}
+
+/* Apex99: after the text screens' restart, from the hard disk: the Setup Wizard finishes the installation */
+VOID SetupBeginGuiPhase(VOID)
+{
+    GuiPhase = TRUE;
+    FromText = FALSE;
+    Accepted = TRUE;                            /* the licence was agreed to in the text screens */
+    TargetLetter = L'C';
+    Upgrade = FALSE;
+    PCHAR d;
+    ULONG n;
+    if (NT_SUCCESS(IoReadWholeFile(GUISETUP_INI, (PVOID *)&d, &n))) {
+        for (ULONG k = 0; k + 9 < n; k++) if (!_strnicmp(d + k, "Upgrade=1", 9)) Upgrade = TRUE;
+        ExFreePool(d);
+    }
+    if (Upgrade) LoadOldComponents(L'C');
+    else for (int i = 0; i < FEATURE_COUNT; i++) FeatOn[i] = TRUE;
+    /* the sizes, from what's on drive C: now */
+    for (int i = 0; i < FEATURE_COUNT; i++) {
+        FeatBytes[i] = 0;
+        for (int k = 0; k < 3 && Features[i].Paths[k]; k++) {
+            WCHAR p[260];
+            Join(p, L"\\SystemRoot", Features[i].Paths[k]);
+            FeatBytes[i] += MeasureTree(p, 0);
+        }
+    }
+    FeatMeasured = TRUE;
+    SetupWindow.Title = "Apex99 Setup";
+    LONG ww = SetupWindow.Rect.right - SetupWindow.Rect.left, wh = SetupWindow.Rect.bottom - SetupWindow.Rect.top;
+    SetupWindow.Rect = MakeRect((Apxw.Width - ww) / 2, MAX(0, 91 + (Apxw.Height - 121 - wh) / 2), ww, wh);
+    GoTo(PG_GUIWELCOME);
     ShOpenWindow(&SetupWindow);
     ShBringToFront(&SetupWindow);
 }
@@ -2865,7 +3068,9 @@ static VOID CompleteFirstBoot(VOID)
  * The keys are listed in the silver status bar along the bottom. Then the graphical wizard takes over
  * for the product key, the components and the copying.
  */
-enum { TM_WELCOME, TM_LICENSE, TM_UPGRADE, TM_PART, TM_CREATE, TM_DELETE, TM_FORMAT, TM_FMTCONFIRM, TM_WORKING, TM_QUIT };
+enum { TM_WELCOME, TM_LICENSE, TM_UPGRADE, TM_PART, TM_CREATE, TM_DELETE, TM_FORMAT, TM_FMTCONFIRM, TM_WORKING, TM_QUIT,
+       TM_COPY, TM_REBOOT, TM_COPYFAIL };     /* Apex99: copying the files, then the restart into the wizard */
+static ULONGLONG TmRebootAt;
 static SHWINDOW TextWindow;
 static int Tm, TmBeforeQuit, TmLicTop, TmFmt, TmFirstLine;
 static BOOLEAN FromText;                 /* the wizard was opened from the text screens (Back and Cancel go back to them) */
@@ -3120,6 +3325,48 @@ static VOID TmPaint(PSHWINDOW w, PSURFACE s, RECT c)
                : "Please wait while Setup creates and formats the partition...", TM_TEXT);
         status = "Please wait...";
         break;
+    case TM_COPY: {
+        TmBar(10, 6, 60, TM_TEXT);
+        for (int k = 7; k < 9; k++) TmBar(10, k, 60, TM_TEXT);
+        TmWrap(12, 7, 56, "Please wait while Setup copies files to the Apex99 installation folders. This might take several minutes.", TM_BG);
+        TmBox(14, 11, 52, 7);
+        TmPut(30, 12, "Setup is copying files...", TM_TEXT);
+        _snprintf(b, sizeof(b), "%u%%", Permille / 10);
+        TmPut(40 - (LONG)strlen(b) / 2, 14, b, TM_TEXT);
+        TmBar(16, 15, 48, TM_BG);
+        GdiFillRect(TmSurf, MakeRect(16 * TmCw, 15 * TmCh + 2, 48 * TmCw, 1), TM_TEXT);
+        GdiFillRect(TmSurf, MakeRect(16 * TmCw, 16 * TmCh - 3, 48 * TmCw, 1), TM_TEXT);
+        GdiFillRect(TmSurf, MakeRect(16 * TmCw, 15 * TmCh + 2, 1, TmCh - 4), TM_TEXT);
+        GdiFillRect(TmSurf, MakeRect(64 * TmCw - 1, 15 * TmCh + 2, 1, TmCh - 4), TM_TEXT);
+        GdiFillRect(TmSurf, MakeRect(16 * TmCw + 2, 15 * TmCh + 4, (48 * TmCw - 4) * (LONG)MIN(Permille, 1000u) / 1000, TmCh - 8), RGB(255, 255, 0));
+        _snprintf(b, sizeof(b), "Copying: %.60s", Current);
+        status = b;
+        break;
+    }
+    case TM_REBOOT: {
+        ULONG left = (ULONG)(TmRebootAt + 15000 > ShTicks() ? (TmRebootAt + 15000 - ShTicks() + 999) / 1000 : 0);
+        TmBar(6, 5, 68, TM_TEXT);
+        for (int k = 6; k < 18; k++) TmBar(6, k, 68, TM_TEXT);
+        TmPut(8, 6, "This portion of Setup has completed successfully.", TM_BG);
+        y = TmWrap(8, 8, 64, "If there is a floppy disk in drive A:, remove it. Leave the Apex99 disc in its drive: "
+                   "when the computer asks you to press a key to start from it, don't press anything.", TM_BG) + 1;
+        TmPut(8, y, "To restart your computer, press ENTER.", TM_BG);
+        TmPut(8, y + 1, "When your computer restarts, Setup will continue.", TM_BG);
+        _snprintf(b, sizeof(b), "Your computer will restart in %u seconds...", left);
+        TmPut(8, 15, b, TM_BG);
+        TmBar(8, 16, 64, TM_BG);
+        GdiFillRect(TmSurf, MakeRect(8 * TmCw + 2, 16 * TmCh + 3, (64 * TmCw - 4) * (LONG)(15 - MIN(left, 15u)) / 15, TmCh - 6), RGB(255, 0, 0));
+        status = "ENTER=Restart Computer";
+        break;
+    }
+    case TM_COPYFAIL:
+        TmBar(6, 6, 68, TM_TEXT);
+        for (int k = 7; k < 15; k++) TmBar(6, k, 68, TM_TEXT);
+        TmPut(8, 7, "Setup could not copy Apex99 to your computer.", TM_BG);
+        y = TmWrap(8, 9, 64, FailText, TM_BG) + 1;
+        TmWrap(8, y, 64, "Apex99 is not installed. To restart the computer and run Setup again, press ENTER.", TM_BG);
+        status = "ENTER=Restart Computer  F3=Quit";
+        break;
     case TM_QUIT:
         TmBar(10, 7, 60, TM_TEXT);
         TmBar(10, 8, 60, TM_TEXT); TmBar(10, 9, 60, TM_TEXT); TmBar(10, 10, 60, TM_TEXT); TmBar(10, 11, 60, TM_TEXT);
@@ -3146,23 +3393,34 @@ static VOID TmReselect(VOID)
         if (Rows[i].Disk == TmOpDisk && ((!Rows[i].Free && Rows[i].Part == TmOpPart) || (TmOpPart == 0 && Rows[i].Start >= TmOpStart && !Rows[i].Free))) { RowSel = i; return; }
 }
 
-/* the chosen partition is ready: on to the wizard (the product key, the components, the copying) */
+/* the copying: every file from the disc to the partition, then the restart into the Setup Wizard */
+static VOID TmStartCopy(VOID)
+{
+    StartOp(OP_TEXTCOPY, Target);
+    Tm = TM_COPY;
+    TmMsg[0] = 0;
+    ShInvalidateWindow(&TextWindow);
+}
+
+/* the chosen partition is ready: copy the files to it */
 static VOID TmToWizard(VOID)
 {
     if (!CheckTarget()) { strcpy(TmMsg, DiskMsg); Tm = TM_PART; ShInvalidateWindow(&TextWindow); return; }
     Target = RowSel;
     TargetRow = Rows[RowSel];
     Upgrade = FALSE;
-    OpenWizardAt(PG_KEY);
+    TmStartCopy();
 }
 
 static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
 {
     UNREFERENCED_PARAMETER(w);
-    if (Busy || Tm == TM_WORKING) return;
+    if (Busy || Tm == TM_WORKING || Tm == TM_COPY) return;
     BOOLEAN enter = k->Code == 0x1C, esc = k->Code == 0x01 && !k->E0, f3 = k->Code == 0x3D, f8 = k->Code == 0x42;
     BOOLEAN up = k->E0 && k->Code == 0x48, down = k->E0 && k->Code == 0x50, pgup = k->E0 && k->Code == 0x49, pgdn = k->E0 && k->Code == 0x51;
     CHAR ch = k->Ch >= 'a' && k->Ch <= 'z' ? (CHAR)(k->Ch - 32) : k->Ch;
+    if (Tm == TM_REBOOT) { if (enter) Restart(); return; }
+    if (Tm == TM_COPYFAIL) { if (f3 || enter) Restart(); return; }
     if (f3 && Tm != TM_QUIT && Tm != TM_CREATE) { TmBeforeQuit = Tm; Tm = TM_QUIT; ShInvalidateWindow(&TextWindow); return; }
     switch (Tm) {
     case TM_QUIT:
@@ -3187,8 +3445,7 @@ static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
             Upgrade = TRUE;
             Target = i;
             TargetRow = Rows[i];
-            LoadOldComponents(Rows[i].Letter);
-            OpenWizardAt(PG_KEY);
+            TmStartCopy();
         } else if (esc) TmGo(TM_PART);
         return;
     case TM_PART: {
@@ -3265,10 +3522,28 @@ static VOID TmTick(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
     ShSetPointerHidden(TRUE);                   /* a text screen has no mouse pointer */
+    if (Tm == TM_COPY && Busy) {                /* the gauge and the file name, a few times a second */
+        static ULONGLONG last;
+        if (ShTicks() - last > 250) { last = ShTicks(); ShInvalidateWindow(&TextWindow); }
+        return;
+    }
+    if (Tm == TM_REBOOT) {                      /* 15 seconds, then the restart */
+        static ULONG shown = 99;
+        ULONG left = (ULONG)(TmRebootAt + 15000 > ShTicks() ? (TmRebootAt + 15000 - ShTicks() + 999) / 1000 : 0);
+        if (left != shown) { shown = left; ShInvalidateWindow(&TextWindow); }
+        if (!left) Restart();
+        return;
+    }
     if (!OpDone) return;
     OpDone = FALSE;
     int op = Op;
     Op = OP_NONE;
+    if (op == OP_TEXTCOPY) {
+        if (NT_SUCCESS(OpStatus)) { Tm = TM_REBOOT; TmRebootAt = ShTicks(); }
+        else Tm = TM_COPYFAIL;
+        ShInvalidateWindow(&TextWindow);
+        return;
+    }
     ScanDisks();
     if (!NT_SUCCESS(OpStatus)) {
         _snprintf(TmMsg, sizeof(TmMsg), op == OP_FORMAT ? "Setup could not format the partition (status %08X)."
@@ -3347,7 +3622,7 @@ VOID SetupInitialize(VOID)
     SHWINDOW *w = &SetupWindow;
     w->Title = "Apex99 Setup";
     w->Icon = ShIcons.Setup;
-    LONG ww = 800, wh = 590;
+    LONG ww = WIZ_W + 2 * FRAME, wh = WIZ_H + TITLE_H + FRAME;
     RECT wa = ShWorkArea();
     if (KeHasBootOption("/BOOTMEDIA=CD")) wa = (RECT){ 0, 91, Apxw.Width, Apxw.Height - 30 };   /* between the Setup band and the copyright strip */
     w->Rect = MakeRect(wa.left + (wa.right - wa.left - ww) / 2, MAX(0, wa.top + (wa.bottom - wa.top - wh) / 2), ww, wh);

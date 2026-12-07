@@ -699,6 +699,8 @@ extern BOOLEAN ShSetupMode;                  /* started from the disc: the Setup
 VOID ShLeaveSetupMode(VOID);                 /* on to the desktop ("Try ApexOS") */
 extern BOOLEAN ShFirstBoot;                  /* setup.ini FirstBoot=1: the account, theme and network are still to be chosen */
 VOID SetupBeginFirstBoot(VOID);              /* setup.c: the First Boot pages, in the Setup environment */
+VOID SetupBeginGuiPhase(VOID);                 /* Apex99: the Setup Wizard, after the text screens copied the files */
+BOOLEAN SetupGuiPending(VOID);                 /* ...when \SystemRoot\GUISETUP.INI says so */
 VOID ShFirstBootSelectUser(PCSTR Name);      /* shell.c: First Boot's new account, before Ultimate's extras go in */
 VOID ShFirstBootDone(BOOLEAN HasPassword);   /* shell.c: load what First Boot saved and go to the desktop */
 VOID SetupStartTextMode(VOID);      /* Apex99: Setup from the disc starts in its text screens (setup.c) */

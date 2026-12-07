@@ -5721,12 +5721,17 @@ VOID DesktopThread(PVOID Context)
     OldDesk = ExAllocatePoolZero(NonPagedPool, sizeof(DESK_ITEM) * MAX_DESK, 'kseD');
     if (!FromDisc) ShMakeMissingShortcuts();
     ReloadDesktop();
-    BOOLEAN firstBoot = !FromDisc && ShFirstBoot && !ShAccountCount;
-    if (FromDisc || firstBoot) SetupLook(TRUE);           /* Apex99: Setup in 16 colours, nothing animated */
+    BOOLEAN guiSetup = !FromDisc && SetupGuiPending();     /* Apex99: the Setup Wizard, after the text screens' restart */
+    BOOLEAN firstBoot = !FromDisc && !guiSetup && ShFirstBoot && !ShAccountCount;
+    if (FromDisc || firstBoot || guiSetup) SetupLook(TRUE);   /* Apex99: Setup in 16 colours, nothing animated */
     if (FromDisc) {                                       /* like booting a Windows disc: the Setup environment */
         ShSetupMode = TRUE;
         InstallWallpaper(SetupBuildBackground(W, H), FALSE);
         SetupStartTextMode();                             /* Apex99: Windows 2000's blue text screens first, then the wizard */
+    } else if (guiSetup) {
+        ShSetupMode = TRUE;
+        InstallWallpaper(SetupBuildBackground(W, H), FALSE);
+        SetupBeginGuiPhase();
     } else if (firstBoot) {                               /* installed, never started: First Boot (Windows' OOBE) */
         ShSetupMode = TRUE;
         InstallWallpaper(SetupBuildBackground(W, H), FALSE);
@@ -5734,7 +5739,7 @@ VOID DesktopThread(PVOID Context)
         GdiCopySurface(Apxw.Scratch, Apxw.Back, MakeRect(0, 0, W, H));
         SetupBeginFirstBoot();
     }
-    if (ShAccountCount && autoLogon < 0) BeginLogon(LOGON_WELCOME);
+    if (ShAccountCount && autoLogon < 0 && !guiSetup) BeginLogon(LOGON_WELCOME);
     else if (autoLogon >= 0) DbgPrint("Shell: \"%s\" signed in automatically\n", ShUserName);
     if (!ShSetupMode) ShRunStartupPrograms();         /* installed services: Apex Guest Additions */
 
