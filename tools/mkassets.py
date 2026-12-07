@@ -2064,7 +2064,7 @@ def main():
     make_chime(chime)
     mksounds.make_all(os.path.join(root, 'APEX', 'MEDIA'), chime)
     import mkschemes                                # Milestone 38's schemes, each with its startup sound
-    mkschemes.make(os.path.join(root, 'APEX', 'MEDIA'))
+    mkschemes.make(os.path.join(root, 'APEX', 'MEDIA'), ['APEX99'])     # Apex99: its own scheme
     import mkmusic
     make_sample_pictures(os.path.join(root, 'APEX', 'MEDIA', 'PICTURES'), os.path.join(root, 'APEX', 'WEB'))
     mkmusic.make_all(os.path.join(root, 'APEX', 'MEDIA', 'MUSIC'))

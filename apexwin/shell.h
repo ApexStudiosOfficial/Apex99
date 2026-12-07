@@ -97,7 +97,12 @@ typedef struct _APX_THEME {
 } APX_THEME;
 enum { LOOK_NONE, LOOK_AQUA, LOOK_LIQUID, LOOK_Y2K, LOOK_80S, LOOK_PLEX, LOOK_SLATE, LOOK_JADE, LOOK_METRO10,
        LOOK_GLASSCORE, LOOK_MAC84, LOOK_MAC99 };   /* the last three: Apex Plus, Milestone 39 */
-extern ULONG ShLook;            /* the current theme's */
+extern ULONG ShLook;
+extern ULONG ShColorDepth;      /* Apex99: 2, 16, 256, 24 or 32 (depth.c) */
+ULONG ShReduceColor(ULONG c, LONG X, LONG Y);
+BOOLEAN ShColorDepthValid(ULONG Depth);
+PCSTR ShColorDepthName(ULONG Depth);
+VOID ShSetColorDepth(ULONG Depth);            /* the current theme's */
 
 /* theme families (style.c) */
 enum { STYLE_AERO, STYLE_FLUENT, STYLE_METRO, STYLE_LUNA, STYLE_CLASSIC, STYLE_COUNT };

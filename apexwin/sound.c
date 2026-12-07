@@ -15,7 +15,7 @@
    follow Kid's Toy (6); each has its own startup sound */
 #define SCHEME_COUNT    11
 #define SCHEME_ORIGINAL 0
-#define SCHEME_FLUENT   4                   /* the default */
+#define SCHEME_FLUENT   2                   /* the default: Apex99 Default (slot 2, MEDIA\\APEX99) */
 #define SCHEME_METRO15  8                   /* Apex Plus's */
 #define SRC_NONE        3                   /* "(None)" */
 #define IsFileScheme(i) ((i) < SCHEME_COUNT && (i) != SRC_NONE)
@@ -57,14 +57,14 @@ static ULONG PosOf(ULONG Ev) { for (ULONG i = 0; i < LISTED; i++) if (Order[i] =
 
 #define MEDIA_DIR L"\\SystemRoot\\MEDIA\\"
 static const struct { PCSTR Name; PCWSTR Folder; } Schemes[SCHEME_COUNT] = {
-    { "Apex99 Original", MEDIA_DIR L"APEX" }, { "Space", MEDIA_DIR L"SPACE" }, { "Classic", MEDIA_DIR L"CLASSIC" },
+    { "Apex99 Original", MEDIA_DIR L"APEX" }, { "Space", MEDIA_DIR L"SPACE" }, { "Apex99 Default", MEDIA_DIR L"APEX99" },
     { "No Sounds", NULL }, { "Fluent (Default)", MEDIA_DIR L"FLUENT" }, { "Metro", MEDIA_DIR L"METRO" },
     { "Kid's Toy", MEDIA_DIR L"PLAY" }, { "Aero", MEDIA_DIR L"AERO" }, { "Metro 2015", SH_PLUS_FOLDER L"\\Sounds" },
     { "Underwater", MEDIA_DIR L"SEA" }, { "Field", MEDIA_DIR L"FIELD" },
 };
 
 /* is the scheme there to pick? (Metro 2015 comes with Apex Plus's themes) */
-static BOOLEAN SchemeOffered(ULONG i) { return i != SCHEME_METRO15 || ShPlusHas(PLUS_THEMES); }
+static BOOLEAN SchemeOffered(ULONG i) { return i == 2 || i == 3; }       /* (Apex99: its own sounds, or none) */
 
 /* which scheme's file each event plays (SRC_NONE = silent) */
 static UCHAR Map[SND_COUNT];
@@ -438,7 +438,7 @@ static VOID ClickSounds(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         ULONG cur = MatchingScheme(Pending);
         ULONG n = 0;
         /* in the order people look for them: the default first, the themes' own, the rest, then none */
-        static const UCHAR List[] = { SCHEME_FLUENT, 7, 2, 5, SCHEME_METRO15, 6, SCHEME_ORIGINAL, 1, 9, 10, SRC_NONE };
+        static const UCHAR List[] = { 2, SRC_NONE };      /* (Apex99) */
         for (ULONG k = 0; k < ARRAYSIZE(List); k++)
             if (SchemeOffered(List[k])) m[n++] = (SH_MENU_ITEM){ Schemes[List[k]].Name, CMD_SCHEME + List[k], FALSE, cur == List[k] };
         RECT r = SchemeRect(c);

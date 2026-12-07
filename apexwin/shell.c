@@ -500,6 +500,7 @@ static VOID ShLoadSettingsFile(VOID)
         strcpy(ShSettingsStatus, "Using default settings");
         return;
     }
+    ShColorDepth = 16;                      /* (Apex99: an installed system starts in 16 colours until it says otherwise) */
     PCHAR p = data, end = p + size;
     while (p < end) {
         PCHAR line = p;
@@ -526,6 +527,7 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "AutoHide")) ShTaskbar.AutoHide = v != 0;
         else if (!_stricmp(buf, "Width") && v >= 640 && v <= 4096) ShSavedResW = v;
         else if (!_stricmp(buf, "Scale") && v >= 100 && v <= 300 && v % 25 == 0) ShDisplayScale = v;
+        else if (!_stricmp(buf, "Colors") && ShColorDepthValid(v)) ShColorDepth = v;
         else if (!_stricmp(buf, "Height") && v >= 480 && v <= 4096) ShSavedResH = v;
         else if (!_stricmp(buf, "Accelerate3D")) ShAccelerate3d = v != 0;
         else if (!_stricmp(buf, "PointerSpeed") && v >= 1 && v <= 20) ShPointerSpeed = (LONG)v;
@@ -580,7 +582,7 @@ NTSTATUS ShSaveSettings(VOID)
                           ShSettings.DeskHideIcons ? 1 : 0, ShSettings.DeskAutoArrange ? 1 : 0, ShSettings.DeskIcons);
         n += _snprintf(text + n, sizeof(text) - n, "[Display]\r\n");
         if (ShSavedResW) n += _snprintf(text + n, sizeof(text) - n, "Width=%u\r\nHeight=%u\r\n", ShSavedResW, ShSavedResH);
-        n += _snprintf(text + n, sizeof(text) - n, "Scale=%u\r\n", ShDisplayScale);
+        n += _snprintf(text + n, sizeof(text) - n, "Scale=%u\r\nColors=%u\r\n", ShDisplayScale, ShColorDepth);
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n"

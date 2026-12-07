@@ -563,7 +563,49 @@ def halve_rate(path):
         fh.write(b'data' + struct.pack('<I', len(data)) + data)
 
 
-SCHEMES = {'FLUENT': fluent, 'PLAY': play, 'CLASSIC': classic, 'AERO': aero, 'METRO': metro, 'METRO15': metro15,
+# ---------------------------------------------------------------- Apex99 (Apex99's default: the turn of the century)
+def apex99():
+    """Apex99's own sounds, in the spirit of 2000's: warm pads, a clear piano and bells, every one
+       short and clean so it's easy to tell apart"""
+    o = {}
+    R = lambda s, m=0.3, sz=1.2: reverb(s, m, sz, 7500)
+    piano = lambda n, d=1.6, dec=0.7: epiano(N(n), d, dec)
+    # startup: an Eb major pad swelling in, a piano rising through the chord, a bright bell on top
+    pad1 = pad([N('Eb3'), N('Bb3'), N('G4'), N('Eb5')], 5.2, 1.2, 1.8, shimmer=0.25) * 1.3
+    pad2 = pad([N('Ab2'), N('Eb3'), N('C4')], 2.2, 0.8, 1.0) * 0.8
+    rise = [(0.55 + i * 0.28, piano(n, 2.8, 1.1) * 0.55) for i, n in enumerate(('Eb4', 'G4', 'Bb4', 'Eb5', 'G5'))]
+    top = [(2.0, bell(N('Bb5'), 2.6, 0.9, 0.8) * 0.35), (2.0, bell(N('Eb6'), 2.8, 0.9, 0.6) * 0.3)]
+    wash = highpass(lowpass(noise(3.0, 41), 8000), 3500) * np.exp(-T(3.0) / 1.0) * (1 - np.exp(-T(3.0) / 0.5)) * 0.06
+    o['STARTUP'] = R(mix([(0, pad2), (0.9, pad1), (1.9, wash)] + rise + top), 0.38, 1.6)
+    # shutdown: the piano coming back down over a fading pad
+    o['SHUTDOWN'] = R(mix([(0, pad([N('Eb3'), N('Bb3'), N('G4')], 3.4, 0.3, 2.0) * 1.1)] +
+                          [(i * 0.32, piano(n, 2.4, 0.9) * 0.6) for i, n in enumerate(('G5', 'Eb5', 'Bb4', 'G4'))] +
+                          [(1.3, piano('Eb4', 2.6, 1.2) * 0.5)]), 0.38, 1.5)
+    o['LOGON'] = R(mix([(0, piano('Bb4', 1.2) * 0.6), (0.14, piano('Eb5', 1.2) * 0.6), (0.28, bell(N('G5'), 1.4, 0.6) * 0.5)]))
+    o['LOGOFF'] = R(mix([(0, piano('G5', 1.2) * 0.6), (0.16, piano('Eb5', 1.2) * 0.6), (0.32, piano('Bb4', 1.6) * 0.6)]))
+    # critical stop: a low, firm two-note hit (a fourth apart), clear and short
+    hit = lambda n, g: fm(N(n), 0.7, 1.0, 3.2, 0.32, 0.12, 0.004) * g
+    o['CRITICAL'] = R(mix([(0, hit('D3', 0.8)), (0, hit('A3', 0.6)), (0, hit('D4', 0.35)), (0.09, hit('G3', 0.7)), (0.09, hit('D4', 0.4))]), 0.22)
+    # exclamation: two bright bells, high then lower
+    o['EXCLAIM'] = R(mix([(0, bell(N('E6'), 0.9, 0.35, 1.0) * 0.6), (0.13, bell(N('B5'), 1.1, 0.42, 1.0) * 0.6)]), 0.25)
+    # error (Asterisk) and question: the "chord": a piano triad with a bell on top
+    o['ASTERISK'] = R(mix([(0, sum(piano(n, 1.2, 0.45) for n in ('C5', 'E5', 'G5')) * 0.45), (0, bell(N('C6'), 1.0, 0.4) * 0.3)]), 0.25)
+    o['QUESTION'] = R(mix([(0, sum(piano(n, 1.2, 0.45) for n in ('D5', 'F#5', 'A5')) * 0.45), (0.05, bell(N('D6'), 1.0, 0.4) * 0.25)]), 0.25)
+    o['DING'] = R(bell(N('A5'), 0.9, 0.32, 1.1) * 0.8, 0.2)
+    # notify: a soft two-note marimba, up a fifth
+    o['NOTIFY'] = R(mix([(0, marimba(N('G5'), 0.6, 0.22) * 0.7), (0.12, marimba(N('D6'), 0.8, 0.28) * 0.7)]), 0.25)
+    o['RECYCLE'] = R(crumple(0.55, 23, (1200, 4500)), 0.15)
+    o['NAVIGATE'] = tick(1500, 0.035, 0.006) * 0.6
+    o['MINIMIZE'] = whoosh(0.2, 2800, 700, 33) * 0.5
+    o['MAXIMIZE'] = whoosh(0.2, 700, 2800, 34) * 0.5
+    o['RESTORE'] = whoosh(0.18, 1500, 1000, 35) * 0.4
+    o['MENU'] = tick(1100, 0.03, 0.005) * 0.35
+    o['OPEN'] = R(marimba(N('E5'), 0.25, 0.08) * 0.5, 0.15)
+    o['CLOSE'] = R(marimba(N('B4'), 0.25, 0.08) * 0.5, 0.15)
+    return o
+
+
+SCHEMES = {'APEX99': apex99, 'FLUENT': fluent, 'PLAY': play, 'CLASSIC': classic, 'AERO': aero, 'METRO': metro, 'METRO15': metro15,
            'SPACE': space, 'SEA': sea, 'FIELD': field}
 
 

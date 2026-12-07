@@ -2,6 +2,8 @@
  * apxinit.c - ApexWin initialization, framebuffer presentation, boot splash
  */
 #include "apxwin.h"
+extern ULONG ShColorDepth;                     /* (Apex99: depth.c) */
+ULONG ShReduceColor(ULONG c, LONG X, LONG Y);
 extern BOOLEAN ShNightLight;      /* actioncenter.c */
 
 APXW_GLOBALS Apxw;
@@ -125,7 +127,12 @@ VOID ApxwPresent(PSURFACE Src, RECT R)
         for (LONG y = R.top; y < R.bottom; y++) {
             PULONG dst = (PULONG)(fb + y * pitch) + R.left;
             PULONG src = Src->Bits + y * Src->Stride + R.left;
-            if (ShNightLight || Apxw.Filter) {        /* Night light (Milestone 27), colour filters (Milestone 37) */
+            if (ShColorDepth <= 256) {                  /* Apex99's 2, 16 and 256 colours (depth.c) */
+                for (LONG x = 0; x < w; x++) {
+                    ULONG c = ShReduceColor(src[x], R.left + x, y);
+                    dst[x] = swap ? (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16) : c;
+                }
+            } else if (ShNightLight || Apxw.Filter) {        /* Night light (Milestone 27), colour filters (Milestone 37) */
                 BOOLEAN night = ShNightLight;
                 ULONG filter = Apxw.Filter;
                 for (LONG x = 0; x < w; x++) {

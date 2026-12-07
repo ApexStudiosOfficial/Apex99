@@ -44,10 +44,8 @@ static PCI_DEVICE_INFO VBoxPci;                 /* VirtualBox's adapter, for its
 static enum { VBOX_NONE, VBOX_SVGA2, VBOX_VGA } VBoxKind;
 static PDEVICE_OBJECT VidDevice;
 
-static const VIDEO_MODE Candidates[] = {
-    { 800, 600 }, { 1024, 768 }, { 1152, 864 }, { 1280, 720 }, { 1280, 768 }, { 1280, 800 }, { 1280, 960 },
-    { 1280, 1024 }, { 1360, 768 }, { 1366, 768 }, { 1440, 900 }, { 1600, 900 }, { 1600, 1200 }, { 1680, 1050 },
-    { 1920, 1080 }, { 1920, 1200 },
+static const VIDEO_MODE Candidates[] = {             /* Apex99: Apex97's sizes */
+    { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 1024 },
 };
 
 static USHORT DispiRead(USHORT Index) { WRITE_PORT_USHORT(DISPI_INDEX, Index); return READ_PORT_USHORT(DISPI_DATA); }

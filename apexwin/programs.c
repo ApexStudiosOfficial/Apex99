@@ -17,7 +17,7 @@ static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
 
 static const SH_PROGRAM BuiltIn[] = {
     /* first of the Explorer windows' programs, so they all sit on its taskbar button, like Windows 7's */
-    { "File Explorer", "fileexplorer.exe", "Your files and folders", &ShIcons.Folder, &ExplorerWindow, NULL, PC_ACCESSORIES, FALSE },
+    { "Apex Explorer", "fileexplorer.exe", "Your files and folders", &ShIcons.Folder, &ExplorerWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Computer", "explorer.exe", "Browse drives, folders and files", &ShIcons.Pc, &ExplorerWindow, NULL, PC_MAIN, FALSE },
     { "Apex Internal PC", "vpc.exe", "Virtual PCs: run Apex99, Windows 9x or NT, MS-DOS or Linux in a window", &ShIcons.Vpc, &IpcWindow, NULL, PC_ACCESSORIES, FALSE },
     { "ApexZIP", "apexzip.exe", "Make .zip archives, and open and extract them", &ShIcons.Zip, &ApexZipWindow, NULL, PC_ACCESSORIES, FALSE },
@@ -128,8 +128,22 @@ static int ProgramFeature(const SH_PROGRAM *p)
     return -1;
 }
 
+/* Apex99 keeps the programs of its era (what Windows 2000 had something like) and leaves out
+   ApexOS's later ones */
+static BOOLEAN NotInApex99(const SH_PROGRAM *p)
+{
+    static const PCSTR gone[] = { "vpc.exe", "apexzip.exe", "photos.exe", "ehshell.exe", "themecreator.exe", "netconnect", "apexsec.exe",
+                                  "servermanager.exe", "sysadmin.exe", "srvconnect.exe", "livesetup", "mstsc.exe", "inventory.exe",
+                                  "gpedit.msc", "classroom.exe", "classjoin", "theaterpos.exe", "firewall.cpl", "logonui", "multitasking",
+                                  };
+    if (!p->Exe || p->Path) return FALSE;
+    for (ULONG i = 0; i < ARRAYSIZE(gone); i++) if (!_stricmp(p->Exe, gone[i])) return TRUE;
+    return FALSE;
+}
+
 BOOLEAN ShProgramAvailable(const SH_PROGRAM *p)
 {
+    if (NotInApex99(p)) return FALSE;
     if (p->DiscOnly && !KeHasBootOption("/BOOTMEDIA=CD")) return FALSE;
     if (p->Exe && !_stricmp(p->Exe, "livesetup")) {                   /* until Apex Live is installed (then its own Setup is listed) */
         if (!ShEditionHas(FEAT_ULTIMATE) || KeHasBootOption("/BOOTMEDIA=CD") || ShProductInstalled("Apex Live")) return FALSE;
