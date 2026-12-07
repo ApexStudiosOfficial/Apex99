@@ -27,6 +27,15 @@ const char *ApxImageError(void);
 unsigned char *ApxEncodePng(const unsigned int *Argb, int W, int H, int *Len);     /* free with ShCodecFree */
 unsigned char *ApxEncodeJpg(const unsigned int *Argb, int W, int H, int Quality, int *Len);
 
+/* OpenType and TrueType fonts (fp_otf.c, stb_truetype) */
+typedef struct ApxOtf ApxOtf;
+ApxOtf *ApxOtfOpen(const unsigned char *Data, int Size);
+void    ApxOtfClose(ApxOtf *F);
+int     ApxOtfIsCff(ApxOtf *F);
+void    ApxOtfName(ApxOtf *F, int Id, char *Out, int Size);
+void    ApxOtfMetrics(ApxOtf *F, int PixelHeight, int *Ascent, int *Descent);
+unsigned char *ApxOtfGlyph(ApxOtf *F, int Codepoint, int Next, int PixelHeight, int *W, int *H, int *XOff, int *YOff, int *Advance64);
+
 /* MP3 */
 typedef struct ApxMp3 ApxMp3;
 ApxMp3 *ApxMp3Open(const unsigned char *Data, int Size, int *Rate, int *Channels, int *TotalFrames);

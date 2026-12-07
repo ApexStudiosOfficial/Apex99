@@ -35,6 +35,7 @@ typedef struct _CPL_APPLET {
 
 static VOID OpenSystem(VOID) { ShOpenWindow(&SysCheckWindow); }
 static VOID OpenFolderOptions(VOID) { ExplorerFolderOptions(); }
+static VOID OpenFonts(VOID) { FontsFolderOpen(); }
 
 static const CPL_APPLET Applets[] = {
     { "Personalization", "Themes: pictures, colours and sounds together", &ShIcons.CPanel, &PersonalizeWindow, NULL, -1 },
@@ -49,6 +50,7 @@ static const CPL_APPLET Applets[] = {
     { "Mouse", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, -1 },
     { "Keyboard", "Character repeat and the cursor blink rate", &ShIcons.Mouse, &KeyboardPropsWindow, NULL, -1 },
     { "Add/Remove Hardware", "Add, remove and troubleshoot hardware", &ShIcons.Pc, &AddHardwareWindow, NULL, -1 },
+    { "Fonts", "The fonts on this computer: OpenType, TrueType and the desktop's own", &ShIcons.Txt, NULL, OpenFonts, -1 },
     { "Folder Options", "Hidden files, protected system files and the title bar's path", &ShIcons.Folder, NULL, OpenFolderOptions, -1 },
     { "Devices and Printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, -1 },
     { "Game Controllers", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, -1 },

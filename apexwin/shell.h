@@ -514,7 +514,12 @@ extern SHWINDOW DeviceManagerWindow, KeyboardPropsWindow, AddHardwareWindow;   /
 VOID HardwareInitialize(VOID);
 extern ULONG ShKeyRepeatDelay, ShKeyRepeatRate, ShCaretBlink;   /* Keyboard: 0..3, 0..31, ms */
 VOID I8042SetTypematic(ULONG Delay, ULONG Rate);                /* drivers/input/i8042prt.c */
-VOID ExplorerFolderOptions(VOID);                               /* Tools > Folder Options (explorer.c) */
+VOID ExplorerFolderOptions(VOID);
+extern SHWINDOW FontViewWindow;                                 /* Apex99: Font Viewer (fontview.c) */
+VOID FontViewInitialize(VOID);
+VOID FontViewOpenFile(PCWSTR Path);
+BOOLEAN ShIsFontFileName(PCWSTR Name);
+VOID FontsFolderOpen(VOID);                               /* Tools > Folder Options (explorer.c) */
 extern SHWINDOW ApxVerWindow;                /* About ApexOS: apxver, winver (Milestone 29) */
 VOID ApxVerInitialize(VOID);
 /* playing cards, as Solitaire draws them (Milestone 28: for the Apex Plus card games).

@@ -422,8 +422,9 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SE
 
 # Apex99 (the one disc): the system above, marked as Apex99 - one product, which the code underneath
 # calls Professional on x86. Setup takes Apex99 keys only (docs/ProductKeys.txt).
-$(B)/Apex99.iso: $(B)/ApexOS-Full-$(ARCH).iso
+$(B)/Apex99.iso: $(B)/ApexOS-Full-$(ARCH).iso tools/mkotf.py
 	rm -rf $(B)/iso-99 && cp -r $(B)/iso $(B)/iso-99
+	$(PY) tools/mkotf.py $(B)/iso-99/APEX/FONTS
 	printf '[Edition]\r\nEdition=Professional\r\nArch=x86\r\nProduct=Apex99\r\n' > $(B)/iso-99/APEX/EDITION.INI
 	rm -rf $(B)/iso-99/APEX/WEB/EDITIONS $(B)/iso-99/SETUP-WINDOWS.EXE $(B)/iso-99/Setup-Linux
 	printf 'ApexSoft Apex99 installation disc\r\nStart the computer from this disc to install Apex99 on the hard disk.\r\nTo upgrade Apex97, run SETUP.EXE on this disc from the Apex97 desktop.\r\n' > $(B)/iso-99/README.TXT

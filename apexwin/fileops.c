@@ -182,6 +182,7 @@ VOID ShOpenPath(PSHWINDOW Owner, PCWSTR Path)
     if (ShIsTextFileName(Path)) { NotepadOpenFile(Path); return; }
     if (ShIsPictureFileName(Path)) { PhotosOpenFile(Path); return; }     /* Photos shows it; Edit opens Paint */
     if (ShIsAudioFileName(Path)) { MediaPlayerOpenFile(Path); return; }
+    if (ShIsFontFileName(Path)) { FontViewOpenFile(Path); return; }      /* Apex99: OpenType and TrueType */
     if ((pl > 4 && (!_wcsicmp(Path + pl - 4, L".mpg") || !_wcsicmp(Path + pl - 4, L".avi"))) || (pl > 5 && !_wcsicmp(Path + pl - 5, L".mpeg"))) { MediaCenterOpenFile(Path); return; }
     wcsncpy(PendingOpen, Path, 259);
     CHAR m[320], n[160];

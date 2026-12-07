@@ -5532,7 +5532,8 @@ VOID DesktopThread(PVOID Context)
     SolitaireInitialize();
     Games99Initialize();                         /* Apex99: FreeCell, Mahjong, War */
     MailInitialize();                            /* Apex99: Apex Mail */
-    HardwareInitialize();                        /* Apex99: Device Manager, Keyboard, Add/Remove Hardware */
+    HardwareInitialize();
+    FontViewInitialize();                        /* Apex99: OpenType fonts */                        /* Apex99: Device Manager, Keyboard, Add/Remove Hardware */
     MediaPlayerInitialize();
     PinballInitialize();
     PhotosInitialize();
