@@ -678,6 +678,7 @@ VOID CmdInitialize(VOID);
 extern SHWINDOW SetupWindow;
 VOID SetupInitialize(VOID);
 extern BOOLEAN ShAnimations, ShAccelerate3d, ShAutoResize;   /* [Display] in settings.ini */
+extern BOOLEAN ShShowHiddenFiles, ShShowSuperHidden, ShFullPathTitle;   /* Apex99: Folder Options */
 extern BOOLEAN ShSetupMode;                  /* started from the disc: the Setup environment (shell.c) */
 VOID ShLeaveSetupMode(VOID);                 /* on to the desktop ("Try ApexOS") */
 extern BOOLEAN ShFirstBoot;                  /* setup.ini FirstBoot=1: the account, theme and network are still to be chosen */

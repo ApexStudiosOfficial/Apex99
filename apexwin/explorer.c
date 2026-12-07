@@ -20,9 +20,15 @@
 #include "shell.h"
 
 #define MAX_ENTRIES     512
-#define CMD_H           36
-#define NAV_W           180
-#define DETAILS_H       58
+/* Apex99: Windows 2000's Explorer - a menu bar, the Standard Buttons, the Address bar; the Web View
+   panel on the left (or the Folders bar), the files on the right, a status bar of sunken panes */
+#define MENU_H          21
+#define TB_H            38
+#define ADDR_H          27
+#define CMD_H           (MENU_H + TB_H + ADDR_H)
+#define NAV_W           190
+#define WV_W            200
+#define DETAILS_H       0
 #define STATUS_H        22
 #define ROW_H           22
 #define HDR_H           22
@@ -32,6 +38,8 @@
 
 enum {
     EL_BACK = EL_FIRST, EL_UP, EL_NEWFOLDER, EL_NEWFILE, EL_RENAME, EL_DELETE, EL_VIEW, EL_EXTRACTALL,
+    EL_FWD, EL_FOLDERS, EL_CUT, EL_COPY, EL_PASTE, EL_GO, EL_ADDRESS, EL_SHOWFILES, EL_FOLDERSX,
+    EL_MENU,                    /* + the menu bar's title (File, Edit, View, Favorites, Tools, Help) */
     EL_CONTENT = 40,
     EL_NAV = 50,                /* + nav item */
     EL_UFOLDER = 80,            /* + user folder tile on Computer */
@@ -77,6 +85,14 @@ typedef struct _EXPLORER {
     WCHAR CurPath[260];                     /* L"" = Computer */
     WCHAR History[16][260];
     ULONG HistoryCount;
+    WCHAR Fwd[16][260];                     /* Forward: where Back came from */
+    ULONG FwdCount;
+    BOOLEAN Folders;                        /* the Folders bar instead of the Web View panel */
+    BOOLEAN ShowSys;                        /* a system folder's files shown anyway ("Show Files") */
+    ULONG SysHidden, HiddenCount;           /* items not shown: a system folder's, hidden ones */
+    BOOLEAN AddrEditing;                    /* typing in the Address bar */
+    SH_EDIT Addr;
+    RECT LinkRect;                          /* the Web View's "Show Files" */
     LONG Selected, Anchor, Scroll;          /* Selected: the focused item; Scroll: first visible row */
     ULONG View, SortBy;
     int CompSel;                            /* Computer: 0..5 a user folder, 100 + i a drive */
@@ -354,7 +370,8 @@ static VOID LoadPreview(VOID)
 /* the window's title: the folder's name, like Windows */
 static VOID UpdateTitle(VOID)
 {
-    if (!Ex->CurPath[0]) strcpy(Ex->TitleBuf, "Computer");
+    if (!Ex->CurPath[0]) strcpy(Ex->TitleBuf, "My Computer");
+    else if (ShFullPathTitle) ShUtf16ToUtf8(Ex->TitleBuf, sizeof(Ex->TitleBuf), Ex->CurPath, (ULONG)wcslen(Ex->CurPath));   /* Folder Options */
     else {
         int uf = UserFolderOf(Ex->CurPath);
         DRIVE *d = FindDrive(Ex->CurPath[0]);
@@ -417,6 +434,22 @@ static VOID LoadZipItems(VOID)
     SortEntries();
 }
 
+/* Windows 2000 hid these folders' files behind a warning: the system folder, its System32, Program Files */
+static BOOLEAN IsSystemFolder(PCWSTR Path)
+{
+    if (!Path[0] || Path[1] != ':' || Path[2] != '\\') return FALSE;
+    return !_wcsicmp(Path + 3, L"ApexOS") || !_wcsicmp(Path + 3, L"ApexOS\\SYSTEM32") || !_wcsicmp(Path + 3, L"Program Files");
+}
+
+/* a protected operating system file: hidden and system, or what starts the computer at a drive's root */
+static BOOLEAN IsProtected(ENTRY *e)
+{
+    if ((e->Attr & FILE_ATTRIBUTE_HIDDEN) && (e->Attr & FILE_ATTRIBUTE_SYSTEM)) return TRUE;
+    if (Ex->CurPath[0] && Ex->CurPath[1] == ':' && Ex->CurPath[2] == '\\' && !Ex->CurPath[3])
+        return !_wcsicmp(e->Name, L"BOOT") || !_wcsicmp(e->Name, L"EFI") || !_wcsicmp(e->Name, L"System Volume Information");
+    return FALSE;
+}
+
 static VOID Reload(VOID)
 {
     /* keep what was selected */
@@ -426,6 +459,7 @@ static VOID Reload(VOID)
     for (ULONG i = 0; i < Ex->Count && keep < 64; i++) if (Ex->Entries[i].Sel) wcscpy(keepNames[keep++], Ex->Entries[i].Name);
     if (Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) wcscpy(focus, Ex->Entries[Ex->Selected].Name);
     Ex->Count = 0;
+    Ex->HiddenCount = Ex->SysHidden = 0;
     Ex->Renaming = FALSE;
     ULONGLONG t0 = KeQueryTickCount();
     LoadDrives();
@@ -467,6 +501,10 @@ static VOID Reload(VOID)
                     e->Mtime = d->LastWriteTime;
                     e->UserFolder = -1;
                     if (IsDir(e)) { WCHAR full[260]; JoinPath(full, ARRAYSIZE(full), Ex->CurPath, e->Name); e->UserFolder = (CHAR)UserFolderOf(full); }
+                    /* hidden files (unless Folder Options shows them) and the protected system files (hidden and
+                       system, or the boot folders at a drive's root): not listed, as in Windows 2000 */
+                    BOOLEAN prot = IsProtected(e), hid = (e->Attr & FILE_ATTRIBUTE_HIDDEN) != 0;
+                    if ((prot && !ShShowSuperHidden) || (hid && !prot && !ShShowHiddenFiles)) { Ex->Count--; Ex->HiddenCount++; }
                     if (!d->NextEntryOffset) break;
                     d = (PFILE_DIRECTORY_INFORMATION)((PUCHAR)d + d->NextEntryOffset);
                 }
@@ -474,6 +512,7 @@ static VOID Reload(VOID)
             if (buf) ExFreePool(buf);
             ZwClose(h);
             SortEntries();
+            if (IsSystemFolder(Ex->CurPath) && !Ex->ShowSys) { Ex->SysHidden = Ex->Count; Ex->Count = 0; }   /* "These files are hidden." */
         }
     }
     Ex->Selected = -1;
@@ -564,6 +603,7 @@ static VOID Navigate(PCWSTR Path, BOOLEAN Remember)
         return;
     }
     if (Remember) {
+        Ex->FwdCount = 0;                           /* a new place: nothing to go Forward to */
         if (Ex->HistoryCount == ARRAYSIZE(Ex->History)) {
             memmove(Ex->History[0], Ex->History[1], sizeof(Ex->History[0]) * (ARRAYSIZE(Ex->History) - 1));
             Ex->HistoryCount--;
@@ -579,6 +619,8 @@ static VOID Navigate(PCWSTR Path, BOOLEAN Remember)
     Ex->CompSel = -1;
     Ex->Scroll = 0;
     Ex->Status[0] = 0;
+    Ex->ShowSys = FALSE;
+    Ex->AddrEditing = FALSE;
     Reload();
 }
 
@@ -600,7 +642,21 @@ static VOID GoBack(VOID)
     if (!Ex->HistoryCount) return;
     WCHAR p[260];
     memcpy(p, Ex->History[--Ex->HistoryCount], sizeof(p));
+    if (Ex->FwdCount == ARRAYSIZE(Ex->Fwd)) { memmove(Ex->Fwd[0], Ex->Fwd[1], sizeof(Ex->Fwd[0]) * (ARRAYSIZE(Ex->Fwd) - 1)); Ex->FwdCount--; }
+    memcpy(Ex->Fwd[Ex->FwdCount++], Ex->CurPath, sizeof(Ex->CurPath));
     Navigate(p, FALSE);
+}
+
+static VOID GoForward(VOID)
+{
+    if (!Ex->FwdCount) return;
+    WCHAR p[260];
+    memcpy(p, Ex->Fwd[--Ex->FwdCount], sizeof(p));
+    if (Ex->HistoryCount == ARRAYSIZE(Ex->History)) { memmove(Ex->History[0], Ex->History[1], sizeof(Ex->History[0]) * (ARRAYSIZE(Ex->History) - 1)); Ex->HistoryCount--; }
+    memcpy(Ex->History[Ex->HistoryCount++], Ex->CurPath, sizeof(Ex->CurPath));
+    ULONG keep = Ex->FwdCount;
+    Navigate(p, FALSE);
+    Ex->FwdCount = keep;
 }
 
 /* ------------------------------------------------------------ actions */
@@ -816,28 +872,44 @@ static VOID InitDiskThread(PVOID Ctx)
 
 /* ------------------------------------------------------------ layout */
 static RECT CmdRect(RECT c) { return MakeRect(c.left, c.top, c.right - c.left, CMD_H); }
-static RECT NavRect(RECT c) { return (RECT){ c.left, c.top + CMD_H, c.left + NAV_W, c.bottom - DETAILS_H - STATUS_H }; }
-static RECT ContentRect(RECT c) { return (RECT){ c.left + NAV_W + 1, c.top + CMD_H, c.right, c.bottom - DETAILS_H - STATUS_H }; }
-static RECT DetailsRect(RECT c) { return (RECT){ c.left, c.bottom - DETAILS_H - STATUS_H, c.right, c.bottom - STATUS_H }; }
+/* the left: the Folders bar when it's on, else the Web View panel (when the window is wide enough) */
+static LONG LeftW(RECT c) { return Ex->Folders ? NAV_W : c.right - c.left >= 560 ? WV_W : 0; }
+static BOOLEAN WebView(RECT c) { return !Ex->Folders && LeftW(c) > 0; }
+static RECT NavRect(RECT c) { return (RECT){ c.left, c.top + CMD_H, c.left + LeftW(c), c.bottom - STATUS_H }; }
+static RECT ContentRect(RECT c) { LONG l = LeftW(c); return (RECT){ c.left + l + (l ? 4 : 0), c.top + CMD_H, c.right, c.bottom - STATUS_H }; }
+static RECT DetailsRect(RECT c) { return (RECT){ c.left, c.bottom - STATUS_H, c.right, c.bottom - STATUS_H }; }
 static RECT StatusRect(RECT c) { return (RECT){ c.left, c.bottom - STATUS_H, c.right, c.bottom }; }
 
-static RECT CmdButton(RECT c, int Id)
+/* the menu bar's titles */
+static const PCSTR MenuNames[6] = { "File", "Edit", "View", "Favorites", "Tools", "Help" };
+static RECT MenuRect(RECT c, int i)
 {
-    switch (Id) {
-    case EL_EXTRACTALL: return MakeRect(c.right - 350, c.top + 5, 158, 26);
-    case EL_BACK: return MakeRect(c.left + 8, c.top + 5, 28, 26);
-    case EL_UP: return MakeRect(c.left + 38, c.top + 5, 28, 26);
-    case EL_NEWFOLDER: return MakeRect(c.right - 350, c.top + 5, 86, 26);
-    case EL_NEWFILE: return MakeRect(c.right - 262, c.top + 5, 70, 26);
-    case EL_RENAME: return MakeRect(c.right - 190, c.top + 5, 62, 26);
-    case EL_DELETE: return MakeRect(c.right - 126, c.top + 5, 58, 26);
-    default: return MakeRect(c.right - 66, c.top + 5, 58, 26);      /* EL_VIEW */
-    }
+    LONG x = c.left + 3;
+    for (int k = 0; k < i; k++) x += FontMeasure(Apxw.FontUi, MenuNames[k]) + 14;
+    return MakeRect(x, c.top + 1, FontMeasure(Apxw.FontUi, MenuNames[i]) + 14, MENU_H - 2);
 }
 
-static RECT AddressRect(RECT c) { return (RECT){ c.left + 72, c.top + 6, c.right - 358, c.top + 30 }; }
+/* the Standard Buttons: Back (with its name), Forward, Up | Folders | Cut, Copy, Paste, Delete | Views */
+static const struct { int Id; LONG W; PCSTR Label; } Tools[] = {
+    { EL_BACK, 66, "Back" }, { EL_FWD, 34, NULL }, { 0, 9, NULL }, { EL_UP, 34, NULL }, { 0, 9, NULL },
+    { EL_FOLDERS, 74, "Folders" }, { 0, 9, NULL }, { EL_CUT, 34, NULL }, { EL_COPY, 34, NULL }, { EL_PASTE, 34, NULL },
+    { EL_DELETE, 34, NULL }, { 0, 9, NULL }, { EL_VIEW, 44, NULL }, { 0, 9, NULL }, { EL_EXTRACTALL, 104, "Extract all" },
+};
+static RECT CmdButton(RECT c, int Id)
+{
+    LONG x = c.left + 5;
+    for (ULONG i = 0; i < ARRAYSIZE(Tools); i++) {
+        if (Tools[i].Id == Id && Id) return MakeRect(x, c.top + MENU_H + 3, Tools[i].W, TB_H - 6);
+        x += Tools[i].W;
+    }
+    return MakeRect(0, 0, 0, 0);                    /* (New Folder, New File, Rename: in the File menu) */
+}
 
-/* the navigation pane: the user's folders under "Quick access", then Computer and its drives */
+static RECT AddrBarRect(RECT c) { return MakeRect(c.left, c.top + MENU_H + TB_H, c.right - c.left, ADDR_H); }
+static RECT AddressRect(RECT c) { RECT a = AddrBarRect(c); return (RECT){ a.left + 60, a.top + 3, a.right - 52, a.bottom - 3 }; }
+static RECT GoRect(RECT c) { RECT a = AddrBarRect(c); return (RECT){ a.right - 48, a.top + 3, a.right - 4, a.bottom - 3 }; }
+
+/* the Folders bar: the user's folders, then Computer and its drives */
 static ULONG NavCount(VOID) { return (UserOk ? UF_COUNT : 0) + 1 + DriveCount; }
 static int NavUserFolder(ULONG i) { return UserOk && i < UF_COUNT ? (int)i : -1; }
 static BOOLEAN NavIsComputer(ULONG i) { return i == (UserOk ? UF_COUNT : 0u); }
@@ -845,33 +917,27 @@ static LONG NavDrive(ULONG i) { ULONG base = (UserOk ? UF_COUNT : 0) + 1; return
 static RECT NavItemRect(RECT c, ULONG i)
 {
     RECT n = NavRect(c);
-    LONG y = n.top + 6;
-    if (UserOk) {
-        y += 22;                                    /* "Quick access" */
-        if (i >= UF_COUNT) y += 8;
-    }
-    return MakeRect(n.left + 6, y + (LONG)i * 25, NAV_W - 12, 24);
+    LONG y = n.top + 28;
+    if (UserOk && i >= UF_COUNT) y += 6;
+    return MakeRect(n.left + 4, y + (LONG)i * 20, NAV_W - 8, 19);
 }
+static RECT FoldersCloseRect(RECT c) { RECT n = NavRect(c); return MakeRect(n.right - 20, n.top + 4, 16, 14); }
 
-/* Computer: the user's folders, then the drives */
-static RECT UFolderTileRect(RECT c, ULONG i)
+/* My Computer: the drives and Control Panel as large icons, like Windows 2000 */
+static LONG CompCols(RECT c) { RECT ct = ContentRect(c); return MAX(1, (ct.right - ct.left - 16) / CELL_W); }
+static RECT UFolderTileRect(RECT c, ULONG i) { UNREFERENCED_PARAMETER(c); UNREFERENCED_PARAMETER(i); return MakeRect(0, 0, 0, 0); }
+static LONG DrivesTop(RECT c) { RECT ct = ContentRect(c); return ct.top + 8; }
+static RECT TileRect(RECT c, ULONG i)            /* i == DriveCount: Control Panel */
 {
     RECT ct = ContentRect(c);
-    LONG w = (ct.right - ct.left - 24) / 3;
-    return MakeRect(ct.left + 12 + (LONG)(i % 3) * w, ct.top + 34 + (LONG)(i / 3) * 58, w - 8, 54);
-}
-static LONG DrivesTop(RECT c) { RECT ct = ContentRect(c); return UserOk ? ct.top + 34 + 2 * 58 + 34 : ct.top + 34; }
-static RECT TileRect(RECT c, ULONG i)
-{
-    RECT ct = ContentRect(c);
-    LONG w = (ct.right - ct.left - 36) / 2;
-    return MakeRect(ct.left + 12 + (LONG)(i % 2) * (w + 12), DrivesTop(c) + (LONG)(i / 2) * 72, w, 64);
+    LONG cols = CompCols(c);
+    return MakeRect(ct.left + 8 + (LONG)(i % cols) * CELL_W, DrivesTop(c) + (LONG)(i / cols) * CELL_H, CELL_W - 4, CELL_H - 4);
 }
 static RECT BlankTileRect(RECT c, ULONG i)
 {
     RECT ct = ContentRect(c);
-    ULONG rows = (DriveCount + 1) / 2;
-    return MakeRect(ct.left + 12, DrivesTop(c) + (LONG)rows * 72 + 30 + (LONG)i * 80, ct.right - ct.left - 24, 70);
+    LONG cols = CompCols(c), rows = ((LONG)DriveCount + 1 + cols - 1) / cols;
+    return MakeRect(ct.left + 12, DrivesTop(c) + rows * CELL_H + 30 + (LONG)i * 80, ct.right - ct.left - 24, 70);
 }
 static RECT InitButtonRect(RECT c, ULONG i)
 {
@@ -914,75 +980,190 @@ static VOID DrawRenameText(PSURFACE s, LONG x, LONG y, LONG Width)
     GdiSetClip(s, &clip);
 }
 
+#define FACE   RGB(212, 208, 200)
+#define SHADOW RGB(128, 128, 128)
+#define DARK   RGB(64, 64, 64)
+static VOID Edge(PSURFACE s, RECT r, ULONG Tl, ULONG Br)
+{
+    GdiFillRect(s, MakeRect(r.left, r.top, r.right - r.left, 1), Tl);
+    GdiFillRect(s, MakeRect(r.left, r.top, 1, r.bottom - r.top), Tl);
+    GdiFillRect(s, MakeRect(r.left, r.bottom - 1, r.right - r.left, 1), Br);
+    GdiFillRect(s, MakeRect(r.right - 1, r.top, 1, r.bottom - r.top), Br);
+}
+static VOID Sunken2(PSURFACE s, RECT r) { Edge(s, r, SHADOW, RGB(255, 255, 255)); Edge(s, InflateRectR(r, -1), DARK, FACE); }
+static VOID EtchedH(PSURFACE s, LONG x, LONG y, LONG w) { GdiFillRect(s, MakeRect(x, y, w, 1), SHADOW); GdiFillRect(s, MakeRect(x, y + 1, w, 1), RGB(255, 255, 255)); }
+static VOID EtchedV(PSURFACE s, LONG x, LONG y, LONG h) { GdiFillRect(s, MakeRect(x, y, 1, h), SHADOW); GdiFillRect(s, MakeRect(x + 1, y, 1, h), RGB(255, 255, 255)); }
+
+/* the toolbar's pictures, 16 x 16, in the 16 colours (greyed and embossed when the button can't be used) */
+static VOID Px(PSURFACE s, LONG x, LONG y, LONG w, LONG h, ULONG Color, BOOLEAN En)
+{
+    if (!En) { GdiFillRect(s, MakeRect(x + 1, y + 1, w, h), RGB(255, 255, 255)); Color = SHADOW; }
+    GdiFillRect(s, MakeRect(x, y, w, h), Color);
+}
+static VOID ToolGlyph(PSURFACE s, int Id, LONG x, LONG y, BOOLEAN En)
+{
+    switch (Id) {
+    case EL_BACK: case EL_FWD: case EL_GO: {             /* a green arrow */
+        BOOLEAN left = Id == EL_BACK;
+        for (LONG i = 0; i < 7; i++) {
+            LONG cx = left ? x + 1 + i : x + 14 - i;
+            Px(s, cx, y + 8 - i, 1, 2 * i + 1, i == 6 ? RGB(0, 0, 0) : RGB(0, 128, 0), En);
+        }
+        Px(s, left ? x + 8 : x + 1, y + 5, 7, 7, RGB(0, 128, 0), En);
+        if (En) { GdiFillRect(s, MakeRect(left ? x + 8 : x + 1, y + 5, 7, 2), RGB(0, 255, 0)); }
+        break;
+    }
+    case EL_UP:                                         /* a folder with an arrow up out of it */
+        Px(s, x + 1, y + 6, 14, 9, RGB(255, 255, 0), En);
+        Px(s, x + 1, y + 4, 6, 2, RGB(255, 255, 0), En);
+        if (En) { Edge(s, MakeRect(x + 1, y + 6, 14, 9), RGB(0, 0, 0), RGB(128, 128, 0)); }
+        Px(s, x + 7, y + 1, 2, 11, RGB(0, 0, 0), En);
+        for (LONG i = 0; i < 4; i++) Px(s, x + 7 - i, y + 1 + i, 2 * i + 2, 1, RGB(0, 0, 0), En);
+        break;
+    case EL_FOLDERS:
+        if (ShIcons.Folder16 && En) GdiDrawImage(s, ShIcons.Folder16, x, y, 255);
+        else Px(s, x + 1, y + 4, 14, 10, RGB(255, 255, 0), En);
+        break;
+    case EL_CUT:                                        /* scissors */
+        for (LONG i = 0; i < 8; i++) { Px(s, x + 4 + i / 2, y + i, 1, 1, RGB(0, 0, 0), En); Px(s, x + 11 - i / 2, y + i, 1, 1, RGB(0, 0, 0), En); }
+        Edge(s, MakeRect(x + 2, y + 9, 5, 5), En ? RGB(0, 0, 128) : SHADOW, En ? RGB(0, 0, 128) : SHADOW);
+        Edge(s, MakeRect(x + 9, y + 9, 5, 5), En ? RGB(0, 0, 128) : SHADOW, En ? RGB(0, 0, 128) : SHADOW);
+        break;
+    case EL_COPY:                                       /* two pages */
+        Px(s, x + 1, y + 1, 9, 11, RGB(0, 0, 0), En); Px(s, x + 2, y + 2, 7, 9, RGB(255, 255, 255), En);
+        Px(s, x + 6, y + 5, 9, 11, RGB(0, 0, 0), En); Px(s, x + 7, y + 6, 7, 9, RGB(255, 255, 255), En);
+        if (En) for (LONG k = 0; k < 3; k++) GdiFillRect(s, MakeRect(x + 8, y + 8 + k * 2, 5, 1), RGB(0, 0, 128));
+        break;
+    case EL_PASTE:                                      /* a clipboard and a page */
+        Px(s, x + 1, y + 2, 10, 13, RGB(128, 128, 0), En);
+        Px(s, x + 4, y + 1, 4, 3, RGB(0, 0, 0), En);
+        Px(s, x + 6, y + 6, 9, 10, RGB(0, 0, 0), En); Px(s, x + 7, y + 7, 7, 8, RGB(255, 255, 255), En);
+        break;
+    case EL_DELETE:                                     /* a red cross */
+        for (LONG i = 0; i < 11; i++) { Px(s, x + 2 + i, y + 2 + i, 2, 2, RGB(255, 0, 0), En); Px(s, x + 12 - i, y + 2 + i, 2, 2, RGB(255, 0, 0), En); }
+        break;
+    case EL_VIEW:                                       /* four little icons */
+        for (int k = 0; k < 4; k++) {
+            LONG ix = x + 1 + (k % 2) * 8, iy = y + 1 + (k / 2) * 8;
+            Px(s, ix, iy, 6, 6, RGB(0, 0, 0), En);
+            Px(s, ix + 1, iy + 1, 4, 4, k == 0 ? RGB(0, 0, 255) : k == 1 ? RGB(255, 255, 0) : k == 2 ? RGB(0, 128, 0) : RGB(255, 0, 0), En);
+        }
+        break;
+    }
+}
+
+static BOOLEAN ToolEnabled(int Id)
+{
+    BOOLEAN inFolder = Ex->CurPath[0] != 0, sel = inFolder && SelCount() > 0;
+    switch (Id) {
+    case EL_BACK: return Ex->HistoryCount > 0;
+    case EL_FWD: return Ex->FwdCount > 0;
+    case EL_UP: return inFolder;
+    case EL_CUT: return sel && !Ex->InZip && !OnCd();
+    case EL_COPY: return sel;
+    case EL_PASTE: return inFolder && !Ex->InZip && ShFileClipboardHas();
+    case EL_DELETE: return sel;
+    case EL_VIEW: return inFolder;
+    case EL_EXTRACTALL: return Ex->InZip;
+    default: return TRUE;
+    }
+}
+
 static VOID PaintCmdBar(PSHWINDOW w, PSURFACE s, RECT c)
 {
     RECT cb = CmdRect(c);
-    GdiGradientRect(s, cb, RGB(247, 251, 255), RGB(220, 232, 246));
-    GdiFillRect(s, MakeRect(cb.left, cb.bottom - 1, cb.right - cb.left, 1), RGB(176, 198, 222));
-    for (int id = EL_BACK; id <= EL_UP; id++) {
-        RECT r = CmdButton(c, id);
-        BOOLEAN enabled = id == EL_BACK ? Ex->HistoryCount > 0 : Ex->CurPath[0] != 0;
-        ULONG acc = ShColors.Accent;
-        ULONG top = enabled ? ShMix(acc, RGB(255, 255, 255), w->Hot == id ? 120 : 60) : RGB(190, 200, 212);
-        ULONG bot = enabled ? ShMix(acc, RGB(0, 0, 0), w->Hot == id ? 20 : 50) : RGB(160, 170, 182);
-        GdiRoundRect(s, r, 13, top, bot);
-        GdiRoundRect(s, MakeRect(r.left + 3, r.top + 2, r.right - r.left - 6, 10), 5, ARGB(140, 255, 255, 255), ARGB(20, 255, 255, 255));
-        GdiRoundFrame(s, r, 13, ARGB(160, 10, 40, 90));
-        PCSTR g = id == EL_BACK ? "\xE2\x86\x90" : "\xE2\x86\x91";
-        LONG gw = FontMeasure(Apxw.FontUiBold, g);
-        FontDraw(s, Apxw.FontUiBold, r.left + (r.right - r.left - gw) / 2, r.top + 18, g, RGB(255, 255, 255));
+    GdiFillRect(s, cb, FACE);
+    /* the menu bar, and the logo at its right end */
+    for (int i = 0; i < 6; i++) {
+        RECT m = MenuRect(c, i);
+        if (w->Pressed == EL_MENU + i) Edge(s, m, SHADOW, RGB(255, 255, 255));
+        else if (w->Hot == EL_MENU + i) Edge(s, m, RGB(255, 255, 255), SHADOW);
+        FontDraw(s, Apxw.FontUi, m.left + 7, m.top + 14, MenuNames[i], RGB(0, 0, 0));
+        GdiFillRect(s, MakeRect(m.left + 7, m.top + 16, FontMeasure(Apxw.FontUi, (CHAR[]){ MenuNames[i][0], 0 }), 1), RGB(0, 0, 0));
     }
-    /* the address bar: Computer > C: > Users > ...; the user's folders by their names */
-    RECT a = AddressRect(c);
-    GdiRoundRect(s, a, 3, RGB(255, 255, 255), RGB(255, 255, 255));
-    GdiRoundFrame(s, a, 3, RGB(150, 172, 200));
-    int uf = Ex->CurPath[0] ? UserFolderOf(Ex->CurPath) : -1;
-    PAPXIMAGE ic = uf >= 0 ? ShUserFolderIcon((ULONG)uf, FALSE) : Ex->CurPath[0] ? (FindDrive(Ex->CurPath[0]) ? DriveIcon(FindDrive(Ex->CurPath[0]), FALSE) : ShIcons.Hdd16) : ShIcons.Pc16;
-    GdiDrawImage(s, ic, a.left + 5, a.top + 4, 255);
-    CHAR b[300], seg[200];
-    strcpy(b, uf >= 0 ? "" : "Computer");
-    if (uf >= 0) strcpy(b, UserFolderTitles[uf]);
-    else if (Ex->CurPath[0]) {
-        ShUtf16ToUtf8(seg, sizeof(seg), Ex->CurPath, (ULONG)wcslen(Ex->CurPath));
-        CHAR *p = seg;
-        while (*p) {
-            CHAR *q = p;
-            while (*q && *q != '\\') q++;
-            CHAR save = *q;
-            *q = 0;
-            if (*p && strlen(b) + strlen(p) + 8 < sizeof(b)) { strcat(b, "  \xE2\x80\xBA  "); strcat(b, p); }
-            if (!save) break;
-            p = q + 1;
+    RECT lg = MakeRect(c.right - 40, c.top, 40, MENU_H + TB_H);
+    GdiFillRect(s, lg, RGB(0, 0, 0));
+    if (Apxw.Logo) GdiDrawImageScaled(s, Apxw.Logo, MakeRect(lg.left + 4, lg.top + (lg.bottom - lg.top - 32) / 2, 32, 32), 255);
+    EtchedH(s, c.left, c.top + MENU_H - 1, c.right - c.left - 40);
+    /* the Standard Buttons: flat, raised under the pointer, sunken when pressed */
+    for (ULONG i = 0; i < ARRAYSIZE(Tools); i++) {
+        int id = Tools[i].Id;
+        if (id == EL_EXTRACTALL && !Ex->InZip) continue;
+        RECT r = CmdButton(c, id);
+        if (!id) {
+            LONG x = c.left + 5;
+            for (ULONG k = 0; k < i; k++) x += Tools[k].W;
+            EtchedV(s, x + 3, c.top + MENU_H + 5, TB_H - 10);
+            continue;
+        }
+        BOOLEAN en = ToolEnabled(id), down = (id == EL_FOLDERS && Ex->Folders) || (en && w->Pressed == id);
+        if (down) {
+            Edge(s, r, SHADOW, RGB(255, 255, 255));
+            if (id == EL_FOLDERS && Ex->Folders && w->Pressed != id) for (LONG y = r.top + 1; y < r.bottom - 1; y++)
+                for (LONG x = r.left + 1 + (y & 1); x < r.right - 1; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), RGB(255, 255, 255));   /* a checked button's dither */
+        } else if (en && w->Hot == id) Edge(s, r, RGB(255, 255, 255), SHADOW);
+        LONG o = down ? 1 : 0, gx = Tools[i].Label ? r.left + 6 : r.left + (r.right - r.left - 16) / 2 - (id == EL_VIEW ? 5 : 0);
+        ToolGlyph(s, id, gx + o, r.top + (r.bottom - r.top - 16) / 2 + o, en);
+        if (Tools[i].Label) {
+            if (en) FontDraw(s, Apxw.FontUi, gx + 22 + o, r.top + 20 + o, Tools[i].Label, RGB(0, 0, 0));
+            else { FontDraw(s, Apxw.FontUi, gx + 23, r.top + 21, Tools[i].Label, RGB(255, 255, 255)); FontDraw(s, Apxw.FontUi, gx + 22, r.top + 20, Tools[i].Label, SHADOW); }
+        }
+        if (id == EL_BACK || id == EL_VIEW) {             /* the little drop-down arrow */
+            LONG ax = r.right - 9 + o, ay = r.top + 14 + o;
+            ULONG ac = en ? RGB(0, 0, 0) : SHADOW;
+            GdiFillRect(s, MakeRect(ax, ay, 5, 1), ac); GdiFillRect(s, MakeRect(ax + 1, ay + 1, 3, 1), ac); GdiFillRect(s, MakeRect(ax + 2, ay + 2, 1, 1), ac);
         }
     }
-    RECT clip = s->Clip, ac;
-    IntersectRect(&ac, &clip, &(RECT){ a.left + 24, a.top, a.right - 4, a.bottom });
-    GdiSetClip(s, &ac);
-    LONG tw = FontMeasure(Apxw.FontUi, b);
-    LONG avail = a.right - a.left - 30;
-    FontDraw(s, Apxw.FontUi, tw > avail ? a.right - 6 - tw : a.left + 26, a.top + 17, b, RGB(20, 30, 44));
-    GdiSetClip(s, &clip);
-
-    BOOLEAN inFolder = Ex->CurPath[0] != 0, sel = inFolder && SelCount() > 0;
-    if (Ex->InZip) ShDrawFlatButton(s, CmdButton(c, EL_EXTRACTALL), "Extract all files", w->Hot == EL_EXTRACTALL, w->Pressed == EL_EXTRACTALL, TRUE);
+    EtchedH(s, c.left, c.top + MENU_H + TB_H - 2, c.right - c.left);
+    /* the Address bar: "Address", the box with the folder's icon and path, the drop-down arrow, Go */
+    RECT ab = AddrBarRect(c);
+    FontDraw(s, Apxw.FontUi, ab.left + 8, ab.top + 18, "Address", SHADOW);
+    GdiFillRect(s, MakeRect(ab.left + 8, ab.top + 20, FontMeasure(Apxw.FontUi, "A"), 1), SHADOW);
+    RECT a = AddressRect(c);
+    GdiFillRect(s, a, RGB(255, 255, 255));
+    Sunken2(s, a);
+    int uf = Ex->CurPath[0] ? UserFolderOf(Ex->CurPath) : -1;
+    PAPXIMAGE ic = uf >= 0 ? ShUserFolderIcon((ULONG)uf, FALSE) : Ex->CurPath[0] ? (!Ex->CurPath[3] && FindDrive(Ex->CurPath[0]) ? DriveIcon(FindDrive(Ex->CurPath[0]), FALSE) : ShIcons.Folder16) : ShIcons.Pc16;
+    if (ic) GdiDrawImage(s, ic, a.left + 4, a.top + (a.bottom - a.top - 16) / 2, 255);
+    RECT dd = MakeRect(a.right - 18, a.top + 2, 16, a.bottom - a.top - 4);
+    ShDrawButton(s, dd, "", FALSE, FALSE);
+    GdiFillRect(s, MakeRect(dd.left + 5, dd.top + 7, 7, 1), RGB(0, 0, 0)); GdiFillRect(s, MakeRect(dd.left + 6, dd.top + 8, 5, 1), RGB(0, 0, 0));
+    GdiFillRect(s, MakeRect(dd.left + 7, dd.top + 9, 3, 1), RGB(0, 0, 0)); GdiFillRect(s, MakeRect(dd.left + 8, dd.top + 10, 1, 1), RGB(0, 0, 0));
+    RECT tr = (RECT){ a.left + 24, a.top + 2, dd.left - 2, a.bottom - 2 };
+    if (Ex->AddrEditing) ShEditPaintBare(s, tr, &Ex->Addr, ShIsActive(w), TRUE);
     else {
-        ShDrawFlatButton(s, CmdButton(c, EL_NEWFOLDER), "New folder", w->Hot == EL_NEWFOLDER, w->Pressed == EL_NEWFOLDER, inFolder);
-        ShDrawFlatButton(s, CmdButton(c, EL_NEWFILE), "New file", w->Hot == EL_NEWFILE, w->Pressed == EL_NEWFILE, inFolder);
+        CHAR b[300];
+        if (!Ex->CurPath[0]) strcpy(b, "My Computer");
+        else ShUtf16ToUtf8(b, sizeof(b), Ex->CurPath, (ULONG)wcslen(Ex->CurPath));
+        RECT clip = s->Clip, ac;
+        IntersectRect(&ac, &clip, &tr);
+        GdiSetClip(s, &ac);
+        LONG tw = FontMeasure(Apxw.FontUi, b), avail = tr.right - tr.left - 4;
+        FontDraw(s, Apxw.FontUi, tw > avail ? tr.right - 4 - tw : tr.left + 2, a.top + 16, b, RGB(0, 0, 0));
+        GdiSetClip(s, &clip);
     }
-    ShDrawFlatButton(s, CmdButton(c, EL_RENAME), "Rename", w->Hot == EL_RENAME, w->Pressed == EL_RENAME, sel && SelCount() == 1 && !Ex->InZip);
-    ShDrawFlatButton(s, CmdButton(c, EL_DELETE), "Delete", w->Hot == EL_DELETE, w->Pressed == EL_DELETE, sel);
-    ShDrawFlatButton(s, CmdButton(c, EL_VIEW), Ex->View == VIEW_ICONS ? "Details" : "Icons", w->Hot == EL_VIEW, w->Pressed == EL_VIEW, inFolder);
+    RECT go = GoRect(c);
+    if (w->Pressed == EL_GO) Edge(s, go, SHADOW, RGB(255, 255, 255));
+    else if (w->Hot == EL_GO) Edge(s, go, RGB(255, 255, 255), SHADOW);
+    ToolGlyph(s, EL_GO, go.left + 4, go.top + 2, TRUE);
+    FontDraw(s, Apxw.FontUi, go.left + 23, go.top + 15, "Go", RGB(0, 0, 0));
 }
 
+/* the Folders bar: a "Folders" caption with its close box over a white list */
 static VOID PaintNav(PSHWINDOW w, PSURFACE s, RECT c)
 {
     RECT n = NavRect(c);
-    GdiGradientRect(s, n, RGB(241, 246, 251), RGB(232, 239, 247));
-    GdiFillRect(s, MakeRect(n.right, n.top, 1, n.bottom - n.top), RGB(214, 224, 236));
+    GdiFillRect(s, n, FACE);
+    FontDraw(s, Apxw.FontUi, n.left + 6, n.top + 16, "Folders", RGB(0, 0, 0));
+    RECT x = FoldersCloseRect(c);
+    if (w->Hot == EL_FOLDERSX) Edge(s, x, RGB(255, 255, 255), SHADOW);
+    for (LONG i = 0; i < 6; i++) { GdiFillRect(s, MakeRect(x.left + 5 + i, x.top + 4 + i, 1, 1), RGB(0, 0, 0)); GdiFillRect(s, MakeRect(x.left + 10 - i, x.top + 4 + i, 1, 1), RGB(0, 0, 0)); }
+    RECT list = (RECT){ n.left, n.top + 22, n.right, n.bottom };
+    GdiFillRect(s, list, RGB(255, 255, 255));
+    Sunken2(s, list);
     RECT clip = s->Clip, nc;
-    IntersectRect(&nc, &clip, &n);
+    IntersectRect(&nc, &clip, &(RECT){ list.left + 2, list.top + 2, list.right - 2, list.bottom - 2 });
     GdiSetClip(s, &nc);
-    if (UserOk) FontDraw(s, Apxw.FontSmall, n.left + 12, n.top + 20, "Quick access", RGB(90, 110, 140));
     int curUf = Ex->CurPath[0] ? UserFolderOf(Ex->CurPath) : -1;
     for (ULONG i = 0; i < NavCount(); i++) {
         RECT r = NavItemRect(c, i);
@@ -992,16 +1173,124 @@ static VOID PaintNav(PSHWINDOW w, PSURFACE s, RECT c)
         BOOLEAN current = uf >= 0 ? curUf == uf : NavIsComputer(i) ? Ex->CurPath[0] == 0
                         : (curUf < 0 && Ex->CurPath[0] && dv >= 0 && RtlUpcaseUnicodeChar(Ex->CurPath[0]) == Drives[dv].Letter);
         BOOLEAN drop = Ex->DropHot == (int)(EL_NAV + i);
-        ShDrawSelection(s, r, current || drop, w->Hot == (int)(EL_NAV + i));
-        if (drop) GdiRoundFrame(s, r, 2, ShColors.Accent);
         CHAR t[64];
         PAPXIMAGE icon;
         LONG indent = 0;
-        if (uf >= 0) { strcpy(t, UserFolderTitles[uf]); icon = ShUserFolderIcon((ULONG)uf, FALSE); indent = 6; }
-        else if (NavIsComputer(i)) { strcpy(t, "Computer"); icon = ShIcons.Pc16; }
-        else { DriveName(&Drives[dv], t, sizeof(t)); icon = DriveIcon(&Drives[dv], FALSE); indent = 10; }
-        GdiDrawImage(s, icon, r.left + 6 + indent, r.top + 4, 255);
-        FontDrawFit(s, NavIsComputer(i) ? Apxw.FontUiBold : Apxw.FontUi, r.left + 28 + indent, r.top + 17, t, RGB(24, 40, 64), r.right - r.left - 32 - indent);
+        if (uf >= 0) { strcpy(t, UserFolderTitles[uf]); icon = ShUserFolderIcon((ULONG)uf, FALSE); indent = 16; }
+        else if (NavIsComputer(i)) { strcpy(t, "My Computer"); icon = ShIcons.Pc16; }
+        else { DriveName(&Drives[dv], t, sizeof(t)); icon = DriveIcon(&Drives[dv], FALSE); indent = 16; }
+        /* the tree's dotted lines */
+        if (indent) for (LONG y = r.top; y < r.top + 10; y += 2) GdiFillRect(s, MakeRect(r.left + 9, y, 1, 1), SHADOW);
+        if (indent) for (LONG xx = r.left + 9; xx < r.left + 9 + indent - 2; xx += 2) GdiFillRect(s, MakeRect(xx, r.top + 9, 1, 1), SHADOW);
+        if (icon) GdiDrawImage(s, icon, r.left + 2 + indent, r.top + 1, 255);
+        LONG tw = MIN(FontMeasure(Apxw.FontUi, t), r.right - r.left - 24 - indent);
+        RECT tb = MakeRect(r.left + 20 + indent, r.top + 1, tw + 4, 17);
+        if (current || drop) GdiFillRect(s, tb, RGB(10, 36, 106));
+        FontDrawFit(s, Apxw.FontUi, tb.left + 2, r.top + 14, t, current || drop ? RGB(255, 255, 255) : RGB(0, 0, 0), r.right - r.left - 26 - indent);
+        (void)w;
+    }
+    GdiSetClip(s, &clip);
+}
+
+/* a drive's space, as Windows 2000's Web View drew it: a pie, used in blue, free in magenta */
+static VOID PaintPie(PSURFACE s, LONG cx, LONG cy, LONG R, ULONGLONG Used, ULONGLONG Total)
+{
+    /* the used part: clockwise from twelve o'clock to the angle A (1024 to a turn, as GdiSin counts) */
+    LONG A = Total ? (LONG)(Used * 1024 / Total) : 0;
+    LONG ex = GdiSin(A), ey = -GdiCos(A);
+    for (LONG dy = -R; dy <= R; dy++)
+        for (LONG dx = -R; dx <= R; dx++) {
+            if (dx * dx + dy * dy > R * R) continue;
+            BOOLEAN used;
+            if (A >= 1024) used = TRUE;
+            else if (A <= 512) used = dx >= 0 && (LONGLONG)dx * ey - (LONGLONG)dy * ex >= 0 && !(dx == 0 && dy > 0 && A < 512);
+            else used = !(dx < 0 && (LONGLONG)ex * dy - (LONGLONG)ey * dx > 0);
+            GdiFillRect(s, MakeRect(cx + dx, cy + dy, 1, 1), used ? RGB(0, 0, 255) : RGB(255, 0, 255));
+        }
+}
+
+/* the Web View panel: the folder's name over a band of the Apex colours, then about the selection */
+static VOID PaintWebView(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    RECT n = NavRect(c);
+    GdiFillRect(s, n, RGB(255, 255, 255));
+    RECT clip = s->Clip, nc;
+    IntersectRect(&nc, &clip, &n);
+    GdiSetClip(s, &nc);
+    Ex->LinkRect = MakeRect(0, 0, 0, 0);
+    LONG x = n.left + 14, wd = n.right - n.left - 26, y = n.top + 16;
+    int uf = Ex->CurPath[0] ? UserFolderOf(Ex->CurPath) : -1;
+    PAPXIMAGE big = !Ex->CurPath[0] ? ShIcons.Pc : uf >= 0 ? ShUserFolderIcon((ULONG)uf, TRUE)
+                  : !Ex->CurPath[3] && FindDrive(Ex->CurPath[0]) ? DriveIcon(FindDrive(Ex->CurPath[0]), TRUE) : ShIcons.Folder;
+    if (big) GdiDrawImageScaled(s, big, MakeRect(x, y, 32, 32), 255);
+    y = ShDrawWrapped(s, Apxw.FontDisplay, x, y + 62, wd, Ex->TitleBuf, RGB(0, 0, 0), 3) + 6;
+    static const ULONG band[4] = { RGB(255, 0, 0), RGB(0, 128, 0), RGB(0, 0, 255), RGB(255, 255, 0) };
+    for (int k = 0; k < 4; k++) GdiFillRect(s, MakeRect(x + k * wd / 4, y, wd / 4 + (k == 3 ? wd % 4 : 0), 3), band[k]);
+    y += 26;
+    CHAR b[200], t1[32], t2[32];
+    ULONG nsel = Ex->CurPath[0] ? SelCount() : 0;
+    if (Ex->SysHidden) {
+        y = ShDrawWrapped(s, Apxw.FontUiBold, x, y, wd, "These files are hidden.", RGB(0, 0, 0), 2) + 10;
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, "This folder contains files that keep your system working properly. "
+                          "You should not modify its contents.", RGB(0, 0, 0), 8) + 14;
+        LONG lw = FontDraw(s, Apxw.FontUi, x, y, "Show Files", w->Hot == EL_SHOWFILES ? RGB(255, 0, 0) : RGB(0, 0, 255));
+        GdiFillRect(s, MakeRect(x, y + 2, lw, 1), w->Hot == EL_SHOWFILES ? RGB(255, 0, 0) : RGB(0, 0, 255));
+        Ex->LinkRect = MakeRect(x - 2, y - 14, lw + 4, 20);
+    } else if (!Ex->CurPath[0] && Ex->CompSel >= 100 && (ULONG)(Ex->CompSel - 100) < DriveCount) {
+        DRIVE *d = &Drives[Ex->CompSel - 100];
+        DriveName(d, b, sizeof(b));
+        y = ShDrawWrapped(s, Apxw.FontUiBold, x, y, wd, b, RGB(0, 0, 0), 2) + 4;
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, d->Kind == DRIVE_KIND_CDROM ? "Compact Disc" : d->Kind == DRIVE_KIND_FLOPPY ? "3\xC2\xBD Inch Floppy Disk"
+                          : d->Kind == DRIVE_KIND_REMOVABLE ? "Removable Disk" : "Local Disk", RGB(0, 0, 0), 1) + 12;
+        if (d->Total && !d->Empty) {
+            ShFormatSize(t1, sizeof(t1), d->Total);
+            _snprintf(b, sizeof(b), "Capacity: %s", t1);
+            y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 1) + 14;
+            PaintPie(s, x + 40, y + 32, 34, d->Total - d->Free, d->Total);
+            y += 80;
+            ShFormatSize(t1, sizeof(t1), d->Total - d->Free);
+            ShFormatSize(t2, sizeof(t2), d->Free);
+            GdiFillRect(s, MakeRect(x, y - 9, 10, 10), RGB(0, 0, 255)); Edge(s, MakeRect(x, y - 9, 10, 10), RGB(0, 0, 0), RGB(0, 0, 0));
+            _snprintf(b, sizeof(b), "Used: %s", t1);
+            FontDraw(s, Apxw.FontUi, x + 16, y, b, RGB(0, 0, 0));
+            y += 18;
+            GdiFillRect(s, MakeRect(x, y - 9, 10, 10), RGB(255, 0, 255)); Edge(s, MakeRect(x, y - 9, 10, 10), RGB(0, 0, 0), RGB(0, 0, 0));
+            _snprintf(b, sizeof(b), "Free: %s", t2);
+            FontDraw(s, Apxw.FontUi, x + 16, y, b, RGB(0, 0, 0));
+        } else ShDrawWrapped(s, Apxw.FontUi, x, y, wd, d->Empty ? "The drive is empty." : "Double-click to open it.", RGB(0, 0, 0), 2);
+    } else if (!Ex->CurPath[0]) {
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, "Select an item to view its description.", RGB(0, 0, 0), 3) + 14;
+        ShDrawWrapped(s, Apxw.FontUi, x, y, wd, "Displays the files and folders on your computer.", RGB(0, 0, 0), 3);
+    } else if (nsel > 1) {
+        ULONGLONG total = 0;
+        for (ULONG i = 0; i < Ex->Count; i++) if (Ex->Entries[i].Sel && !IsDir(&Ex->Entries[i])) total += Ex->Entries[i].Size;
+        _snprintf(b, sizeof(b), "%u items selected.", nsel);
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 2) + 8;
+        ShFormatSize(t1, sizeof(t1), total);
+        _snprintf(b, sizeof(b), "Total File Size: %s", t1);
+        ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 2);
+    } else if (nsel == 1 && Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) {
+        ENTRY *e = &Ex->Entries[Ex->Selected];
+        y = ShDrawWrapped(s, Apxw.FontUiBold, x, y, wd, e->Utf8, RGB(0, 0, 0), 3) + 4;
+        TypeName(e, b, sizeof(b));
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 2) + 12;
+        ShFormatTime(t1, sizeof(t1), e->Mtime);
+        _snprintf(b, sizeof(b), "Modified: %s", t1);
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 2) + 8;
+        if (!IsDir(e)) {
+            ShFormatSize(t1, sizeof(t1), e->Size);
+            _snprintf(b, sizeof(b), "Size: %s", t1);
+            y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 1) + 8;
+        }
+        if (e->Attr & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) {
+            _snprintf(b, sizeof(b), "Attributes: %s%s%s", e->Attr & FILE_ATTRIBUTE_HIDDEN ? "Hidden" : "",
+                      (e->Attr & FILE_ATTRIBUTE_HIDDEN) && (e->Attr & FILE_ATTRIBUTE_SYSTEM) ? ", " : "", e->Attr & FILE_ATTRIBUTE_SYSTEM ? "System" : "");
+            y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, b, RGB(0, 0, 0), 1) + 8;
+        }
+        for (int i = 0; i < 3 && Ex->Preview[i][0]; i++) y = ShDrawWrapped(s, Apxw.FontSmall, x, y + 2, wd, Ex->Preview[i], SHADOW, 1);
+    } else {
+        y = ShDrawWrapped(s, Apxw.FontUi, x, y, wd, "Select an item to view its description.", RGB(0, 0, 0), 3) + 14;
+        if (Ex->CurVolumeInfo[0]) ShDrawWrapped(s, Apxw.FontSmall, x, y, wd, Ex->CurVolumeInfo, SHADOW, 3);
     }
     GdiSetClip(s, &clip);
 }
@@ -1026,50 +1315,26 @@ static VOID SectionTitle(PSURFACE s, RECT ct, LONG y, PCSTR Text)
     GdiFillRect(s, MakeRect(ct.left + 24 + tw, y - 6, ct.right - ct.left - 40 - tw, 1), RGB(214, 224, 236));
 }
 
+static VOID IconLabel(PSURFACE s, RECT r, LONG y, PCSTR Text, ULONG Color);
 static VOID PaintComputer(PSHWINDOW w, PSURFACE s, RECT c)
 {
     RECT ct = ContentRect(c);
-    CHAR b[160], t1[32], t2[32];
-    if (UserOk) {
-        SectionTitle(s, ct, ct.top + 22, "Folders (6)");
-        for (ULONG i = 0; i < UF_COUNT; i++) {
-            RECT r = UFolderTileRect(c, i);
-            BOOLEAN drop = Ex->DropHot == (int)(EL_UFOLDER + i);
-            ShDrawSelection(s, r, Ex->CompSel == (int)i || drop, w->Hot == (int)(EL_UFOLDER + i));
-            if (drop) GdiRoundFrame(s, r, 2, ShColors.Accent);
-            GdiDrawImage(s, ShUserFolderIcon(i, TRUE), r.left + 4, r.top + 3, 255);
-            FontDrawFit(s, Apxw.FontUi, r.left + 58, r.top + 31, UserFolderTitles[i], RGB(20, 30, 44), r.right - r.left - 62);
-        }
-    }
-    SectionTitle(s, ct, DrivesTop(c) - 12, "Devices and drives");
+    CHAR b[160], t1[32];
     if (!DriveCount && !BlankCount)
         FontDraw(s, Apxw.FontUi, ct.left + 14, DrivesTop(c) + 16,
-                 KeHasBootOption("/NODISK") ? "Disk drivers are turned off by the boot menu option."
-                                            : "No drives found.", RGB(110, 120, 132));
-    for (ULONG i = 0; i < DriveCount; i++) {
-        DRIVE *d = &Drives[i];
+                 KeHasBootOption("/NODISK") ? "Disk drivers are turned off by the boot menu option." : "No drives found.", SHADOW);
+    for (ULONG i = 0; i <= DriveCount; i++) {          /* the drives, then Control Panel */
         RECT r = TileRect(c, i);
-        BOOLEAN hot = w->Hot == (int)(EL_TILE + i), drop = Ex->DropHot == (int)(EL_TILE + i);
-        ShDrawSelection(s, r, Ex->CompSel == (int)(100 + i) || drop, hot);
-        if (drop) GdiRoundFrame(s, r, 2, ShColors.Accent);
-        GdiDrawImage(s, DriveIcon(d, TRUE), r.left + 6, r.top + 8, 255);
-        DriveName(d, b, sizeof(b));
-        FontDrawFit(s, Apxw.FontUi, r.left + 62, r.top + 18, b, RGB(20, 30, 44), r.right - r.left - 68);
-        if (d->Kind == DRIVE_KIND_FLOPPY && !d->Total) {
-            FontDraw(s, Apxw.FontSmall, r.left + 62, r.top + 40, "Double-click to open", RGB(110, 120, 132));
-        } else if (d->Empty) {
-            FontDraw(s, Apxw.FontSmall, r.left + 62, r.top + 40, d->Kind == DRIVE_KIND_CDROM ? "No disc" : "No disk", RGB(110, 120, 132));
-        } else if (d->Cd) {
-            ShFormatSize(t1, sizeof(t1), d->Total);
-            _snprintf(b, sizeof(b), "%s  \xC2\xB7  %s  \xC2\xB7  read-only", d->Fs, t1);
-            FontDraw(s, Apxw.FontSmall, r.left + 62, r.top + 40, b, RGB(110, 120, 132));
-        } else {
-            PaintCapacityBar(s, MakeRect(r.left + 62, r.top + 26, r.right - r.left - 74, 12), d->Total - d->Free, d->Total);
-            ShFormatSize(t1, sizeof(t1), d->Free);
-            ShFormatSize(t2, sizeof(t2), d->Total);
-            _snprintf(b, sizeof(b), "%s free of %s  \xC2\xB7  %s", t1, t2, d->Fs);
-            FontDraw(s, Apxw.FontSmall, r.left + 62, r.top + 54, b, RGB(110, 120, 132));
-        }
+        BOOLEAN sel = Ex->CompSel == (int)(100 + i), drop = i < DriveCount && Ex->DropHot == (int)(EL_TILE + i);
+        PAPXIMAGE ic = i < DriveCount ? DriveIcon(&Drives[i], TRUE) : ShIcons.CPanel;
+        RECT ir = MakeRect(r.left + (r.right - r.left - 32) / 2, r.top + 6, 32, 32);
+        if (ic) GdiDrawImageScaled(s, ic, ir, 255);
+        if (sel || drop) for (LONG y = ir.top; y < ir.bottom; y++) for (LONG x = ir.left + (y & 1); x < ir.right; x += 2) GdiFillRect(s, MakeRect(x, y, 1, 1), RGB(10, 36, 106));
+        if (i < DriveCount) DriveName(&Drives[i], b, sizeof(b)); else strcpy(b, "Control Panel");
+        LONG tw = MIN(FontMeasure(Apxw.FontUi, b), r.right - r.left - 4);
+        if (sel || drop) GdiFillRect(s, MakeRect(r.left + (r.right - r.left - tw) / 2 - 2, r.top + 42, tw + 4, tw < r.right - r.left - 8 ? 17 : 32), RGB(10, 36, 106));
+        IconLabel(s, r, r.top + 55, b, sel || drop ? RGB(255, 255, 255) : RGB(0, 0, 0));
+        (void)w; (void)t1;
     }
     if (BlankCount) {
         RECT first = BlankTileRect(c, 0);
@@ -1077,8 +1342,8 @@ static VOID PaintComputer(PSHWINDOW w, PSURFACE s, RECT c)
     }
     for (ULONG i = 0; i < BlankCount; i++) {
         RECT r = BlankTileRect(c, i);
-        GdiRoundRect(s, r, 3, RGB(255, 251, 238), RGB(253, 244, 220));
-        GdiRoundFrame(s, r, 3, RGB(230, 200, 130));
+        GdiFillRect(s, r, RGB(255, 255, 225));
+        Edge(s, r, RGB(0, 0, 0), RGB(0, 0, 0));
         GdiDrawImage(s, ShIcons.Hdd, r.left + 8, r.top + 10, 255);
         ShFormatSize(t1, sizeof(t1), Blank[i].SizeBytes);
         _snprintf(b, sizeof(b), "Disk %u  \xC2\xB7  %s  \xC2\xB7  %s", Blank[i].Number, Blank[i].Model, t1);
@@ -1129,21 +1394,27 @@ static VOID PaintItems(PSHWINDOW w, PSURFACE s, RECT c)
     LONG xName = ct.left + 8, xDate = ct.left + width - colSize - colType - colDate;
     LONG xType = xDate + colDate, xSize = xType + colType;
     if (Ex->View == VIEW_DETAILS) {
-        GdiGradientRect(s, MakeRect(ct.left, ct.top, ct.right - ct.left, HDR_H), RGB(255, 255, 255), RGB(242, 245, 249));
-        GdiFillRect(s, MakeRect(ct.left, ct.top + HDR_H - 1, ct.right - ct.left, 1), RGB(222, 228, 236));
-        FontDraw(s, Ex->SortBy == SORT_NAME ? Apxw.FontUiBold : Apxw.FontUi, xName + 22, ct.top + 15, "Name", RGB(76, 96, 122));
-        if (colDate) FontDraw(s, Ex->SortBy == SORT_DATE ? Apxw.FontUiBold : Apxw.FontUi, xDate, ct.top + 15, "Date modified", RGB(76, 96, 122));
-        if (colType) FontDraw(s, Ex->SortBy == SORT_TYPE ? Apxw.FontUiBold : Apxw.FontUi, xType, ct.top + 15, "Type", RGB(76, 96, 122));
-        FontDraw(s, Ex->SortBy == SORT_SIZE ? Apxw.FontUiBold : Apxw.FontUi, xSize, ct.top + 15, "Size", RGB(76, 96, 122));
-        if (colDate) GdiFillRect(s, MakeRect(xDate - 6, ct.top + 4, 1, HDR_H - 8), RGB(222, 228, 236));
-        if (colType) GdiFillRect(s, MakeRect(xType - 6, ct.top + 4, 1, HDR_H - 8), RGB(222, 228, 236));
-        GdiFillRect(s, MakeRect(xSize - 6, ct.top + 4, 1, HDR_H - 8), RGB(222, 228, 236));
+        LONG cuts[5] = { ct.left, colDate ? xDate - 6 : colType ? xType - 6 : xSize - 6, colType ? xType - 6 : xSize - 6, xSize - 6, ct.right };
+        for (int k = 0; k < 4; k++) if (cuts[k + 1] > cuts[k]) { RECT hb = MakeRect(cuts[k], ct.top, cuts[k + 1] - cuts[k], HDR_H); GdiFillRect(s, hb, FACE); Edge(s, hb, RGB(255, 255, 255), SHADOW); }
+        FontDraw(s, Ex->SortBy == SORT_NAME ? Apxw.FontUiBold : Apxw.FontUi, xName + 22, ct.top + 15, "Name", RGB(0, 0, 0));
+        if (colDate) FontDraw(s, Ex->SortBy == SORT_DATE ? Apxw.FontUiBold : Apxw.FontUi, xDate, ct.top + 15, "Date modified", RGB(0, 0, 0));
+        if (colType) FontDraw(s, Ex->SortBy == SORT_TYPE ? Apxw.FontUiBold : Apxw.FontUi, xType, ct.top + 15, "Type", RGB(0, 0, 0));
+        FontDraw(s, Ex->SortBy == SORT_SIZE ? Apxw.FontUiBold : Apxw.FontUi, xSize, ct.top + 15, "Size", RGB(0, 0, 0));
+
     }
     RECT clip = s->Clip, lc;
     IntersectRect(&lc, &clip, &(RECT){ ct.left, ListTop(c), ct.right, ct.bottom });
     GdiSetClip(s, &lc);
-    if (!Ex->Count)
-        FontDraw(s, Apxw.FontUi, xName + 22, ListTop(c) + 24, "This folder is empty.", RGB(130, 140, 152));
+    if (!Ex->Count && Ex->SysHidden && !WebView(c)) {
+        /* no Web View to say so: the content area tells */
+        LONG y = ShDrawWrapped(s, Apxw.FontUiBold, ct.left + 20, ListTop(c) + 30, ct.right - ct.left - 40, "These files are hidden.", RGB(0, 0, 0), 2) + 8;
+        y = ShDrawWrapped(s, Apxw.FontUi, ct.left + 20, y, ct.right - ct.left - 40, "This folder contains files that keep your system working properly. "
+                          "You should not modify its contents.", RGB(0, 0, 0), 4) + 14;
+        LONG lw = FontDraw(s, Apxw.FontUi, ct.left + 20, y, "Show Files", w->Hot == EL_SHOWFILES ? RGB(255, 0, 0) : RGB(0, 0, 255));
+        GdiFillRect(s, MakeRect(ct.left + 20, y + 2, lw, 1), w->Hot == EL_SHOWFILES ? RGB(255, 0, 0) : RGB(0, 0, 255));
+        Ex->LinkRect = MakeRect(ct.left + 18, y - 14, lw + 4, 20);
+    } else if (!Ex->Count && !Ex->SysHidden)
+        FontDraw(s, Apxw.FontUi, xName + 22, ListTop(c) + 24, "This folder is empty.", SHADOW);
     LONG rows = VisibleRows(c), cols = Ex->View == VIEW_DETAILS ? 1 : GridCols(c);
     CHAR b[64];
     for (LONG i = Ex->Scroll * cols; i < (LONG)Ex->Count && i < (Ex->Scroll + rows + 1) * cols; i++) {
@@ -1155,7 +1426,7 @@ static VOID PaintItems(PSHWINDOW w, PSURFACE s, RECT c)
         else if (i == Ex->Selected && !sel) GdiRoundFrame(s, r, 2, ShMix(ShColors.Accent, RGB(255, 255, 255), 120));
         WCHAR full[260];
         EntryPath((ULONG)i, full, ARRAYSIZE(full));
-        ULONG alpha = ShFileClipboardIsCut(full) ? 110 : 255;   /* cut items look faded */
+        ULONG alpha = ShFileClipboardIsCut(full) || (e->Attr & FILE_ATTRIBUTE_HIDDEN) ? 110 : 255;   /* cut and hidden items look faded */
         if (Ex->View == VIEW_DETAILS) {
             RECT ir = MakeRect(xName, r.top + 3, 16, 16);
             GdiDrawImage(s, IconFor(e, FALSE), xName, r.top + 3, alpha);
@@ -1199,7 +1470,10 @@ static VOID PaintItems(PSHWINDOW w, PSURFACE s, RECT c)
         LONG trackH = ct.bottom - ListTop(c) - 4;
         LONG thumbH = MAX(24, trackH * rows / total);
         LONG thumbY = ListTop(c) + 2 + (trackH - thumbH) * Ex->Scroll / MAX(1, total - rows);
-        GdiRoundRect(s, MakeRect(ct.right - 7, thumbY, 5, thumbH), 2, RGB(190, 200, 214), RGB(170, 182, 198));
+        GdiFillRect(s, MakeRect(ct.right - 17, ListTop(c), 17, ct.bottom - ListTop(c)), RGB(236, 233, 216));
+        RECT th = MakeRect(ct.right - 17, thumbY, 17, thumbH);
+        GdiFillRect(s, th, FACE);
+        Edge(s, th, RGB(255, 255, 255), DARK);
     }
     GdiSetClip(s, &clip);
 }
@@ -1267,27 +1541,46 @@ static VOID PaintDetails(PSHWINDOW w, PSURFACE s, RECT c)
 
 static VOID PaintStatus(PSHWINDOW w, PSURFACE s, RECT c)
 {
+    /* Windows 2000's: sunken panes - the objects, their size, the zone */
     UNREFERENCED_PARAMETER(w);
     RECT st = StatusRect(c);
-    GdiGradientRect(s, st, RGB(233, 240, 248), RGB(220, 229, 240));
-    GdiFillRect(s, MakeRect(st.left, st.top, st.right - st.left, 1), RGB(196, 212, 230));
-    CHAR b[96];
+    GdiFillRect(s, st, FACE);
+    CHAR b[96], sz[40] = "";
     PCSTR left = b;
     ULONG nsel = SelCount();
     if (Ex->Status[0] && ShTicks() < Ex->StatusUntil) left = Ex->Status;
-    else if (!Ex->CurPath[0]) _snprintf(b, sizeof(b), "%u drive%s", DriveCount, DriveCount == 1 ? "" : "s");
-    else if (nsel) _snprintf(b, sizeof(b), "%u item%s  \xC2\xB7  %u selected", Ex->Count, Ex->Count == 1 ? "" : "s", nsel);
-    else _snprintf(b, sizeof(b), "%u item%s", Ex->Count, Ex->Count == 1 ? "" : "s");
-    LONG rw = Ex->CurVolumeInfo[0] ? FontMeasure(Apxw.FontSmall, Ex->CurVolumeInfo) : 0;
-    FontDrawFit(s, Apxw.FontSmall, st.left + 10, st.top + 15, left, RGB(60, 74, 92), st.right - st.left - rw - 30);
-    if (rw) FontDraw(s, Apxw.FontSmall, st.right - rw - 10, st.top + 15, Ex->CurVolumeInfo, RGB(90, 104, 122));
+    else if (!Ex->CurPath[0]) _snprintf(b, sizeof(b), "%u object(s)", DriveCount + 1);
+    else if (nsel) _snprintf(b, sizeof(b), "%u object(s) selected", nsel);
+    else if (Ex->SysHidden || Ex->HiddenCount) _snprintf(b, sizeof(b), "%u object(s) (plus %u hidden)", Ex->Count, Ex->SysHidden + Ex->HiddenCount);
+    else _snprintf(b, sizeof(b), "%u object(s)", Ex->Count);
+    if (Ex->CurPath[0]) {
+        ULONGLONG total = 0;
+        for (ULONG i = 0; i < Ex->Count; i++) if ((!nsel || Ex->Entries[i].Sel) && !IsDir(&Ex->Entries[i])) total += Ex->Entries[i].Size;
+        ShFormatSize(sz, sizeof(sz), total);
+    }
+    LONG zoneW = 140, sizeW = 100;
+    RECT p1 = MakeRect(st.left + 2, st.top + 3, st.right - st.left - zoneW - sizeW - 18, STATUS_H - 5);
+    RECT p2 = MakeRect(p1.right + 2, p1.top, sizeW, p1.bottom - p1.top);
+    RECT p3 = MakeRect(p2.right + 2, p1.top, zoneW, p1.bottom - p1.top);
+    Edge(s, p1, SHADOW, RGB(255, 255, 255)); Edge(s, p2, SHADOW, RGB(255, 255, 255)); Edge(s, p3, SHADOW, RGB(255, 255, 255));
+    FontDrawFit(s, Apxw.FontUi, p1.left + 4, p1.top + 13, left, RGB(0, 0, 0), p1.right - p1.left - 8);
+    if (sz[0]) FontDraw(s, Apxw.FontUi, p2.left + 4, p2.top + 13, sz, RGB(0, 0, 0));
+    if (ShIcons.Pc16) GdiDrawImage(s, ShIcons.Pc16, p3.left + 3, p3.top, 255);
+    FontDraw(s, Apxw.FontUi, p3.left + 23, p3.top + 13, "My Computer", RGB(0, 0, 0));
+    /* the size grip */
+    for (int k = 0; k < 3; k++) for (int j = 0; j <= k; j++) {
+        GdiFillRect(s, MakeRect(st.right - 4 - (k - j) * 4, st.bottom - 4 - j * 4, 2, 2), SHADOW);
+        GdiFillRect(s, MakeRect(st.right - 3 - (k - j) * 4, st.bottom - 3 - j * 4, 1, 1), RGB(255, 255, 255));
+    }
 }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     Ex = Of(w);
     PaintCmdBar(w, s, c);
-    PaintNav(w, s, c);
+    if (Ex->Folders) PaintNav(w, s, c);
+    else if (WebView(c)) PaintWebView(w, s, c);
+    if (LeftW(c)) GdiFillRect(s, MakeRect(c.left + LeftW(c), c.top + CMD_H, 4, c.bottom - STATUS_H - c.top - CMD_H), FACE);   /* the splitter */
     RECT clip = s->Clip, cc, ct = ContentRect(c);
     IntersectRect(&cc, &clip, &ct);
     GdiSetClip(s, &cc);
@@ -1295,8 +1588,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     if (Ex->CurPath[0]) PaintItems(w, s, c);
     else PaintComputer(w, s, c);
     GdiSetClip(s, &clip);
-    PaintDetails(w, s, c);
+    Sunken2(s, ct);
     PaintStatus(w, s, c);
+    (void)PaintDetails; (void)PaintCapacityBar; (void)SectionTitle; (void)UFolderTileRect;
 }
 
 /* ------------------------------------------------------------ input */
@@ -1319,23 +1613,30 @@ static int ItemAt(RECT c, LONG x, LONG y)
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     Ex = Of(w);
-    if (Ex->InZip) { RECT r = CmdButton(c, EL_EXTRACTALL); if (PtInRect(&r, x, y)) return EL_EXTRACTALL; }
-    for (int id = EL_BACK; id <= EL_VIEW; id++) {
-        if (Ex->InZip && (id == EL_NEWFOLDER || id == EL_NEWFILE)) continue;
-        RECT r = CmdButton(c, id);
-        if (PtInRect(&r, x, y)) return id;
+    RECT r;
+    for (int i = 0; i < 6; i++) { r = MenuRect(c, i); if (PtInRect(&r, x, y)) return EL_MENU + i; }
+    for (ULONG i = 0; i < ARRAYSIZE(Tools); i++) {
+        int id = Tools[i].Id;
+        if (!id || (id == EL_EXTRACTALL && !Ex->InZip)) continue;
+        r = CmdButton(c, id);
+        if (PtInRect(&r, x, y)) return ToolEnabled(id) ? id : 0;
     }
+    r = AddressRect(c); if (PtInRect(&r, x, y)) return EL_ADDRESS;
+    r = GoRect(c); if (PtInRect(&r, x, y)) return EL_GO;
+    if (Ex->LinkRect.right > Ex->LinkRect.left && PtInRect(&Ex->LinkRect, x, y)) return EL_SHOWFILES;
     RECT nv = NavRect(c);
-    if (PtInRect(&nv, x, y)) {
-        for (ULONG i = 0; i < NavCount(); i++) { RECT r = NavItemRect(c, i); if (PtInRect(&r, x, y)) return EL_NAV + (int)i; }
+    if (Ex->Folders && PtInRect(&nv, x, y)) {
+        r = FoldersCloseRect(c); if (PtInRect(&r, x, y)) return EL_FOLDERSX;
+        for (ULONG i = 0; i < NavCount(); i++) { r = NavItemRect(c, i); if (PtInRect(&r, x, y)) return EL_NAV + (int)i; }
         return 0;
     }
+    if (PtInRect(&nv, x, y)) return 0;
     RECT ct = ContentRect(c);
     if (!PtInRect(&ct, x, y)) return 0;
     if (!Ex->CurPath[0]) {
         for (ULONG i = 0; i < BlankCount; i++) { RECT r = InitButtonRect(c, i); if (PtInRect(&r, x, y)) return EL_INIT + (int)i; }
         for (ULONG i = 0; UserOk && i < UF_COUNT; i++) { RECT r = UFolderTileRect(c, i); if (PtInRect(&r, x, y)) return EL_UFOLDER + (int)i; }
-        for (ULONG i = 0; i < DriveCount; i++) { RECT r = TileRect(c, i); if (PtInRect(&r, x, y)) return EL_TILE + (int)i; }
+        for (ULONG i = 0; i <= DriveCount; i++) { RECT r = TileRect(c, i); if (PtInRect(&r, x, y)) return EL_TILE + (int)i; }
         return EL_CONTENT;
     }
     int i = ItemAt(c, x, y);
@@ -1361,12 +1662,233 @@ static VOID OpenNav(ULONG i)
     else if (dv >= 0 && (ULONG)dv < DriveCount) { WCHAR root[] = L"X:\\"; root[0] = Drives[dv].Letter; Navigate(root, TRUE); }
 }
 
+/* ------------------------------------------------------------ Folder Options (Tools menu) */
+/* Windows 2000's View page: hidden files and folders, the protected operating system files, the full path */
+static SHWINDOW FolderOptsWindow;
+static BOOLEAN OptHidden, OptSuper, OptFullPath;
+enum { FO_HIDE = EL_FIRST, FO_SHOW, FO_SUPER, FO_FULL, FO_OK, FO_CANCEL, FO_APPLY };
+VOID ExplorerRefresh(VOID);
+
+static RECT FoRow(RECT c, int i) { return MakeRect(c.left + 30, c.top + 64 + i * 26, c.right - c.left - 60, 22); }
+static RECT FoBtn(RECT c, int i) { return MakeRect(c.right - 3 * 84 - 10 + i * 84, c.bottom - 36, 76, 24); }
+
+static VOID FoRadio(PSURFACE s, LONG x, LONG y, BOOLEAN On)
+{
+    GdiRoundRect(s, MakeRect(x, y, 12, 12), 6, RGB(255, 255, 255), RGB(255, 255, 255));
+    GdiRoundFrame(s, MakeRect(x, y, 12, 12), 6, SHADOW);
+    if (On) GdiRoundRect(s, MakeRect(x + 4, y + 4, 4, 4), 2, RGB(0, 0, 0), RGB(0, 0, 0));
+}
+
+static VOID FoPaint(PSHWINDOW w, PSURFACE s, RECT c)
+{
+    GdiFillRect(s, c, FACE);
+    /* a page in a tab control: "View" */
+    RECT pg = MakeRect(c.left + 8, c.top + 30, c.right - c.left - 16, c.bottom - c.top - 78);
+    Edge(s, pg, RGB(255, 255, 255), DARK);
+    RECT tab = MakeRect(c.left + 10, c.top + 8, 50, 23);
+    GdiFillRect(s, tab, FACE);
+    GdiFillRect(s, MakeRect(tab.left, tab.top, tab.right - tab.left, 1), RGB(255, 255, 255));
+    GdiFillRect(s, MakeRect(tab.left, tab.top, 1, tab.bottom - tab.top), RGB(255, 255, 255));
+    GdiFillRect(s, MakeRect(tab.right - 1, tab.top + 1, 1, tab.bottom - tab.top - 1), DARK);
+    FontDraw(s, Apxw.FontUi, tab.left + 12, tab.top + 16, "View", RGB(0, 0, 0));
+    FontDraw(s, Apxw.FontUi, c.left + 20, c.top + 52, "Advanced settings:", RGB(0, 0, 0));
+    RECT r = FoRow(c, 0);
+    FontDraw(s, Apxw.FontUi, r.left, r.top + 15, "Hidden files and folders", RGB(0, 0, 0));
+    r = FoRow(c, 1); FoRadio(s, r.left + 18, r.top + 5, !OptHidden); FontDraw(s, Apxw.FontUi, r.left + 38, r.top + 15, "Do not show hidden files and folders", RGB(0, 0, 0));
+    r = FoRow(c, 2); FoRadio(s, r.left + 18, r.top + 5, OptHidden); FontDraw(s, Apxw.FontUi, r.left + 38, r.top + 15, "Show hidden files and folders", RGB(0, 0, 0));
+    r = FoRow(c, 3); ShDrawCheckbox(s, r.left, r.top + 4, OptSuper, w->Hot == FO_SUPER); FontDraw(s, Apxw.FontUi, r.left + 20, r.top + 15, "Hide protected operating system files (Recommended)", RGB(0, 0, 0));
+    r = FoRow(c, 4); ShDrawCheckbox(s, r.left, r.top + 4, OptFullPath, w->Hot == FO_FULL); FontDraw(s, Apxw.FontUi, r.left + 20, r.top + 15, "Display the full path in the title bar", RGB(0, 0, 0));
+    static const PCSTR names[3] = { "OK", "Cancel", "Apply" };
+    for (int i = 0; i < 3; i++) ShDrawButton(s, FoBtn(c, i), names[i], w->Hot == FO_OK + i, w->Pressed == FO_OK + i);
+}
+
+static int FoHitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
+{
+    UNREFERENCED_PARAMETER(w);
+    RECT r;
+    r = FoRow(c, 1); if (PtInRect(&r, x, y)) return FO_HIDE;
+    r = FoRow(c, 2); if (PtInRect(&r, x, y)) return FO_SHOW;
+    r = FoRow(c, 3); if (PtInRect(&r, x, y)) return FO_SUPER;
+    r = FoRow(c, 4); if (PtInRect(&r, x, y)) return FO_FULL;
+    for (int i = 0; i < 3; i++) { r = FoBtn(c, i); if (PtInRect(&r, x, y)) return FO_OK + i; }
+    return 0;
+}
+
+static VOID FoApply(VOID)
+{
+    ShShowHiddenFiles = OptHidden;
+    ShShowSuperHidden = !OptSuper;
+    ShFullPathTitle = OptFullPath;
+    ShSaveSettings();
+    ExplorerRefresh();
+}
+
+static VOID FoSuperAnswer(PVOID Ctx, int Button)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (Button == 0) { OptSuper = FALSE; ShInvalidateWindow(&FolderOptsWindow); }
+}
+
+static VOID FoClick(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
+{
+    UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
+    if (id == FO_HIDE || id == FO_SHOW) OptHidden = id == FO_SHOW;
+    else if (id == FO_FULL) OptFullPath = !OptFullPath;
+    else if (id == FO_SUPER) {
+        if (!OptSuper) OptSuper = TRUE;
+        else {                                          /* Windows 2000 asks first */
+            static PCSTR const yn[] = { "Yes", "No" };
+            ShMessageBox(w, "Warning", "You have chosen to display protected operating system files (files labeled System and Hidden) "
+                         "in Apex Explorer. These files are required to start and run Apex99. Deleting or editing them can make your "
+                         "computer inoperable.\n\nAre you sure you want to display these files?", MB_ICON_WARNING, yn, 2, 1, 1, FoSuperAnswer, NULL);
+        }
+    }
+    else if (id == FO_OK) { FoApply(); ShCloseWindow(w); return; }
+    else if (id == FO_CANCEL) { ShCloseWindow(w); return; }
+    else if (id == FO_APPLY) FoApply();
+    ShInvalidateWindow(w);
+}
+
+static VOID FolderOptionsOpen(VOID)
+{
+    SHWINDOW *w = &FolderOptsWindow;
+    static BOOLEAN ready;
+    if (!ready) {
+        ready = TRUE;
+        w->Title = "Folder Options";
+        w->Icon = ShIcons.Folder;
+        w->Dialog = TRUE;
+        w->FixedSize = TRUE;
+        w->Paint = FoPaint;
+        w->HitTest = FoHitTest;
+        w->Click = FoClick;
+        ShRegisterWindow(w);
+    }
+    if (!w->Open) {
+        OptHidden = ShShowHiddenFiles;
+        OptSuper = !ShShowSuperHidden;
+        OptFullPath = ShFullPathTitle;
+        RECT wa = ShWorkArea();
+        w->Rect = MakeRect(wa.left + (wa.right - wa.left - 420) / 2, wa.top + (wa.bottom - wa.top - 330) / 2, 420, 330);
+    }
+    ShOpenWindow(w);
+}
+
+/* the Address bar's Enter or Go: a folder, a drive or "My Computer" */
+static VOID GoAddress(VOID)
+{
+    CHAR *t = Ex->Addr.Text;
+    while (*t == ' ') t++;
+    SIZE_T n = strlen(t);
+    while (n && t[n - 1] == ' ') t[--n] = 0;
+    Ex->AddrEditing = FALSE;
+    if (!n || !_stricmp(t, "My Computer") || !_stricmp(t, "Computer")) { Navigate(L"", TRUE); return; }
+    WCHAR p[260];
+    ULONG k = ShUtf8ToUtf16(p, 259, t, (ULONG)n);
+    p[k] = 0;
+    if (k == 2 && p[1] == ':') { p[2] = '\\'; p[3] = 0; }
+    if (k > 3 && p[k - 1] == '\\') p[k - 1] = 0;
+    HANDLE h;
+    if (NT_SUCCESS(ZwOpenFile(&h, p, FILE_DIRECTORY_FILE))) { ZwClose(h); Navigate(p, TRUE); return; }
+    CHAR m[360];
+    _snprintf(m, sizeof(m), "Apex99 cannot find '%s'. Make sure the path or Internet address is correct.", t);
+    ShErrorBox(Ex->W, t, m);
+}
+
+enum { CM_OPEN = 1, CM_RENAME, CM_DELETE, CM_NEWFOLDER, CM_NEWFILE, CM_REFRESH, CM_UP, CM_NOTEPAD, CM_CUT, CM_COPY,
+       CM_PASTE, CM_PROPERTIES, CM_DRIVEPROPS, CM_FILEPROPS, CM_VIEW_ICONS, CM_VIEW_DETAILS, CM_SORT_NAME, CM_SORT_DATE, CM_SORT_TYPE,
+       CM_SORT_SIZE, CM_SELECTALL, CM_SHORTCUT, CM_OPENUF, CM_NEWWINDOW, CM_EXTRACTALL, CM_EXTRACTHERE, CM_SENDZIP, CM_APEXZIP,
+       CM_ZIPEXTRACTSEL };
+enum { CM_FOLDERSBAR = 100, CM_GOBACK, CM_GOFWD, CM_GOCOMPUTER, CM_CLOSE, CM_FOLDEROPTS, CM_ABOUT, CM_INVERT, CM_FAV };
+static VOID ShowMenuBar(PSHWINDOW w, RECT c, int i)
+{
+    static SH_MENU_ITEM m[16], newm[3], arr[4], gom[4], viewm2[1];
+    ULONG k = 0;
+    BOOLEAN inFolder = Ex->CurPath[0] != 0, one = inFolder && SelCount() == 1, sel = inFolder && SelCount() > 0;
+    newm[0] = (SH_MENU_ITEM){ "Folder", CM_NEWFOLDER };
+    newm[1] = (SH_MENU_ITEM){ NULL, 0 };
+    newm[2] = (SH_MENU_ITEM){ "Text Document", CM_NEWFILE };
+    switch (i) {
+    case 0:                                                     /* File */
+        m[k++] = (SH_MENU_ITEM){ "New", 0, !inFolder || Ex->InZip, .Sub = newm, .SubCount = 3 };
+        m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "Delete", CM_DELETE, !sel };
+        m[k++] = (SH_MENU_ITEM){ "Rename", CM_RENAME, !one || Ex->InZip };
+        m[k++] = (SH_MENU_ITEM){ "Properties", one ? CM_FILEPROPS : CM_PROPERTIES, !inFolder };
+        m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "Close", CM_CLOSE };
+        break;
+    case 1:                                                     /* Edit */
+        m[k++] = (SH_MENU_ITEM){ "Cut\tCtrl+X", CM_CUT, !sel || Ex->InZip };
+        m[k++] = (SH_MENU_ITEM){ "Copy\tCtrl+C", CM_COPY, !sel };
+        m[k++] = (SH_MENU_ITEM){ "Paste\tCtrl+V", CM_PASTE, !inFolder || !ShFileClipboardHas() };
+        m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "Select All\tCtrl+A", CM_SELECTALL, !inFolder || !Ex->Count };
+        m[k++] = (SH_MENU_ITEM){ "Invert Selection", CM_INVERT, !inFolder || !Ex->Count };
+        break;
+    case 2:                                                     /* View */
+        static const PCSTR sorts[] = { "by Name", "by Date", "by Type", "by Size" };
+        static const int sortc[] = { CM_SORT_NAME, CM_SORT_DATE, CM_SORT_TYPE, CM_SORT_SIZE };
+        for (int j = 0; j < 4; j++) arr[j] = (SH_MENU_ITEM){ sorts[j], sortc[j], FALSE, Ex->SortBy == (ULONG)j, .Radio = TRUE };
+        gom[0] = (SH_MENU_ITEM){ "Back\tAlt+Left Arrow", CM_GOBACK, !Ex->HistoryCount };
+        gom[1] = (SH_MENU_ITEM){ "Forward\tAlt+Right Arrow", CM_GOFWD, !Ex->FwdCount };
+        gom[2] = (SH_MENU_ITEM){ "Up One Level", CM_UP, !inFolder };
+        gom[3] = (SH_MENU_ITEM){ "My Computer", CM_GOCOMPUTER };
+        viewm2[0] = (SH_MENU_ITEM){ "Folders", CM_FOLDERSBAR, FALSE, Ex->Folders };
+        m[k++] = (SH_MENU_ITEM){ "Explorer Bar", 0, .Sub = viewm2, .SubCount = 1 };
+        m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "Large Icons", CM_VIEW_ICONS, !inFolder, Ex->View == VIEW_ICONS, .Radio = TRUE };
+        m[k++] = (SH_MENU_ITEM){ "Details", CM_VIEW_DETAILS, !inFolder, Ex->View == VIEW_DETAILS, .Radio = TRUE };
+        m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "Arrange Icons", 0, !inFolder, .Sub = arr, .SubCount = 4 };
+        m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "Go To", 0, .Sub = gom, .SubCount = 4 };
+        m[k++] = (SH_MENU_ITEM){ "Refresh\tF5", CM_REFRESH };
+        break;
+    case 3:                                                     /* Favorites: the user's folders */
+        for (ULONG j = 0; j < UF_COUNT && UserOk; j++) m[k++] = (SH_MENU_ITEM){ UserFolderTitles[j], CM_FAV + (int)j };
+        if (UserOk) m[k++] = (SH_MENU_ITEM){ NULL, 0 };
+        m[k++] = (SH_MENU_ITEM){ "My Computer", CM_GOCOMPUTER };
+        break;
+    case 4:                                                     /* Tools */
+        m[k++] = (SH_MENU_ITEM){ "Folder Options...", CM_FOLDEROPTS };
+        break;
+    default:                                                    /* Help */
+        m[k++] = (SH_MENU_ITEM){ "About Apex99", CM_ABOUT };
+        break;
+    }
+    RECT r = MenuRect(c, i);
+    ShShowPopupMenu(w, m, k, r.left, r.bottom + 1);
+}
+
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     Ex = Of(w);
     UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y);
     if (Ex->Renaming && id != EL_ITEM + Ex->Selected) CommitRename();
-    if (id == EL_BACK) GoBack();
+    if (Ex->AddrEditing && id != EL_ADDRESS && id != EL_GO) Ex->AddrEditing = FALSE;
+    if (id >= EL_MENU && id < EL_MENU + 6) { ShowMenuBar(w, ShClientRect(w), id - EL_MENU); return; }
+    if (id == EL_FWD) GoForward();
+    else if (id == EL_FOLDERS || id == EL_FOLDERSX) Ex->Folders = id == EL_FOLDERS ? !Ex->Folders : FALSE;
+    else if (id == EL_CUT) ClipSelected(TRUE);
+    else if (id == EL_COPY) ClipSelected(FALSE);
+    else if (id == EL_PASTE) Paste();
+    else if (id == EL_SHOWFILES) { Ex->ShowSys = TRUE; Reload(); }
+    else if (id == EL_ADDRESS) {
+        if (!Ex->AddrEditing) {
+            CHAR b[260];
+            if (!Ex->CurPath[0]) strcpy(b, "My Computer");
+            else ShUtf16ToUtf8(b, sizeof(b), Ex->CurPath, (ULONG)wcslen(Ex->CurPath));
+            ShEditSet(&Ex->Addr, b, TRUE);
+            Ex->AddrEditing = TRUE;
+        }
+    }
+    else if (id == EL_GO) { if (Ex->AddrEditing) GoAddress(); }
+    else if (id == EL_TILE + (int)DriveCount && !Ex->CurPath[0]) {     /* Control Panel */
+        Ex->CompSel = 100 + (int)DriveCount;
+        if (Dbl) ShOpenWindow(&ControlPanelWindow);
+    }
+    else if (id == EL_BACK) GoBack();
     else if (id == EL_UP) GoUp();
     else if (id == EL_EXTRACTALL && Ex->InZip) ShExtractAllPrompt(w, Ex->ZipFile);
     else if (id == EL_NEWFOLDER) CreateItem(TRUE);
@@ -1558,6 +2080,13 @@ static VOID MoveFocus(LONG To, BOOLEAN Extend)
 static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
     Ex = Of(w);
+    if (Ex->AddrEditing) {                                             /* typing in the Address bar */
+        if (k->Code == 0x1C) GoAddress();
+        else if (k->Code == 0x01 && !k->E0) Ex->AddrEditing = FALSE;
+        else ShEditKey(&Ex->Addr, k);
+        ShInvalidateWindow(w);
+        return;
+    }
     if (Ex->Renaming) {
         BOOLEAN typed = (k->Ch >= 32 && k->Ch < 127) || k->Ch == '\b';
         if (Ex->RenameSel && typed && k->Code != 0x1C) {
@@ -1618,6 +2147,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
         return;
     }
     if (k->Alt && k->E0 && k->Code == 0x4B) { GoBack(); ShInvalidateWindow(w); return; }   /* Alt+Left */
+    if (k->Alt && k->E0 && k->Code == 0x4D) { GoForward(); ShInvalidateWindow(w); return; }   /* Alt+Right */
     RECT c = ShClientRect(w);
     LONG cols = Ex->View == VIEW_DETAILS ? 1 : GridCols(c);
     LONG cur = Ex->Selected < 0 ? -1 : Ex->Selected;
@@ -1700,10 +2230,7 @@ static VOID Tick(PSHWINDOW w)
     }
 }
 
-enum { CM_OPEN = 1, CM_RENAME, CM_DELETE, CM_NEWFOLDER, CM_NEWFILE, CM_REFRESH, CM_UP, CM_NOTEPAD, CM_CUT, CM_COPY,
-       CM_PASTE, CM_PROPERTIES, CM_DRIVEPROPS, CM_FILEPROPS, CM_VIEW_ICONS, CM_VIEW_DETAILS, CM_SORT_NAME, CM_SORT_DATE, CM_SORT_TYPE,
-       CM_SORT_SIZE, CM_SELECTALL, CM_SHORTCUT, CM_OPENUF, CM_NEWWINDOW, CM_EXTRACTALL, CM_EXTRACTHERE, CM_SENDZIP, CM_APEXZIP,
-       CM_ZIPEXTRACTSEL };
+
 
 /* a Computer window to open: the first one if it's closed, else another closed one (a new window,
    like Windows opening a folder from the desktop or the Start menu); all in use: the first */
@@ -1725,7 +2252,7 @@ static EXPLORER *NewExplorer(VOID)
     e->Preview[0][0] = e->Preview[1][0] = e->Preview[2][0] = 0;
     e->View = Ex->View;
     e->SortBy = Ex->SortBy;
-    strcpy(e->TitleBuf, "Computer");
+    strcpy(e->TitleBuf, "My Computer");
     e->W->Title = e->TitleBuf;
     if (e != &Explorers[0]) {
         /* cascade it from the window it came from, like Windows */
@@ -1895,6 +2422,7 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
         if (Ex->CurPath[0] && !Ex->InZip && Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count) { WCHAR p[260]; EntryPath((ULONG)Ex->Selected, p, ARRAYSIZE(p)); ShShowFileProperties(p); }
         return;
     case CM_OPENUF: OpenUserFolder(Ex->MenuUf); break;
+    case CM_FAV: case CM_FAV + 1: case CM_FAV + 2: case CM_FAV + 3: case CM_FAV + 4: case CM_FAV + 5: OpenUserFolder(Cmd - CM_FAV); break;
     case CM_NEWWINDOW:
         if (Ex->Selected >= 0 && (ULONG)Ex->Selected < Ex->Count && IsDir(&Ex->Entries[Ex->Selected])) {
             WCHAR p[260];
@@ -1957,6 +2485,14 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     case CM_NEWFILE: CreateItem(FALSE); break;
     case CM_UP: GoUp(); break;
     case CM_REFRESH: Reload(); break;
+    case CM_FOLDERSBAR: Ex->Folders = !Ex->Folders; break;
+    case CM_GOBACK: GoBack(); break;
+    case CM_GOFWD: GoForward(); break;
+    case CM_GOCOMPUTER: Navigate(L"", TRUE); break;
+    case CM_CLOSE: ShRequestClose(w); return;
+    case CM_FOLDEROPTS: FolderOptionsOpen(); return;
+    case CM_ABOUT: ShOpenWindow(&ApxVerWindow); return;
+    case CM_INVERT: for (ULONG i = 0; i < Ex->Count; i++) Ex->Entries[i].Sel = !Ex->Entries[i].Sel; break;
     case CM_VIEW_ICONS: case CM_VIEW_DETAILS: Ex->View = Cmd == CM_VIEW_ICONS ? VIEW_ICONS : VIEW_DETAILS; Ex->Scroll = 0; EnsureVisible(); break;
     case CM_SORT_NAME: case CM_SORT_DATE: case CM_SORT_TYPE: case CM_SORT_SIZE: Ex->SortBy = (ULONG)(Cmd - CM_SORT_NAME); Reload(); break;
     default: break;
@@ -1988,7 +2524,7 @@ VOID ExplorerInitialize(VOID)
         e->BandRow = -1;
         e->MenuUf = -1;
         e->SeenGen = (ULONG)-1;
-        strcpy(e->TitleBuf, "Computer");
+        strcpy(e->TitleBuf, "My Computer");
         w->Title = e->TitleBuf;
         w->Icon = ShIcons.Pc;
         w->Rect = MakeRect(250, 52, 760, 540);

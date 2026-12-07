@@ -552,6 +552,9 @@ static VOID ShLoadSettingsFile(VOID)
             }
         }
         else if (!_stricmp(buf, "Animations")) ShAnimations = v != 0;
+        else if (!_stricmp(buf, "ShowHidden")) ShShowHiddenFiles = v != 0;
+        else if (!_stricmp(buf, "ShowSuperHidden")) ShShowSuperHidden = v != 0;
+        else if (!_stricmp(buf, "FullPathTitle")) ShFullPathTitle = v != 0;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
         else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
         else if (!_stricmp(buf, "Combine") && v <= TBC_NEVER) ShTaskbar.Combine = (UCHAR)v;
@@ -588,6 +591,8 @@ NTSTATUS ShSaveSettings(VOID)
         n += _snprintf(text + n, sizeof(text) - n, "Scale=%u\r\nColors=%u\r\n", ShDisplayScale, ShColorDepth);
         n += _snprintf(text + n, sizeof(text) - n, "Accelerate3D=%u\r\nAnimations=%u\r\nFollowWindow=%u\r\n",
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
+        n += _snprintf(text + n, sizeof(text) - n, "ShowHidden=%u\r\nShowSuperHidden=%u\r\nFullPathTitle=%u\r\n",
+                       ShShowHiddenFiles ? 1 : 0, ShShowSuperHidden ? 1 : 0, ShFullPathTitle ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n"
                        "NightLight=%u\r\nFocusAssist=%u\r\nDarkApps=%u\r\nGadgets=%u\r\nGadgetPos=%d,%d,%d,%d,%d,%d,%d,%d\r\nIconSet=%u\r\n",
                        ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs, ShExitStyle,
@@ -916,6 +921,7 @@ static BOOLEAN AnimCapture(PSHWINDOW w);
 static VOID AnimStart(PSHWINDOW w, int Kind);
 static PSHWINDOW AnimHide;                   /* the window the animation draws instead */
 BOOLEAN ShAnimations = TRUE;                 /* "Animate windows when opening, closing and minimizing" */
+BOOLEAN ShShowHiddenFiles, ShShowSuperHidden, ShFullPathTitle;   /* Apex99: Folder Options (explorer.c) */
 BOOLEAN ShAccelerate3d;                      /* the desktop on the host's GPU (experimental) */
 LONG ShPointerSpeed = 10;                     /* Mouse settings: 1-20 */
 BOOLEAN ShPointerPrecision = TRUE, ShSwapButtons;

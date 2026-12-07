@@ -1105,7 +1105,7 @@ static VOID InstallWork(VOID)
     DbgPrint("Setup: installing to %c: (disk 0 partition %u)%s\n", (CHAR)TargetLetter, part, Upgrade ? ", upgrade" : "");
 
     /* a new installation over an old one: keep the old as ApexOS.old, like Windows.old */
-    LetterPath(path, TargetLetter, L"Apex99");
+    LetterPath(path, TargetLetter, L"ApexOS");
     if (!Upgrade && DirExists(path)) {
         strcpy(Current, "Moving the old Apex99 to ApexOS.old");
         WCHAR name[16] = L"ApexOS.old", probe[32];
@@ -3172,7 +3172,7 @@ static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
     case TM_WELCOME:
         if (enter) { TmLicTop = 0; TmGo(TM_LICENSE); }
         else if (ch == 'R') { RepairText[0] = 0; OpenWizardAt(PG_REPAIR); }
-        else if (ch == 'T') { ShCloseWindow(&TextWindow); ShLeaveSetupMode(); }
+        else if (ch == 'T') { ShCloseWindow(&TextWindow); ShSetPointerHidden(FALSE); ShLeaveSetupMode(); }
         return;
     case TM_LICENSE:
         if (f8) { Accepted = TRUE; ScanDisks(); MeasureFeatures(); TmGo(FindInstalled() >= 0 ? TM_UPGRADE : TM_PART); CheckTarget(); }
@@ -3264,6 +3264,7 @@ static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
 static VOID TmTick(PSHWINDOW w)
 {
     UNREFERENCED_PARAMETER(w);
+    ShSetPointerHidden(TRUE);                   /* a text screen has no mouse pointer */
     if (!OpDone) return;
     OpDone = FALSE;
     int op = Op;
@@ -3320,6 +3321,7 @@ VOID SetupStartTextMode(VOID) { TextModeAt(TM_WELCOME); }
 static VOID OpenWizardAt(int P)
 {
     ShCloseWindow(&TextWindow);
+    ShSetPointerHidden(FALSE);
     FromText = TRUE;
     OpenAtPage = P;
     ShOpenWindow(&SetupWindow);
