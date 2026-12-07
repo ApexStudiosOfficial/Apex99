@@ -34,9 +34,11 @@ static CHAR TitleBuf[120];
 
 enum {
     MP_PLAY = EL_FIRST, MP_STOP, MP_PREV, MP_NEXT, MP_SHUFFLE, MP_REPEAT, MP_MUTE, MP_VOLUME, MP_SEEK, MP_ADD, MP_VIS,
+    MP_PAUSE, MP_REW, MP_FF, MP_MBAR,       /* + the menu bar's title */
     MP_ROW = 100,
 };
-enum { MC_PLAY = 1, MC_REMOVE, MC_BARS, MC_WAVE, MC_AMBIENCE };
+enum { MC_PLAY = 1, MC_REMOVE, MC_BARS, MC_WAVE, MC_AMBIENCE, MC_OPEN, MC_CLOSE, MC_SHUFFLE, MC_REPEAT, MC_PLAYPAUSE, MC_STOP,
+       MC_PREV, MC_NEXT, MC_MUTE, MC_ABOUT, MC_TRACK = 100 };
 
 static PDEVICE_OBJECT Wave(VOID) { return Apxw.WaveDevice; }
 
@@ -291,219 +293,214 @@ static VOID Skip(int Dir)
     PlayTrack(n);
 }
 
-/* ------------------------------------------------------------ layout */
-static RECT ListRect(RECT c) { return (RECT){ c.left, c.top + 40, c.left + LIST_W, c.bottom - CTRL_H }; }
-static RECT StageRect(RECT c) { return (RECT){ c.left + LIST_W, c.top, c.right, c.bottom - CTRL_H }; }
-static RECT VisRect(RECT c) { RECT s = StageRect(c); return (RECT){ s.left + 20, s.top + 170, s.right - 20, s.bottom - 16 }; }
-static RECT SeekRect(RECT c) { return (RECT){ c.left + 70, c.bottom - CTRL_H + 12, c.right - 70, c.bottom - CTRL_H + 18 }; }
+/* ------------------------------------------------------------ layout
+ * Apex99's Media Player looks like Windows Media Player 6.4: a menu bar (File, View, Play, Favorites, Go,
+ * Help), the black picture area (the visualization while music plays), the seek bar, the row of flat
+ * transport buttons with the mute button and the volume slider, the black Show panel with the clip's name
+ * and author, and a status bar. The playlist is the Go menu. */
+#define MENU_H   21
+#define SEEK_H   24
+#define BTN_H    30
+#define INFO_H   54
+#define STAT_H   22
+#define FACE     RGB(212, 208, 200)
+#define SHADOW   RGB(128, 128, 128)
+#define DARK     RGB(64, 64, 64)
+static const PCSTR MbNames[6] = { "File", "View", "Play", "Favorites", "Go", "Help" };
+static RECT MenuRect(RECT c, int i)
+{
+    LONG x = c.left + 3;
+    for (int k = 0; k < i; k++) x += FontMeasure(Apxw.FontUi, MbNames[k]) + 14;
+    return MakeRect(x, c.top + 1, FontMeasure(Apxw.FontUi, MbNames[i]) + 14, MENU_H - 2);
+}
+static RECT StageRect(RECT c) { return (RECT){ c.left + 4, c.top + MENU_H + 3, c.right - 4, c.bottom - STAT_H - INFO_H - BTN_H - SEEK_H - 2 }; }
+static RECT VisRect(RECT c) { return InflateRectR(StageRect(c), -2); }
+static RECT ListRect(RECT c) { UNREFERENCED_PARAMETER(c); return MakeRect(0, 0, 0, 0); }
+static RECT SeekRect(RECT c) { RECT st = StageRect(c); return (RECT){ c.left + 12, st.bottom + 10, c.right - 12, st.bottom + 14 }; }
 static RECT BtnRect(RECT c, int id)
 {
-    LONG cx = (c.left + c.right) / 2, y = c.bottom - CTRL_H + 28;
+    LONG y = StageRect(c).bottom + SEEK_H + 3, x = c.left + 6;
+    static const int order[] = { MP_PLAY, MP_PAUSE, MP_STOP, 0, MP_PREV, MP_REW, MP_FF, MP_NEXT };
+    for (ULONG i = 0; i < ARRAYSIZE(order); i++) {
+        if (order[i] == id && id) return MakeRect(x, y, 25, 23);
+        x += order[i] ? 25 : 8;
+    }
     switch (id) {
-    case MP_PLAY: return MakeRect(cx - 21, y - 2, 42, 42);
-    case MP_STOP: return MakeRect(cx - 104, y + 6, 28, 28);
-    case MP_PREV: return MakeRect(cx - 66, y + 6, 32, 28);
-    case MP_NEXT: return MakeRect(cx + 34, y + 6, 32, 28);
-    case MP_SHUFFLE: return MakeRect(c.left + 16, y + 8, 64, 24);
-    case MP_REPEAT: return MakeRect(c.left + 86, y + 8, 64, 24);
-    case MP_MUTE: return MakeRect(c.right - 170, y + 6, 28, 28);
-    case MP_VOLUME: return MakeRect(c.right - 136, y + 12, 110, 16);
+    case MP_MUTE: return MakeRect(c.right - 112, y, 25, 23);
+    case MP_VOLUME: return MakeRect(c.right - 84, y + 4, 74, 16);
     }
     return MakeRect(0, 0, 0, 0);
 }
-static RECT AddRect(RECT c) { return MakeRect(c.left + LIST_W - 98, c.top + 9, 86, 24); }
+static RECT AddRect(RECT c) { UNREFERENCED_PARAMETER(c); return MakeRect(0, 0, 0, 0); }
+static RECT InfoRect(RECT c) { RECT st = StageRect(c); LONG t = st.bottom + SEEK_H + BTN_H + 2; return (RECT){ c.left + 4, t, c.right - 4, t + INFO_H - 4 }; }
 
 /* ------------------------------------------------------------ painting */
-static VOID FormatTime(PCHAR Out, ULONG Secs) { _snprintf(Out, 16, "%u:%02u", Secs / 60, Secs % 60); }
+static VOID FormatTime(PCHAR Out, ULONG Secs) { _snprintf(Out, 16, "%02u:%02u", Secs / 60, Secs % 60); }
+static VOID Edge(PSURFACE s, RECT r, ULONG Tl, ULONG Br)
+{
+    GdiFillRect(s, MakeRect(r.left, r.top, r.right - r.left, 1), Tl);
+    GdiFillRect(s, MakeRect(r.left, r.top, 1, r.bottom - r.top), Tl);
+    GdiFillRect(s, MakeRect(r.left, r.bottom - 1, r.right - r.left, 1), Br);
+    GdiFillRect(s, MakeRect(r.right - 1, r.top, 1, r.bottom - r.top), Br);
+}
 
+/* the transport buttons' black pictures */
 static VOID Glyph(PSURFACE s, RECT r, int id, ULONG c)
 {
     LONG cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     switch (id) {
-    case MP_PLAY:
-        if (Playing && !Paused) { GdiFillRect(s, MakeRect(cx - 7, cy - 9, 5, 18), c); GdiFillRect(s, MakeRect(cx + 2, cy - 9, 5, 18), c); }
-        else for (LONG i = 0; i < 10; i++) GdiFillRect(s, MakeRect(cx - 5 + i, cy - 10 + i, 1, 20 - 2 * i), c);
-        break;
-    case MP_STOP: GdiFillRect(s, MakeRect(cx - 6, cy - 6, 12, 12), c); break;
-    case MP_PREV: case MP_NEXT: {                     /* two triangles and a bar */
-        LONG d = id == MP_NEXT ? 1 : -1;
+    case MP_PLAY: for (LONG i = 0; i < 6; i++) GdiFillRect(s, MakeRect(cx - 3 + i, cy - 6 + i, 1, 12 - 2 * i), c); break;
+    case MP_PAUSE: GdiFillRect(s, MakeRect(cx - 4, cy - 5, 3, 10), c); GdiFillRect(s, MakeRect(cx + 1, cy - 5, 3, 10), c); break;
+    case MP_STOP: GdiFillRect(s, MakeRect(cx - 4, cy - 4, 9, 9), c); break;
+    case MP_PREV: case MP_NEXT: case MP_REW: case MP_FF: {
+        LONG d = id == MP_NEXT || id == MP_FF ? 1 : -1;
         for (int k = 0; k < 2; k++)
-            for (LONG i = 0; i < 7; i++) {
-                LONG x = d > 0 ? cx - 8 + k * 7 + i : cx + 7 - k * 7 - i;
-                GdiFillRect(s, MakeRect(x, cy - 7 + i, 1, 14 - 2 * i), c);
+            for (LONG i = 0; i < 5; i++) {
+                LONG x = d > 0 ? cx - 6 + k * 5 + i : cx + 5 - k * 5 - i;
+                GdiFillRect(s, MakeRect(x, cy - 4 + i, 1, 9 - 2 * i), c);
             }
-        GdiFillRect(s, MakeRect(d > 0 ? cx + 6 : cx - 8, cy - 7, 2, 14), c);
+        if (id == MP_PREV) GdiFillRect(s, MakeRect(cx - 7, cy - 4, 2, 9), c);
+        if (id == MP_NEXT) GdiFillRect(s, MakeRect(cx + 6, cy - 4, 2, 9), c);
         break;
     }
     }
 }
 
-static VOID RoundButton(PSURFACE s, RECT r, int id, BOOLEAN Hot, BOOLEAN Big)
+static VOID FlatButton(PSURFACE s, RECT r, int id, BOOLEAN Hot, BOOLEAN Down, BOOLEAN En)
 {
-    LONG rad = (r.right - r.left) / 2;
-    if (Big) {
-        GdiSoftGlow(s, (r.left + r.right) / 2, (r.top + r.bottom) / 2, rad + 10, ARGB(Hot ? 110 : 60, 60, 160, 255));
-        GdiRoundRect(s, r, rad, Hot ? RGB(110, 190, 255) : RGB(70, 150, 240), Hot ? RGB(30, 90, 200) : RGB(20, 70, 170));
-        GdiRoundFrame(s, r, rad, ARGB(200, 200, 230, 255));
-        GdiRoundRect(s, MakeRect(r.left + 6, r.top + 3, r.right - r.left - 12, (r.bottom - r.top) / 2 - 2), rad, ARGB(90, 255, 255, 255), ARGB(10, 255, 255, 255));
-    } else if (Hot) GdiRoundRect(s, r, 6, ARGB(60, 255, 255, 255), ARGB(25, 255, 255, 255));
-    Glyph(s, r, id, RGB(235, 240, 250));
+    if (Down) Edge(s, r, SHADOW, RGB(255, 255, 255));
+    else if (Hot && En) Edge(s, r, RGB(255, 255, 255), SHADOW);
+    RECT g = r;
+    if (Down) { g.left++; g.top++; g.right++; g.bottom++; }
+    if (!En) { RECT e = g; e.left++; e.top++; e.right++; e.bottom++; Glyph(s, e, id, RGB(255, 255, 255)); }
+    Glyph(s, g, id, En ? RGB(0, 0, 0) : SHADOW);
 }
 
-static VOID Toggle(PSURFACE s, RECT r, PCSTR Text, BOOLEAN On, BOOLEAN Hot)
-{
-    GdiRoundRect(s, r, 4, On ? ARGB(150, 60, 150, 240) : ARGB(Hot ? 50 : 25, 255, 255, 255), On ? ARGB(150, 30, 100, 200) : ARGB(Hot ? 30 : 10, 255, 255, 255));
-    GdiRoundFrame(s, r, 4, ARGB(On ? 200 : 70, 160, 200, 255));
-    LONG w = FontMeasure(Apxw.FontSmall, Text);
-    FontDraw(s, Apxw.FontSmall, (r.left + r.right - w) / 2, r.top + 16, Text, On ? RGB(255, 255, 255) : RGB(180, 190, 205));
-}
-
-/* a picture for each track, made from its name */
-static VOID AlbumArt(PSURFACE s, RECT r, int i)
-{
-    ULONG h = 2166136261u;
-    for (PCSTR c = i >= 0 ? Tracks[i].Title : "Apex99"; *c; c++) h = (h ^ (UCHAR)*c) * 16777619u;
-    ULONG c0 = RGB(40 + (h & 0x7F), 40 + ((h >> 7) & 0x7F), 90 + ((h >> 14) & 0x7F));
-    ULONG c1 = RGB(10 + ((h >> 3) & 0x3F), 10 + ((h >> 11) & 0x3F), 30 + ((h >> 19) & 0x3F));
-    GdiRoundRect(s, r, 6, c0, c1);
-    RECT old = s->Clip, cl;
-    if (IntersectRect(&cl, &old, &r)) {
-        GdiSetClip(s, &cl);
-        for (int k = 0; k < 5; k++) {
-            ULONG g = h >> (k * 5);
-            LONG rad = 14 + (LONG)(g % 50);
-            GdiSoftGlow(s, r.left + (LONG)((g >> 3) % (ULONG)(r.right - r.left)), r.top + (LONG)((g >> 9) % (ULONG)(r.bottom - r.top)), rad,
-                        ARGB(90, 120 + (g & 0x7F), 180, 255 - (g & 0x3F)));
-        }
-        GdiSetClip(s, &old);
-    }
-    GdiRoundFrame(s, r, 6, ARGB(120, 255, 255, 255));
-    if (i < 0) GdiDrawImageScaled(s, ShIcons.Media, MakeRect((r.left + r.right) / 2 - 24, (r.top + r.bottom) / 2 - 24, 48, 48), 255);
-}
+static VOID AlbumArt(PSURFACE s, RECT r, int i) { UNREFERENCED_PARAMETER(s); UNREFERENCED_PARAMETER(r); UNREFERENCED_PARAMETER(i); }
 
 static VOID PaintVis(PSURFACE s, RECT v)
 {
-    GdiRoundRect(s, v, 6, ARGB(60, 0, 0, 0), ARGB(90, 0, 0, 0));
+    GdiFillRect(s, v, RGB(0, 0, 0));
     BOOLEAN live = Playing && !Paused;
     LONG w = v.right - v.left, h = v.bottom - v.top;
-    if (VisMode == 0) {
+    if (!live) {                                     /* the logo in the middle of the black, as 6.4 showed its own */
+        LONG sz = MIN(h - 30, 72);
+        if (Apxw.Logo && sz > 16) GdiDrawImageScaled(s, Apxw.Logo, MakeRect((v.left + v.right - sz) / 2, v.top + (h - sz) / 2 - 8, sz, sz), 255);
+        PCSTR t = !Wave() ? "No sound device" : Paused ? "Paused" : "";
+        if (t[0]) FontDraw(s, Apxw.FontUi, (v.left + v.right - FontMeasure(Apxw.FontUi, t)) / 2, v.bottom - 10, t, RGB(192, 192, 192));
+        return;
+    }
+    if (VisMode == 0) {                              /* bars, in the 16 colours: green, yellow at the top, red peaks */
         LONG bw = (w - 16) / BANDS;
         for (int b = 0; b < BANDS; b++) {
             LONG bh = MIN(Bands[b], h - 20);
             RECT r = MakeRect(v.left + 8 + b * bw + 1, v.bottom - 8 - bh, bw - 3, bh);
-            if (bh > 0) GdiGradientRect(s, r, RGB(120, 230, 255), RGB(30, 90, 220));
+            if (bh > 0) { GdiFillRect(s, r, RGB(0, 255, 0)); GdiFillRect(s, MakeRect(r.left, r.top, r.right - r.left, MIN(bh, 6)), RGB(255, 255, 0)); }
             LONG pk = MIN(Peaks[b], h - 20);
-            GdiFillRect(s, MakeRect(r.left, v.bottom - 10 - pk, bw - 3, 2), RGB(220, 245, 255));
+            GdiFillRect(s, MakeRect(r.left, v.bottom - 10 - pk, bw - 3, 2), RGB(255, 0, 0));
         }
-    } else if (VisMode == 1) {
+    } else if (VisMode == 1) {                       /* the wave, an oscilloscope's green */
         LONG mid = (v.top + v.bottom) / 2, px = v.left, py = mid;
         for (LONG i = 0; i < AUD_TAP; i += 2) {
             LONG x = v.left + 6 + i * (w - 12) / AUD_TAP;
-            LONG y = mid - (live ? Status.Tap[i] * (h / 2 - 8) / 32768 : 0);
-            if (i) { GdiLine(s, px, py, x, y, RGB(130, 230, 255)); GdiLine(s, px, py + 1, x, y + 1, ARGB(120, 60, 160, 255)); }
+            LONG y = mid - Status.Tap[i] * (h / 2 - 8) / 32768;
+            if (i) { GdiLine(s, px, py, x, y, RGB(0, 255, 0)); GdiLine(s, px, py + 1, x, y + 1, RGB(0, 128, 0)); }
             px = x; py = y;
         }
-    } else {
+    } else {                                         /* ambience: circles that grow with the music */
         LONG level = 0;
         for (int b = 0; b < BANDS; b++) level += Bands[b];
         level /= BANDS;
-        ULONGLONG t = KeQueryTickCount() / 20;
+        static const ULONG col[6] = { RGB(0, 0, 255), RGB(0, 255, 255), RGB(255, 0, 255), RGB(0, 255, 0), RGB(255, 255, 0), RGB(255, 0, 0) };
         RECT old = s->Clip, cl;
         if (IntersectRect(&cl, &old, &v)) {
             GdiSetClip(s, &cl);
             for (int k = 0; k < 6; k++) {
-                LONG ang = (LONG)(t * (3 + k) + k * 170) & 1023;
-                LONG x = (v.left + v.right) / 2 + GdiCos(ang) * (w / 3) / 4096, y = (v.top + v.bottom) / 2 + GdiSin(ang * 2 & 1023) * (h / 4) / 4096;
-                GdiSoftGlow(s, x, y, 30 + level + (Bands[k * 3] / 2), ARGB(110, 60 + k * 30, 140, 255 - k * 25));
+                LONG rr = 6 + (level + Bands[k * 3]) / 3 + k * 4;
+                GdiRoundFrame(s, MakeRect((v.left + v.right) / 2 - rr, (v.top + v.bottom) / 2 - rr, 2 * rr, 2 * rr), rr, col[k]);
             }
             GdiSetClip(s, &old);
         }
-    }
-    if (!live) {
-        PCSTR t = !Wave() ? "No sound device" : Paused ? "Paused" : "Double-click a song to play it";
-        FontDraw(s, Apxw.FontUi, (v.left + v.right - FontMeasure(Apxw.FontUi, t)) / 2, v.top + 24, t, RGB(170, 185, 205));
     }
 }
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     if (!TrackCount) LoadSampleMusic();
-    GdiGradientRect(s, c, RGB(28, 34, 48), RGB(10, 12, 20));
-    /* the playlist */
-    RECT l = ListRect(c);
-    GdiFillRect(s, MakeRect(c.left, c.top, LIST_W, c.bottom - CTRL_H - c.top), ARGB(90, 0, 0, 0));
-    FontDraw(s, Apxw.FontUiBold, c.left + 12, c.top + 26, "Playlist", RGB(225, 232, 245));
-    BOOLEAN ah = w->Hot == MP_ADD;
-    RECT ar = AddRect(c);
-    GdiRoundRect(s, ar, 4, ARGB(ah ? 90 : 50, 255, 255, 255), ARGB(ah ? 50 : 20, 255, 255, 255));
-    FontDraw(s, Apxw.FontSmall, ar.left + 10, ar.top + 16, "Add files...", RGB(220, 230, 245));
-    RECT clip = s->Clip, lc;
-    if (IntersectRect(&lc, &clip, &l)) {
-        GdiSetClip(s, &lc);
-        for (ULONG i = 0; i < TrackCount; i++) {
-            RECT r = MakeRect(l.left + 6, l.top + ((LONG)i - ListScroll) * ROW_H, LIST_W - 12, ROW_H - 2);
-            if (r.bottom < l.top || r.top > l.bottom) continue;
-            BOOLEAN sel = Sel == (int)i, hot = w->Hot == MP_ROW + (int)i, cur = Current == (int)i && Playing;
-            if (sel || hot) GdiRoundRect(s, r, 4, ARGB(sel ? 110 : 50, 60, 140, 240), ARGB(sel ? 80 : 30, 40, 100, 200));
-            ULONG ink = cur ? RGB(120, 210, 255) : RGB(225, 230, 240);
-            if (cur) for (LONG k = 0; k < 4; k++) GdiFillRect(s, MakeRect(r.left + 6 + k, r.top + 9 + k, 1, 10 - 2 * k), ink);
-            FontDrawFit(s, Apxw.FontUi, r.left + 16, r.top + 13, Tracks[i].Title, ink, r.right - r.left - 64);
-            FontDrawFit(s, Apxw.FontSmall, r.left + 16, r.top + 25, Tracks[i].Artist, RGB(140, 150, 168), r.right - r.left - 64);
-            CHAR t[16];
-            FormatTime(t, Tracks[i].Seconds);
-            FontDraw(s, Apxw.FontSmall, r.right - 8 - FontMeasure(Apxw.FontSmall, t), r.top + 13, t, RGB(150, 160, 178));
-        }
-        if (!TrackCount) FontDrawFit(s, Apxw.FontSmall, l.left + 12, l.top + 20, "No songs yet. Click Add files.", RGB(150, 160, 178), LIST_W - 24);
-        GdiSetClip(s, &clip);
+    GdiFillRect(s, c, FACE);
+    /* the menu bar */
+    for (int i = 0; i < 6; i++) {
+        RECT m = MenuRect(c, i);
+        if (w->Pressed == MP_MBAR + i) Edge(s, m, SHADOW, RGB(255, 255, 255));
+        else if (w->Hot == MP_MBAR + i) Edge(s, m, RGB(255, 255, 255), SHADOW);
+        FontDraw(s, Apxw.FontUi, m.left + 7, m.top + 14, MbNames[i], RGB(0, 0, 0));
+        GdiFillRect(s, MakeRect(m.left + 7, m.top + 16, FontMeasure(Apxw.FontUi, (CHAR[]){ MbNames[i][0], 0 }), 1), RGB(0, 0, 0));
     }
-    /* now playing */
+    GdiFillRect(s, MakeRect(c.left, c.top + MENU_H - 1, c.right - c.left, 1), SHADOW);
+    GdiFillRect(s, MakeRect(c.left, c.top + MENU_H, c.right - c.left, 1), RGB(255, 255, 255));
+    /* the picture */
     RECT st = StageRect(c);
-    int shown = Current >= 0 ? Current : Sel;
-    RECT art = MakeRect(st.left + 24, st.top + 20, 130, 130);
-    AlbumArt(s, art, shown);
-    if (shown >= 0) {
-        FontDrawFit(s, Apxw.FontDisplay, art.right + 20, st.top + 56, Tracks[shown].Title, RGB(240, 245, 255), st.right - art.right - 40);
-        FontDrawFit(s, Apxw.FontUi, art.right + 20, st.top + 82, Tracks[shown].Artist, RGB(160, 175, 195), st.right - art.right - 40);
-    } else FontDraw(s, Apxw.FontDisplay, art.right + 20, st.top + 56, "Media Player", RGB(240, 245, 255));
-    FontDraw(s, Apxw.FontSmall, art.right + 20, st.top + 110,
-             Playing ? (Paused ? "Paused" : "Now playing") : "Stopped", RGB(120, 200, 255));
-    static const PCSTR vis[] = { "Bars", "Wave", "Ambience" };
-    CHAR vt[48];
-    _snprintf(vt, sizeof(vt), "Visualization: %s (click to change)", vis[VisMode]);
-    FontDraw(s, Apxw.FontSmall, art.right + 20, st.top + 130, vt, w->Hot == MP_VIS ? RGB(200, 230, 255) : RGB(130, 145, 165));
+    Edge(s, st, SHADOW, RGB(255, 255, 255));
+    Edge(s, InflateRectR(st, -1), DARK, FACE);
     PaintVis(s, VisRect(c));
-    /* the control bar */
-    RECT cb = { c.left, c.bottom - CTRL_H, c.right, c.bottom };
-    GdiGradientRect(s, cb, RGB(46, 54, 72), RGB(18, 22, 32));
-    GdiFillRect(s, MakeRect(cb.left, cb.top, cb.right - cb.left, 1), ARGB(90, 140, 180, 255));
+    /* the seek bar: a sunken groove, a raised thumb */
     RECT sk = SeekRect(c);
-    GdiRoundRect(s, sk, 3, RGB(60, 66, 82), RGB(50, 56, 70));
+    Edge(s, sk, SHADOW, RGB(255, 255, 255));
+    Edge(s, InflateRectR(sk, -1), DARK, FACE);
+    int shown = Current >= 0 ? Current : Sel;
     ULONG pos = Seeking ? SeekFrame : Status.Position;
-    if (Status.Frames) {
-        LONG fill = (LONG)((ULONGLONG)pos * (ULONG)(sk.right - sk.left) / Status.Frames);
-        GdiRoundRect(s, MakeRect(sk.left, sk.top, fill, sk.bottom - sk.top), 3, RGB(110, 200, 255), RGB(40, 120, 230));
-        GdiRoundRect(s, MakeRect(sk.left + fill - 6, sk.top - 4, 12, 14), 6, RGB(255, 255, 255), RGB(200, 215, 235));
+    LONG tx = sk.left;
+    if (Status.Frames && Playing) tx = sk.left + (LONG)((ULONGLONG)pos * (ULONG)(sk.right - sk.left - 10) / Status.Frames);
+    RECT thumb = MakeRect(tx, sk.top - 7, 10, 18);
+    GdiFillRect(s, thumb, FACE);
+    Edge(s, thumb, RGB(255, 255, 255), DARK);
+    Edge(s, InflateRectR(thumb, -1), FACE, SHADOW);
+    /* the transport buttons */
+    BOOLEAN have = TrackCount > 0;
+    static const int btns[] = { MP_PLAY, MP_PAUSE, MP_STOP, MP_PREV, MP_REW, MP_FF, MP_NEXT };
+    for (ULONG i = 0; i < ARRAYSIZE(btns); i++) {
+        int id = btns[i];
+        BOOLEAN en = id == MP_PLAY ? have : id == MP_PAUSE || id == MP_STOP || id == MP_REW || id == MP_FF ? Playing : have;
+        BOOLEAN down = (id == MP_PLAY && Playing && !Paused) || (id == MP_PAUSE && Paused) || (en && w->Pressed == id);
+        FlatButton(s, BtnRect(c, id), id, w->Hot == id, down, en);
     }
-    CHAR a[16], b[16];
-    FormatTime(a, Status.Rate ? pos / Status.Rate : 0);
-    FormatTime(b, Status.Rate ? Status.Frames / Status.Rate : (shown >= 0 ? Tracks[shown].Seconds : 0));
-    FontDraw(s, Apxw.FontSmall, c.left + 22, sk.bottom + 2, a, RGB(190, 200, 215));
-    FontDraw(s, Apxw.FontSmall, c.right - 22 - FontMeasure(Apxw.FontSmall, b), sk.bottom + 2, b, RGB(190, 200, 215));
-    RoundButton(s, BtnRect(c, MP_STOP), MP_STOP, w->Hot == MP_STOP, FALSE);
-    RoundButton(s, BtnRect(c, MP_PREV), MP_PREV, w->Hot == MP_PREV, FALSE);
-    RoundButton(s, BtnRect(c, MP_NEXT), MP_NEXT, w->Hot == MP_NEXT, FALSE);
-    RoundButton(s, BtnRect(c, MP_PLAY), MP_PLAY, w->Hot == MP_PLAY, TRUE);
-    Toggle(s, BtnRect(c, MP_SHUFFLE), "Shuffle", Shuffle, w->Hot == MP_SHUFFLE);
-    Toggle(s, BtnRect(c, MP_REPEAT), "Repeat", Repeat, w->Hot == MP_REPEAT);
+    LONG sepx = BtnRect(c, MP_STOP).right + 3;
+    GdiFillRect(s, MakeRect(sepx, BtnRect(c, MP_STOP).top + 2, 1, 19), SHADOW);
+    GdiFillRect(s, MakeRect(sepx + 1, BtnRect(c, MP_STOP).top + 2, 1, 19), RGB(255, 255, 255));
     RECT mr = BtnRect(c, MP_MUTE);
-    if (w->Hot == MP_MUTE) GdiRoundRect(s, mr, 6, ARGB(60, 255, 255, 255), ARGB(25, 255, 255, 255));
-    ShDrawSpeaker(s, mr.left + 6, mr.top + 6, RGB(225, 232, 245), Muted, Volume > 170 ? 3 : Volume > 80 ? 2 : 1);
+    if (Muted) Edge(s, mr, SHADOW, RGB(255, 255, 255)); else if (w->Hot == MP_MUTE) Edge(s, mr, RGB(255, 255, 255), SHADOW);
+    ShDrawSpeaker(s, mr.left + 4, mr.top + 4, RGB(0, 0, 0), Muted, Volume > 170 ? 3 : Volume > 80 ? 2 : 1);
+    /* the volume: a wedge that fills, and a thumb */
     RECT vr = BtnRect(c, MP_VOLUME);
-    RECT tr = MakeRect(vr.left, vr.top + 6, vr.right - vr.left, 4);
-    GdiRoundRect(s, tr, 2, RGB(60, 66, 82), RGB(50, 56, 70));
-    LONG vx = tr.left + (LONG)(Volume * (ULONG)(tr.right - tr.left) / 256);
-    GdiRoundRect(s, MakeRect(tr.left, tr.top, vx - tr.left, 4), 2, RGB(110, 200, 255), RGB(40, 120, 230));
-    GdiRoundRect(s, MakeRect(vx - 6, tr.top - 5, 12, 14), 6, RGB(255, 255, 255), RGB(200, 215, 235));
+    LONG vw = vr.right - vr.left;
+    for (LONG x = 0; x < vw; x++) {
+        LONG hgt = 1 + x * 10 / vw;
+        GdiFillRect(s, MakeRect(vr.left + x, vr.bottom - 3 - hgt, 1, hgt), x * 256 / vw < (LONG)Volume ? RGB(0, 128, 0) : SHADOW);
+    }
+    LONG vx = vr.left + (LONG)(Volume * (ULONG)(vw - 6) / 256);
+    RECT vt = MakeRect(vx, vr.top, 6, vr.bottom - vr.top);
+    GdiFillRect(s, vt, FACE);
+    Edge(s, vt, RGB(255, 255, 255), DARK);
+    /* the Show panel: black, the clip and its author */
+    RECT inf = InfoRect(c);
+    GdiFillRect(s, inf, RGB(0, 0, 0));
+    Edge(s, inf, SHADOW, RGB(255, 255, 255));
+    FontDraw(s, Apxw.FontUi, inf.left + 8, inf.top + 16, "Show:", RGB(192, 192, 192));
+    FontDraw(s, Apxw.FontUi, inf.left + 60, inf.top + 16, "Clip:", RGB(192, 192, 192));
+    FontDraw(s, Apxw.FontUi, inf.left + 60, inf.top + 34, "Author:", RGB(192, 192, 192));
+    FontDrawFit(s, Apxw.FontUi, inf.left + 120, inf.top + 16, shown >= 0 ? Tracks[shown].Title : "", RGB(255, 255, 255), inf.right - inf.left - 128);
+    FontDrawFit(s, Apxw.FontUi, inf.left + 120, inf.top + 34, shown >= 0 ? Tracks[shown].Artist : "", RGB(255, 255, 255), inf.right - inf.left - 128);
+    /* the status bar: what it's doing, the time */
+    RECT sb = MakeRect(c.left, c.bottom - STAT_H, c.right - c.left, STAT_H);
+    RECT p1 = MakeRect(sb.left + 2, sb.top + 3, sb.right - sb.left - 130, STAT_H - 5), p2 = MakeRect(p1.right + 2, p1.top, 122, p1.bottom - p1.top);
+    Edge(s, p1, SHADOW, RGB(255, 255, 255)); Edge(s, p2, SHADOW, RGB(255, 255, 255));
+    FontDraw(s, Apxw.FontUi, p1.left + 5, p1.top + 13, !Wave() ? "No sound device" : Playing ? (Paused ? "Paused" : "Playing") : have ? "Ready" : "No clips", RGB(0, 0, 0));
+    CHAR a[16], b[16], t[40];
+    FormatTime(a, Status.Rate && Playing ? pos / Status.Rate : 0);
+    FormatTime(b, Status.Rate && Playing ? Status.Frames / Status.Rate : (shown >= 0 ? Tracks[shown].Seconds : 0));
+    _snprintf(t, sizeof(t), "%s / %s", a, b);
+    FontDraw(s, Apxw.FontUi, p2.right - 6 - FontMeasure(Apxw.FontUi, t), p2.top + 13, t, RGB(0, 0, 0));
+    (void)ListRect; (void)AddRect; (void)AlbumArt; (void)LIST_W; (void)CTRL_H;
 }
 
 /* ------------------------------------------------------------ the visualizer's numbers */
@@ -554,27 +551,21 @@ static VOID Tick(PSHWINDOW w)
     if (w->Minimized) return;
     RECT c = ShClientRect(w);
     ShInvalidate(VisRect(c));
-    ShInvalidate(MakeRect(c.left, c.bottom - CTRL_H, c.right - c.left, 36));
+    RECT st = StageRect(c);
+    ShInvalidate(MakeRect(c.left, st.bottom, c.right - c.left, c.bottom - st.bottom));
 }
 
 /* ------------------------------------------------------------ input */
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    static const int btns[] = { MP_PLAY, MP_STOP, MP_PREV, MP_NEXT, MP_SHUFFLE, MP_REPEAT, MP_MUTE };
+    static const int btns[] = { MP_PLAY, MP_PAUSE, MP_STOP, MP_PREV, MP_REW, MP_FF, MP_NEXT, MP_MUTE };
     RECT r;
+    for (int i = 0; i < 6; i++) { r = MenuRect(c, i); if (PtInRect(&r, x, y)) return MP_MBAR + i; }
     for (ULONG i = 0; i < ARRAYSIZE(btns); i++) { r = BtnRect(c, btns[i]); if (PtInRect(&r, x, y)) return btns[i]; }
-    r = InflateRectR(BtnRect(c, MP_VOLUME), 4); if (PtInRect(&r, x, y)) return MP_VOLUME;
-    r = SeekRect(c); r.top -= 8; r.bottom += 8; if (PtInRect(&r, x, y)) return MP_SEEK;
-    r = AddRect(c); if (PtInRect(&r, x, y)) return MP_ADD;
-    RECT st = StageRect(c);
-    r = MakeRect(st.left + 174, st.top + 118, 260, 16); if (PtInRect(&r, x, y)) return MP_VIS;
+    r = InflateRectR(BtnRect(c, MP_VOLUME), 3); if (PtInRect(&r, x, y)) return MP_VOLUME;
+    r = SeekRect(c); r.top -= 9; r.bottom += 9; if (PtInRect(&r, x, y)) return MP_SEEK;
     r = VisRect(c); if (PtInRect(&r, x, y)) return MP_VIS;
-    RECT l = ListRect(c);
-    if (PtInRect(&l, x, y)) {
-        LONG i = (y - l.top) / ROW_H + ListScroll;
-        if (i >= 0 && (ULONG)i < TrackCount) return MP_ROW + (int)i;
-    }
     return 0;
 }
 
@@ -594,6 +585,7 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
     else if (id == MP_SEEK && Status.Frames) {
         RECT sk = SeekRect(c);
         SeekFrame = (ULONG)((ULONGLONG)CLAMP(x - sk.left, 0, sk.right - sk.left) * Status.Frames / (ULONG)(sk.right - sk.left));
+        if (!Playing) return;
         Seeking = Phase != DRAG_END;
         if (Phase == DRAG_END) {
             if (Mp3) Mp3DecodeTo(SeekFrame + Status.Rate * 2);       /* decode up to there first */
@@ -601,7 +593,7 @@ static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
             Status.Position = SeekFrame;
         }
     }
-    ShInvalidate(MakeRect(c.left, c.bottom - CTRL_H, c.right - c.left, CTRL_H));
+    ShInvalidateWindow(w);
 }
 
 static VOID AddDone(PVOID Ctx, PCWSTR P)
@@ -618,8 +610,48 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
     UNREFERENCED_PARAMETER(y);
     RECT c = ShClientRect(w);
+    if (id >= MP_MBAR && id < MP_MBAR + 6) {
+        static SH_MENU_ITEM m[MAX_TRACKS + 4], vis[3];
+        ULONG n = 0;
+        vis[0] = (SH_MENU_ITEM){ "Bars", MC_BARS, FALSE, VisMode == 0, .Radio = TRUE };
+        vis[1] = (SH_MENU_ITEM){ "Wave", MC_WAVE, FALSE, VisMode == 1, .Radio = TRUE };
+        vis[2] = (SH_MENU_ITEM){ "Ambience", MC_AMBIENCE, FALSE, VisMode == 2, .Radio = TRUE };
+        switch (id - MP_MBAR) {
+        case 0: m[n++] = (SH_MENU_ITEM){ "Open...\tCtrl+O", MC_OPEN }; m[n++] = (SH_MENU_ITEM){ NULL, 0 }; m[n++] = (SH_MENU_ITEM){ "Exit", MC_CLOSE }; break;
+        case 1: m[n++] = (SH_MENU_ITEM){ "Visualization", 0, .Sub = vis, .SubCount = 3 }; break;
+        case 2:
+            m[n++] = (SH_MENU_ITEM){ Playing && !Paused ? "Pause\tCtrl+P" : "Play\tCtrl+P", MC_PLAYPAUSE, !TrackCount };
+            m[n++] = (SH_MENU_ITEM){ "Stop\tCtrl+S", MC_STOP, !Playing };
+            m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[n++] = (SH_MENU_ITEM){ "Previous\tCtrl+B", MC_PREV, !TrackCount };
+            m[n++] = (SH_MENU_ITEM){ "Next\tCtrl+F", MC_NEXT, !TrackCount };
+            m[n++] = (SH_MENU_ITEM){ NULL, 0 };
+            m[n++] = (SH_MENU_ITEM){ "Shuffle", MC_SHUFFLE, FALSE, Shuffle };
+            m[n++] = (SH_MENU_ITEM){ "Repeat", MC_REPEAT, FALSE, Repeat };
+            m[n++] = (SH_MENU_ITEM){ "Mute", MC_MUTE, FALSE, Muted };
+            break;
+        case 3: case 4:                                  /* the clips: Favorites and Go (the playlist) */
+            for (ULONG i = 0; i < TrackCount && n < MAX_TRACKS; i++) m[n++] = (SH_MENU_ITEM){ Tracks[i].Title, MC_TRACK + (int)i, FALSE, Current == (int)i, .Radio = TRUE };
+            if (!n) m[n++] = (SH_MENU_ITEM){ "(No clips)", 0, TRUE };
+            break;
+        default: m[n++] = (SH_MENU_ITEM){ "About Media Player", MC_ABOUT }; break;
+        }
+        RECT r = MenuRect(c, id - MP_MBAR);
+        ShShowPopupMenu(w, m, n, r.left, r.bottom + 1);
+        return;
+    }
     switch (id) {
-    case MP_PLAY: PlayPause(); break;
+    case MP_PLAY: if (!Playing || Paused) PlayPause(); break;
+    case MP_PAUSE: if (Playing && !Paused) PlayPause(); break;
+    case MP_REW: case MP_FF:
+        if (Playing && Status.Rate) {
+            LONG to = (LONG)Status.Position + (id == MP_FF ? 1 : -1) * (LONG)Status.Rate * 5;
+            to = CLAMP(to, 0, (LONG)Status.Frames - 1);
+            if (Mp3) Mp3DecodeTo((ULONG)to + Status.Rate * 2);
+            Control(AUD_STREAM_SEEK, (ULONG)to);
+            Status.Position = (ULONG)to;
+        }
+        break;
     case MP_STOP: StopAll(); break;
     case MP_PREV: Skip(-1); break;
     case MP_NEXT: Skip(1); break;
@@ -628,6 +660,15 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     case MP_MUTE: Muted = !Muted; Control(AUD_STREAM_VOLUME, StreamVolume()); break;
     case MP_VOLUME: SetVolumeAt(c, x); break;
     case MP_VIS: VisMode = (VisMode + 1) % 3; break;
+    case MP_SEEK:
+        if (Playing && Status.Frames) {
+            RECT sk = SeekRect(c);
+            ULONG to = (ULONG)((ULONGLONG)CLAMP(x - sk.left, 0, sk.right - sk.left) * Status.Frames / (ULONG)(sk.right - sk.left));
+            if (Mp3) Mp3DecodeTo(to + Status.Rate * 2);
+            Control(AUD_STREAM_SEEK, to);
+            Status.Position = to;
+        }
+        break;
     case MP_ADD: {
         WCHAR f[260];
         if (!ShGetUserFolder(L"Music", f, ARRAYSIZE(f), TRUE)) f[0] = 0;
@@ -668,8 +709,26 @@ static VOID RemoveSelected(VOID)
     if (Sel >= (int)TrackCount) Sel = (int)TrackCount - 1;
 }
 
+static VOID AddDone(PVOID Ctx, PCWSTR P);
 static VOID Menu(PSHWINDOW w, int Cmd)
 {
+    if (Cmd >= MC_TRACK) { Sel = Cmd - MC_TRACK; PlayTrack(Sel); ShInvalidateWindow(w); return; }
+    switch (Cmd) {
+    case MC_OPEN: { WCHAR f[260]; if (!ShGetUserFolder(L"Music", f, ARRAYSIZE(f), TRUE)) f[0] = 0; ShFileDialog(w, FALSE, "Open", f, NULL, AddDone, NULL); return; }
+    case MC_CLOSE: ShRequestClose(w); return;
+    case MC_PLAYPAUSE: PlayPause(); ShInvalidateWindow(w); return;
+    case MC_STOP: StopAll(); ShInvalidateWindow(w); return;
+    case MC_PREV: Skip(-1); ShInvalidateWindow(w); return;
+    case MC_NEXT: Skip(1); ShInvalidateWindow(w); return;
+    case MC_SHUFFLE: Shuffle = !Shuffle; ShInvalidateWindow(w); return;
+    case MC_REPEAT: Repeat = !Repeat; ShInvalidateWindow(w); return;
+    case MC_MUTE: Muted = !Muted; Control(AUD_STREAM_VOLUME, StreamVolume()); ShInvalidateWindow(w); return;
+    case MC_ABOUT: {
+        static PCSTR const ok[] = { "OK" };
+        ShMessageBox(w, "About Media Player", "Media Player\nVersion 6.4 for Apex99\n\nCopyright (C) 1999 ApexSoft", MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
+        return;
+    }
+    }
     if (Cmd == MC_PLAY) PlayTrack(Sel);
     else if (Cmd == MC_REMOVE) RemoveSelected();
     else if (Cmd >= MC_BARS) VisMode = (ULONG)(Cmd - MC_BARS);
@@ -682,6 +741,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
     else if (k->Ctrl && k->Code == 0x21) Skip(1);                                /* Ctrl+F */
     else if (k->Ctrl && k->Code == 0x30) Skip(-1);                               /* Ctrl+B */
     else if (k->Ctrl && k->Code == 0x1F) StopAll();                              /* Ctrl+S */
+    else if (k->Ctrl && k->Code == 0x18) { Menu(w, MC_OPEN); return; }          /* Ctrl+O */
     else if (k->E0 && (k->Code == 0x48 || k->Code == 0x50) && TrackCount)
         Sel = CLAMP(Sel + (k->Code == 0x48 ? -1 : 1), 0, (int)TrackCount - 1);
     else if (k->Code == 0x1C && Sel >= 0) PlayTrack(Sel);
@@ -693,7 +753,7 @@ static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 static VOID Wheel(PSHWINDOW w, LONG Delta)
 {
     RECT c = ShClientRect(w);
-    if (ShMouseX < c.left + LIST_W) {
+    if (FALSE) {
         LONG vis = (ListRect(c).bottom - ListRect(c).top) / ROW_H;
         ListScroll = CLAMP(ListScroll - Delta / 40, 0, MAX(0, (LONG)TrackCount - vis));
     } else {
@@ -725,9 +785,9 @@ VOID MediaPlayerInitialize(VOID)
     strcpy(TitleBuf, "Media Player");
     w->Title = TitleBuf;
     w->Icon = ShIcons.Media16;
-    w->Rect = MakeRect(130, 70, 780 + 2 * FRAME, 500 + TITLE_H + FRAME);
-    w->MinW = 640;
-    w->MinH = 420;
+    w->Rect = MakeRect(200, 90, 430 + 2 * FRAME, 380 + TITLE_H + FRAME);
+    w->MinW = 380;
+    w->MinH = 320;
     w->Paint = Paint;
     w->NoDarkFilter = TRUE;              /* draws its own colours (dark mode leaves it, Milestone 27) */
     w->HitTest = HitTest;

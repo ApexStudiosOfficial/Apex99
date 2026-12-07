@@ -23,7 +23,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "ApexZIP", "apexzip.exe", "Make .zip archives, and open and extract them", &ShIcons.Zip, &ApexZipWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Notepad", "notepad.exe", "Write and edit text files", &ShIcons.Notepad, &NotepadWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Apex Paint", "mspaint.exe", "Draw and edit pictures", &ShIcons.Paint, &PaintWindow, NULL, PC_ACCESSORIES, FALSE },
-    { "Apex Thundershock", "iexplore.exe", "Browse the web, in tabs: search, read and follow links", &ShIcons.Browser, &BrowserWindow, NULL, PC_MAIN, FALSE },
+    { "Apex Thundershock", "iexplore.exe", "Browse the web: search, read and follow links", &ShIcons.Browser, &BrowserWindow, NULL, PC_MAIN, FALSE },
     { "Photos", "photos.exe", "Look at your pictures, and the Sample Pictures", &ShIcons.Photos, &PhotosWindow, NULL, PC_MAIN, FALSE },
     { "Apex Media Center", "ehshell.exe", "Your pictures, music and videos on the big screen", &ShIcons.MediaCenter, &MediaCenterWindow, NULL, PC_MAIN, FALSE },
     { "Media Player", "wmplayer.exe", "Play music: WAV files and the Sample Music", &ShIcons.Media, &MediaPlayerWindow, NULL, PC_MAIN, FALSE },
