@@ -108,7 +108,7 @@ GLenum glGetError(void) { CTX(GL_NO_ERROR); GLenum e = c->Error; c->Error = GL_N
 const GLubyte *glGetString(GLenum name)
 {
     switch (name) {
-    case GL_VENDOR: return (const GLubyte *)"ApexOS";
+    case GL_VENDOR: return (const GLubyte *)"Apex99";
     case GL_RENDERER: return (const GLubyte *)"Apex GL (software)";
     case GL_VERSION: return (const GLubyte *)"1.5 Apex GL";
     case GL_EXTENSIONS: return (const GLubyte *)"GL_ARB_vertex_buffer_object GL_EXT_bgra GL_EXT_texture_format_BGRA8888 GL_EXT_packed_pixels";

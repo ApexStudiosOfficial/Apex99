@@ -72,10 +72,10 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     _snprintf(b, sizeof(b), "%u%%%s", Apxw.Scale, Apxw.Scale == (Apxw.Video.Width >= 3840 ? 200u : Apxw.Video.Width >= 2560 ? 150u : 100u) ? " (Recommended)" : "");
     ShDrawCombo(s, ScaleRect(c), b, w->Hot == DS_SCALE, Apxw.Video.BitsPerPixel == 32);
     if (Modes.AtStartup)
-        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display changes resolution when ApexOS starts: pick one, then restart.",
+        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display changes resolution when Apex99 starts: pick one, then restart.",
                     RGB(96, 110, 126), c.right - c.left - 60);
     else if (!Modes.CanChange)
-        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display adapter can't change resolution while ApexOS is running.",
+        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display adapter can't change resolution while Apex99 is running.",
                     RGB(170, 90, 20), c.right - c.left - 60);
     else
         FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "Bigger resolutions make things smaller and fit more on the screen.",
@@ -153,7 +153,7 @@ static VOID ApplyMode(BOOLEAN Close)
         }
         static PCSTR const b[] = { "Restart Now", "Restart Later" };
         CHAR m[260];
-        _snprintf(m, sizeof(m), "This display switches resolution when the computer starts. ApexOS will start at %u \xC3\x97 %u "
+        _snprintf(m, sizeof(m), "This display switches resolution when the computer starts. Apex99 will start at %u \xC3\x97 %u "
                   "next time.\n\nRestart now?", w, h);
         ShMessageBox(&DisplayWindow, "Screen Resolution", m, MB_ICON_QUESTION, b, 2, 0, 1, RestartAnswer, Close ? (PVOID)1 : NULL);
         return;
@@ -226,7 +226,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
             else if (Svga3dDx11Only)
                 _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration in this VirtualBox.\n\n%s (VirtualBox 7 on a Windows "
                           "host draws 3D only through its DirectX 11 back end).\n\nNothing is wrong: the desktop, window animations "
-                          "and games work the same without it, drawn by ApexOS.", Vid3dStatus() + 5);
+                          "and games work the same without it, drawn by Apex99.", Vid3dStatus() + 5);
             else
                 _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration.\n\n%s.\n\nIn VirtualBox: Settings > Display > Screen, "
                           "Graphics Controller VMSVGA or VBoxSVGA, and tick Enable 3D Acceleration. In QEMU: -device virtio-vga-gl.",

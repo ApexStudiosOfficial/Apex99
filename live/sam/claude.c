@@ -98,7 +98,7 @@ static VOID PutSystem(OFC_BUF *b)
     OfcPuts(&s, " The user can attach pictures to their messages, and you can see them. Talk about what you see in plain spoken sentences, since your reply is read aloud.");
     OfcPuts(&s, " The app itself handles reminders and timers when the user says things like remind me in ten minutes to check the oven, or set a timer for five minutes. "
                 "Those exchanges show up in the conversation as lines you said.");
-    OfcPuts(&s, " You are running inside Sam Assistant on ApexOS, a hobby operating system, as part of Apex Live.");
+    OfcPuts(&s, " You are running inside Sam Assistant on Apex99, a hobby operating system, as part of Apex Live.");
     if (Set.WebSearch) OfcPuts(&s, " You can search the web when a question needs current information. Say what you found in plain spoken sentences, and never read out web addresses.");
     OfcPut(&s, "", 1);
     JsonEscape(b, s.Data ? s.Data : "");

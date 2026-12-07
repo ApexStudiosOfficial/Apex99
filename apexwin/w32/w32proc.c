@@ -473,9 +473,9 @@ typedef struct _W32_STUB {
 VOID W32Unimplemented(PCSTR Dll, PCSTR Name)
 {
     PW32_PROCESS P = W32CurrentProcess();
-    DbgPrint("W32: %s called %s!%s, which ApexOS doesn't have\n", P ? P->Name : "?", Dll, Name);
+    DbgPrint("W32: %s called %s!%s, which Apex99 doesn't have\n", P ? P->Name : "?", Dll, Name);
     CHAR what[160];
-    _snprintf(what, sizeof(what), "it used %s from %s, which ApexOS doesn't have yet", Name, Dll);
+    _snprintf(what, sizeof(what), "it used %s from %s, which Apex99 doesn't have yet", Name, Dll);
     W32Crash(what);
 }
 
@@ -766,26 +766,26 @@ static PW32_MODULE MapImage(PW32_PROCESS P, PCWSTR Path, PUCHAR File, ULONG Size
         memcmp(File + dos->e_lfanew, "PE\0\0", 4)) {
         if (Size >= 2 && dos->e_magic == 0x5A4D && dos->e_lfanew > 0 && (ULONG)dos->e_lfanew + 2 <= Size &&
             (!memcmp(File + dos->e_lfanew, "NE", 2) || !memcmp(File + dos->e_lfanew, "LE", 2)))
-            FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a 16-bit program for Windows 3.1, which ApexOS can't run (it runs 32-bit Windows programs).");
+            FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a 16-bit program for Windows 3.1, which Apex99 can't run (it runs 32-bit Windows programs).");
         if (Size >= 2 && dos->e_magic == 0x5A4D)
-            FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is an MS-DOS program, which ApexOS can't run.");
-        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This isn't a program ApexOS can run.");
+            FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is an MS-DOS program, which Apex99 can't run.");
+        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This isn't a program Apex99 can run.");
     }
     FILE_HDR *fh = (FILE_HDR *)(File + dos->e_lfanew + 4);
     OPT_HDR *oh = (OPT_HDR *)(fh + 1);
 #ifdef __x86_64__
     if (fh->Machine == 0x14C || (fh->SizeOfOptionalHeader >= 2 && oh->Magic == 0x10B))
-        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a 32-bit program, and 32-bit programs run in their own part of 64-bit ApexOS (WoW), which couldn't start it.");
+        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a 32-bit program, and 32-bit programs run in their own part of 64-bit Apex99 (WoW), which couldn't start it.");
     if (fh->Machine != PE_MACHINE || (PUCHAR)oh + MIN(fh->SizeOfOptionalHeader, sizeof(OPT_HDR)) > File + Size || oh->Magic != PE_MAGIC)
-        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This program is for a different kind of computer (ApexOS runs x86 and x86-64 programs).");
+        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This program is for a different kind of computer (Apex99 runs x86 and x86-64 programs).");
 #else
     if (fh->Machine == 0x8664 || (fh->SizeOfOptionalHeader >= 2 && oh->Magic == 0x20B))
-        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a 64-bit program. It needs the 64-bit (x86-64) edition of ApexOS; this is the 32-bit (x86) edition.");
+        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a 64-bit program. It needs the 64-bit (x86-64) edition of Apex99; this is the 32-bit (x86) edition.");
     if (fh->Machine != 0x14C || (PUCHAR)oh + MIN(fh->SizeOfOptionalHeader, sizeof(OPT_HDR)) > File + Size || oh->Magic != 0x10B)
-        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This program is for a different kind of computer (ApexOS runs 32-bit x86 programs).");
+        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This program is for a different kind of computer (Apex99 runs 32-bit x86 programs).");
 #endif
     if (oh->NumberOfRvaAndSizes > 14 && oh->Dir[14].Size)
-        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a .NET program, which ApexOS can't run.");
+        FAIL(STATUS_INVALID_IMAGE_FORMAT, "This is a .NET program, which Apex99 can't run.");
     imageSize = ALIGN_UP(oh->SizeOfImage, PAGE_SIZE);
     if (imageSize < PAGE_SIZE || imageSize > (512u << 20) || oh->SizeOfHeaders > Size)
         FAIL(STATUS_INVALID_IMAGE_FORMAT, "The program file is damaged.");
@@ -802,7 +802,7 @@ static PW32_MODULE MapImage(PW32_PROCESS P, PCWSTR Path, PUCHAR File, ULONG Size
     if (!img) {
         if (!canMove)
             FAIL(STATUS_CONFLICTING_ADDRESSES, oh->ImageBase + imageSize > MM_USER_LIMIT ?
-                 "This program can only run at address %llx, which ApexOS doesn't give programs (it has no relocations)." :
+                 "This program can only run at address %llx, which Apex99 doesn't give programs (it has no relocations)." :
                  "This program needs the memory at %llx, which another Windows program is using. Close the other Windows programs and try again.", (ULONGLONG)oh->ImageBase);
         FAIL(STATUS_INSUFFICIENT_RESOURCES, "There isn't enough memory to start the program.");
     }
@@ -1064,7 +1064,7 @@ static NTSTATUS BindImports(PW32_PROCESS P, PW32_MODULE M, PCHAR Error, ULONG Er
             iat[k] = (ULONG_PTR)a;
         }
     }
-    if (missing) DbgPrint("W32: %s: %u imported functions ApexOS doesn't have (stubs)\n", M->Name, missing);
+    if (missing) DbgPrint("W32: %s: %u imported functions Apex99 doesn't have (stubs)\n", M->Name, missing);
     return STATUS_SUCCESS;
 }
 
@@ -1389,7 +1389,7 @@ static BOOLEAN W32FaultHandler(PKTRAP_FRAME Tf, ULONG Code, ULONG Address, BOOLE
     /* the program's x87/SSE registers are still the live ones (the kernel doesn't use them) */
     __asm__ volatile("fxsave64 %0" : "=m"(c->FltSave));
     c->MxCsr = *(PULONG)(c->FltSave + 24);
-    if (KernelCode) W32LOG("W32: [%u] fault %08x in ApexOS code at %llx (address %x)\n", t->Process->Pid, Code, Tf->Rip, Address);
+    if (KernelCode) W32LOG("W32: [%u] fault %08x in Apex99 code at %llx (address %x)\n", t->Process->Pid, Code, Tf->Rip, Address);
     UNREFERENCED_PARAMETER(Address);
     Tf->Rip = (ULONG_PTR)W32ExceptionStub;
     Tf->EFlags &= ~0x400u;
@@ -1504,7 +1504,7 @@ static BOOLEAN W32FaultHandler(PKTRAP_FRAME Tf, ULONG Code, ULONG Address, BOOLE
     c->Esp = (ULONG)&Tf->HardwareEsp;
 #endif
     c->SegDs = c->SegEs = c->SegSs = 0x10; c->SegFs = Tf->Fs; c->SegGs = Tf->Gs;
-    if (KernelCode) W32LOG("W32: [%u] fault %08x in ApexOS code at %08x (address %08x)\n", t->Process->Pid, Code, Tf->Eip, Address);
+    if (KernelCode) W32LOG("W32: [%u] fault %08x in Apex99 code at %08x (address %08x)\n", t->Process->Pid, Code, Tf->Eip, Address);
     Tf->Eip = (ULONG)W32ExceptionStub;
     Tf->EFlags &= ~0x400u;
     return TRUE;

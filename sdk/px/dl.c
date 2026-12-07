@@ -169,7 +169,7 @@ static int relocate(dlib *l, const Elf32_Rel *rel, size_t bytes)
             {
                 char t[16];
                 snprintf(t, sizeof(t), "%u", type);
-                fail("%s: has a relocation of a kind ApexOS can't do (%s)", l->path, t);
+                fail("%s: has a relocation of a kind Apex99 can't do (%s)", l->path, t);
             }
             return -1;
         }
@@ -219,7 +219,7 @@ void *dlopen(const char *path, int mode)
     for (int i = 0; i < eh->e_phnum; i++) {
         if (ph[i].p_type == PT_LOAD && ph[i].p_vaddr + ph[i].p_memsz > top) top = ph[i].p_vaddr + ph[i].p_memsz;
         if (ph[i].p_type == PT_DYNAMIC) dynph = &ph[i];
-        if (ph[i].p_type == PT_TLS) { fail("%s: uses thread-local variables, which plug-ins can't on ApexOS%s", path, ""); free(file); return NULL; }
+        if (ph[i].p_type == PT_TLS) { fail("%s: uses thread-local variables, which plug-ins can't on Apex99%s", path, ""); free(file); return NULL; }
     }
     size_t size = (top + 4095) & ~4095u;
     unsigned char *base = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

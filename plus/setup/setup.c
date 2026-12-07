@@ -146,14 +146,14 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_WELCOME:
         FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Welcome to Apex Plus", head2);
         Wrapped(s, Apxw.FontUi, r.left, r.top + 40, mw,
-                "Apex Plus adds seven themes, four games, and Theme Creator and Apex Media Center for the editions of ApexOS "
+                "Apex Plus adds seven themes, four games, and Theme Creator and Apex Media Center for the editions of Apex99 "
                 "that don't come with them.\n\n"
-                "Setup shows what your ApexOS already has and skips it. Everything goes in C:\\Program Files\\Apex Plus, and "
+                "Setup shows what your Apex99 already has and skips it. Everything goes in C:\\Program Files\\Apex Plus, and "
                 "Programs and Features in Control Panel removes it all again.", ink);
         if (!AnyMissing())
             Wrapped(s, Apxw.FontUi, r.left, r.top + 170, mw, "Everything on this disc is already on this computer.", RGB(30, 110, 50));
         if (!ShIsAdmin())
-            Wrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw, "Installing needs an administrator. ApexOS will ask for permission.", RGB(130, 100, 40));
+            Wrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw, "Installing needs an administrator. Apex99 will ask for permission.", RGB(130, 100, 40));
         break;
     case PG_OPTIONS:
         FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "What would you like to install?", head2);
@@ -172,8 +172,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             }
             if (ItemIcon[k]) GdiDrawImageScaled(s, ItemIcon[k], MakeRect(b.left + 30, b.top + 4, 20, 20), it->Have == HAVE_NO ? 255 : 150);
             CHAR t[96];
-            PCSTR why = it->Have == HAVE_EDITION ? "  (comes with your edition of ApexOS)" : it->Have == HAVE_PLUS ? "  (already installed)" :
-                        it->Have == HAVE_NOTHERE ? "  (not for ApexOS Starter)" : "";
+            PCSTR why = it->Have == HAVE_EDITION ? "  (comes with your edition of Apex99)" : it->Have == HAVE_PLUS ? "  (already installed)" :
+                        it->Have == HAVE_NOTHERE ? "  (not for Apex99 Starter)" : "";
             _snprintf(t, sizeof(t), "%s%s", it->Name, why);
             FontDraw(s, Apxw.FontUiBold, b.left + 56, b.top + 18, t, it->Have == HAVE_NO ? head2 : RGB(130, 136, 146));
             FontDrawFit(s, Apxw.FontSmall, b.left + 56, b.top + 36, it->Text, RGB(100, 110, 122), b.right - b.left - 60);
@@ -265,7 +265,7 @@ static VOID AddJob(PCWSTR FromDir, PCSTR FromName, PCWSTR ToDir, PCSTR ToName)
 static VOID StartCopy(VOID)
 {
     if (IoQueryDriveKind('C') != DRIVE_KIND_FIXED) {
-        Fail("Apex Plus installs on drive C:, and this computer doesn't have one. Install ApexOS on the hard disk first.", STATUS_OBJECT_PATH_NOT_FOUND);
+        Fail("Apex Plus installs on drive C:, and this computer doesn't have one. Install Apex99 on the hard disk first.", STATUS_OBJECT_PATH_NOT_FOUND);
         return;
     }
     JobCount = JobDone = TotalKB = 0;
@@ -308,7 +308,7 @@ static VOID StartCopy(VOID)
 static NTSTATUS WritePlusIni(VOID)
 {
     CHAR t[400];
-    int n = _snprintf(t, sizeof(t), "; Apex Plus: what it has added to this ApexOS (read by ApexOS; removed with Apex Plus)\r\nParts=");
+    int n = _snprintf(t, sizeof(t), "; Apex Plus: what it has added to this Apex99 (read by Apex99; removed with Apex Plus)\r\nParts=");
     BOOLEAN first = TRUE, games = FALSE;
     #define PART(cond, name) if (cond) { n += _snprintf(t + n, sizeof(t) - n, "%s%s", first ? "" : ",", name); first = FALSE; }
     for (int g = IT_REVERSI; g <= IT_WAR; g++) games |= Items[g].Want || Items[g].Have == HAVE_PLUS;
@@ -483,14 +483,14 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         Page = PG_WELCOME;
         if (ShEditionHas(FEAT_SERVER)) {
             Page = PG_NOTHERE;
-            strcpy(NotHere, "Apex Plus is for the desktop editions of ApexOS. ApexOS Server doesn't have the games, themes or media "
+            strcpy(NotHere, "Apex Plus is for the desktop editions of Apex99. Apex99 Server doesn't have the games, themes or media "
                             "programs it builds on.");
         } else {
             WCHAR probe[260];
             ShJoinPath(probe, ARRAYSIZE(probe), ProgDir, L"WAR.EXE");
             if (!Exists(probe)) {
                 Page = PG_NOTHERE;
-                strcpy(NotHere, "This Setup's games aren't on the disc next to it. Run the Setup for your ApexOS: Setup-x86.exe for 32-bit, "
+                strcpy(NotHere, "This Setup's games aren't on the disc next to it. Run the Setup for your Apex99: Setup-x86.exe for 32-bit, "
                                 "Setup-x86-64.exe for 64-bit.");
             }
         }

@@ -10,7 +10,7 @@
 
 PLOADER_PARAMETER_BLOCK KeLoaderBlock;
 ULONG NtBuildNumber = APEX_BUILD_NUMBER;
-const char *NtVersionString = "ApexOS 0." APEX_MILESTONE_STR " (Milestone " APEX_MILESTONE_STR ", " APEX_ARCH_NAME ")";
+const char *NtVersionString = "Apex99 0." APEX_MILESTONE_STR " (Milestone " APEX_MILESTONE_STR ", " APEX_ARCH_NAME ")";
 KPROCESSOR_INFO KeProcessorInfo;
 
 extern UCHAR KiBootStackTop[];

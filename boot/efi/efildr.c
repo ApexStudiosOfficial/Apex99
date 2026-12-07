@@ -35,7 +35,7 @@
 /* shim checks this before it starts us (Secure Boot's revocation by generation) */
 __attribute__((section(".sbat"), used)) static const char Sbat[] =
     "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\n"
-    "apexos,1,ApexOS,apexbootmgr,32,https://apexos.invalid/\n";
+    "apexos,1,Apex99,apexbootmgr,32,https://apexos.invalid/\n";
 
 static EFI_SYSTEM_TABLE *St;
 static EFI_BOOT_SERVICES *Bs;
@@ -103,7 +103,7 @@ static VOID PrintDec(UINT32 v)
 
 static VOID Fatal(const char *why)
 {
-    PrintA("\nApexOS cannot start: ");
+    PrintA("\nApex99 cannot start: ");
     PrintA(why);
     PrintA("\n");
     for (;;) Bs->Stall(1000000);
@@ -246,7 +246,7 @@ static VOID ParseLoader(VOID)
         if (!memcmp(Ldr + i, "APXEFIEN", 8)) LdrEntry = Rd32(Ldr + i + 8);
         if (!memcmp(Ldr + i, "APXBOOTTABLE", 12)) { Table = (BOOT_TABLE *)(Ldr + i); break; }
     }
-    if (!Table) Fatal("the ApexOS boot files weren't found on this disc or disk.");
+    if (!Table) Fatal("the Apex99 boot files weren't found on this disc or disk.");
     if (!LdrEntry || LdrEntry < APXLDR_PHYS || LdrEntry >= APXLDR_PHYS + LdrSize) Fatal("this disc's boot manager is too old for UEFI.");
     if (!Table->Entry[0].Size) Fatal("the boot table is empty.");
 }
@@ -304,13 +304,13 @@ static VOID FromImage(UINT8 *Img, UINT64 Size)
     MEDIA m = { 0, Img, Size };
     UINT64 off;
     UINT32 sz;
-    if (!IsoFind(&m, "BOOT/APXLDR.BIN", &off, &sz) || off + sz > Size) Fatal("That isn't an ApexOS disc image.");
+    if (!IsoFind(&m, "BOOT/APXLDR.BIN", &off, &sz) || off + sz > Size) Fatal("That isn't an Apex99 disc image.");
     Ldr = Img + off;
     LdrSize = sz;
     ParseLoader();
     for (int i = 0; i < MAX_FILES && Table->Entry[i].Size; i++) {
         UINT64 at = (UINT64)Table->Entry[i].Lba * 2048;
-        if (at + Table->Entry[i].Size > Size) Fatal("That isn't an ApexOS disc image.");
+        if (at + Table->Entry[i].Size > Size) Fatal("That isn't an Apex99 disc image.");
         AddFile(Table->Entry[i].Name, Img + at, Table->Entry[i].Size);
     }
     AddFile("\\APEX\\RAMCD.ISO", Img, (UINT32)Size);
@@ -420,7 +420,7 @@ static VOID FromFatVolume(EFI_HANDLE Dev, EFI_FILE *Root)
 {
     UINT64 n;
     Ldr = FsLoad(Root, L"\\BOOT\\APXLDR.BIN", &n, 0);
-    if (!Ldr) Fatal("the ApexOS boot files weren't found on this disc or disk.");
+    if (!Ldr) Fatal("the Apex99 boot files weren't found on this disc or disk.");
     LdrSize = (UINT32)n;
     ParseLoader();
     if (Table->Shift == 9 && Table->Entry[0].Lba) {
@@ -451,7 +451,7 @@ static VOID FromFatVolume(EFI_HANDLE Dev, EFI_FILE *Root)
 static VOID FindBootFiles(VOID)
 {
     EFI_LOADED_IMAGE *li;
-    if (Bs->HandleProtocol(Image, &LoadedImageGuid, (VOID **)&li)) Fatal("the ApexOS boot files weren't found on this disc or disk.");
+    if (Bs->HandleProtocol(Image, &LoadedImageGuid, (VOID **)&li)) Fatal("the Apex99 boot files weren't found on this disc or disk.");
     EFI_HANDLE dev = li->DeviceHandle;
     EFI_SIMPLE_FILE_SYSTEM *fs = 0;
     EFI_FILE *root = 0;
@@ -462,17 +462,17 @@ static VOID FindBootFiles(VOID)
         UINT64 n;
         UINT8 *img = FsLoad(root, L"\\EFI\\ApexOS\\ApexOS.isz", &n, 0);
         if (img && n > 8 && Rd32(img) == APXLZ_MAGIC) {
-            PrintA("Unpacking ApexOS Setup\n");
+            PrintA("Unpacking Apex99 Setup\n");
             UINT32 size = Rd32(img + 4);
             UINT8 *out = LowPages(size);
             if (!out) Fatal("not enough memory for the disc image");
-            if (apxlz_decompress(img, (unsigned)n, out, size) != size) Fatal("That isn't an ApexOS disc image.");
-            StartMsg = "Starting ApexOS Setup";
+            if (apxlz_decompress(img, (unsigned)n, out, size) != size) Fatal("That isn't an Apex99 disc image.");
+            StartMsg = "Starting Apex99 Setup";
             FromImage(out, size);
             return;
         }
         img = FsLoad(root, L"\\EFI\\ApexOS\\ApexOS.iso", &n, 0);
-        if (img) { StartMsg = "Starting ApexOS Setup"; FromImage(img, n); return; }
+        if (img) { StartMsg = "Starting Apex99 Setup"; FromImage(img, n); return; }
     }
 
     /* the disc, or its image on a USB drive */
@@ -503,7 +503,7 @@ static VOID FindBootFiles(VOID)
         }
     }
     /* a FAT volume: the hard disk, or Rufus's copy of the disc */
-    if (!root) Fatal("the ApexOS boot files weren't found on this disc or disk.");
+    if (!root) Fatal("the Apex99 boot files weren't found on this disc or disk.");
     FromFatVolume(dev, root);
 }
 
@@ -527,14 +527,14 @@ static VOID AdvancedMenu(VOID)
 {
     static const char *items[] = { "Safe Mode", "Start without sound drivers", "Start without disk drivers",
                                    "Start without mouse integration", "Start with simulated Wi-Fi (test networks)",
-                                   "Show boot messages (for troubleshooting)", "Start ApexOS Normally" };
+                                   "Show boot messages (for troubleshooting)", "Start Apex99 Normally" };
     static const UINT32 values[] = { 2, 3, 4, 5, 7, 8, 1 };
     int sel = 6;
     St->ConOut->ClearScreen(St->ConOut);
     St->ConOut->SetCursorPosition(St->ConOut, 25, 1);
     PrintA("Advanced Boot Options");
     St->ConOut->SetCursorPosition(St->ConOut, 1, 3);
-    PrintA("Choose Advanced Options for: ApexOS");
+    PrintA("Choose Advanced Options for: Apex99");
     St->ConOut->SetCursorPosition(St->ConOut, 1, 4);
     PrintA("(Use the arrow keys to highlight your choice.)");
     St->ConOut->SetCursorPosition(St->ConOut, 1, 23);
@@ -652,7 +652,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
     Image = ImageHandle;
     Bs->SetWatchdogTimer(0, 0, 0, 0);
     St->ConOut->ClearScreen(St->ConOut);
-    PrintA("ApexOS Boot Manager (UEFI, ");
+    PrintA("Apex99 Boot Manager (UEFI, ");
     PrintDec(sizeof(VOID *) * 8);
     PrintA("-bit firmware)\n");
 

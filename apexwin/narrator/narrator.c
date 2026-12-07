@@ -62,10 +62,10 @@ static void NfFree(short *P)
 /* ------------------------------------------------------------ the voices */
 typedef struct { PCSTR Name, Gender, Age, Language, Vendor, Id, File; } VOICE_DEF;
 static const VOICE_DEF Defs[] = {
-    { "ApexOS Kal",   "Male",   "Adult", "409", "ApexOS (Flite, CMU)", "Kal",   NULL },
-    { "ApexOS Rick",  "Male",   "Adult", "409", "ApexOS (Flite, CMU)", "Rick",  "RMS.VOX" },
-    { "ApexOS Sally", "Female", "Adult", "409", "ApexOS (Flite, CMU)", "Sally", "SLT.VOX" },
-    { "ApexOS Alan",  "Male",   "Adult", "809", "ApexOS (Flite, CMU)", "Alan",  "AWB.VOX" },
+    { "Apex99 Kal",   "Male",   "Adult", "409", "Apex99 (Flite, CMU)", "Kal",   NULL },
+    { "Apex99 Rick",  "Male",   "Adult", "409", "Apex99 (Flite, CMU)", "Rick",  "RMS.VOX" },
+    { "Apex99 Sally", "Female", "Adult", "409", "Apex99 (Flite, CMU)", "Sally", "SLT.VOX" },
+    { "Apex99 Alan",  "Male",   "Adult", "809", "Apex99 (Flite, CMU)", "Alan",  "AWB.VOX" },
     /* the Microsoft voices, when msttsl.exe has been installed (File: the mode SAMHOST.EXE picks) */
     { "Microsoft Sam",  "Male",   "Adult", "409", "Microsoft (msttsl.exe)", "MSSam",  "*Sam" },
     { "Microsoft Mike", "Male",   "Adult", "409", "Microsoft (msttsl.exe)", "MSMike", "*Mike" },

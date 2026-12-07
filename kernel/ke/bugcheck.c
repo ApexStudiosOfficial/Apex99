@@ -82,7 +82,7 @@ static VOID KiPlainScreen(const KE_PANIC_INFO *Info, PCSTR Line)
     CHAR t[160];
     InbvDrawString(x, y, ":(", 0xFFFFFF, 4);
     y += 96;
-    InbvDrawString(x, y, "ApexOS ran into a problem and needs to restart.", 0xFFFFFF, 2);
+    InbvDrawString(x, y, "Apex99 ran into a problem and needs to restart.", 0xFFFFFF, 2);
     y += 44;
     InbvDrawString(x, y, "Collecting some error info, then it restarts for you.", 0xFFFFFF, 1);
     y += 36;

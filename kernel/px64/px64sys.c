@@ -141,7 +141,7 @@ static LONG Uname(PCHAR U)
     strcpy(U, "Linux");
     strcpy(U + 65, "apexos");
     strcpy(U + 130, "6.1.0-apexos");
-    strcpy(U + 195, "#1 SMP ApexOS px64");
+    strcpy(U + 195, "#1 SMP Apex99 px64");
     strcpy(U + 260, "x86_64");
     return 0;
 }

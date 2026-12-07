@@ -744,7 +744,7 @@ static VOID MenuCommand(PSHWINDOW w, int c)
         ULONG got = 0;
         for (ULONG i = 0; i < AchievementCount; i++) if (Set.Achievements & (1u << i)) got++;
         _snprintf(t, sizeof(t), "Sam Assistant 1.0 for Apex Live\n\nA talking desktop assistant from another era: Claude does the thinking (model: %s), "
-                  "and the classic voices do the talking. Install your msttsl.exe on ApexOS for Microsoft Sam, Mike and Mary.\n\n"
+                  "and the classic voices do the talking. Install your msttsl.exe on Apex99 for Microsoft Sam, Mike and Mary.\n\n"
                   "Skin: %s. Achievements: %u of %u. Easter eggs found: %u of %u.\n\nMade by Apex Studios; ported from the Windows version.",
                   SamModel(), Skin()->Name, got, AchievementCount, EggsFoundCount(), EggsTotal());
         ShMessageBox(w, "About Sam Assistant", t, MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);

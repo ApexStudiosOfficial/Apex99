@@ -97,13 +97,13 @@ static BOOLEAN ExtraAllowed(int i);
 static VOID KeyWrongText(PCHAR b, ULONG Size)
 {
     CHAR disc[48];
-    if (ShDiscEdition != ED_NONE) _snprintf(disc, sizeof(disc), "ApexOS %s (%s)", ShEditionNames[ShDiscEdition], ShArchNames[ShDiscArch]);
-    else _snprintf(disc, sizeof(disc), "ApexOS (%s)", ShArchNames[ShDiscArch]);
+    if (ShDiscEdition != ED_NONE) _snprintf(disc, sizeof(disc), "Apex99 %s (%s)", ShEditionNames[ShDiscEdition], ShArchNames[ShDiscArch]);
+    else _snprintf(disc, sizeof(disc), "Apex99 (%s)", ShArchNames[ShDiscArch]);
     if (KeyFoundArch == ARCH_LEGACY)
-        _snprintf(b, Size, "The product key is incorrect. It's a key from an older ApexOS (Milestone 19 or before); "
+        _snprintf(b, Size, "The product key is incorrect. It's a key from an older Apex99 (Milestone 19 or before); "
                   "type a key for %s from docs\\ProductKeys.txt.", disc);
     else
-        _snprintf(b, Size, "The product key is incorrect. It's for ApexOS %s (%s), and this disc installs %s. "
+        _snprintf(b, Size, "The product key is incorrect. It's for Apex99 %s (%s), and this disc installs %s. "
                   "Type a key for %s, or use the %s disc.", ShEditionNames[KeyFoundEdition], ShArchNames[KeyFoundArch], disc, disc,
                   ShEditionNames[KeyFoundEdition]);
 }
@@ -152,7 +152,7 @@ typedef struct _FEATURE {
     PCWSTR Setup;                       /* ...and that Setup, under \APEX (and \SystemRoot once copied) */
 } FEATURE;
 static const FEATURE Features[] = {
-    { "Core", "ApexOS", "The system, fonts, icons, the desktop and the themes' sounds",
+    { "Core", "Apex99", "The system, fonts, icons, the desktop and the themes' sounds",
       { L"SYSTEM32", L"FONTS", L"CURSORS" }, TRUE },
     { "Paint", "Apex Paint", "Draw pictures and save them as BMP files", { NULL }, FALSE },
     { "Browser", "Apex Thundershock", "Browse the web", { NULL }, FALSE },
@@ -296,7 +296,7 @@ static BOOLEAN FindMedia(PWCHAR Root)
 static VOID MsgBox(PCSTR Text, SH_MB_ICON Icon)
 {
     static PCSTR const ok[] = { "OK" };
-    ShMessageBox(&SetupWindow, "Install ApexOS", Text, Icon, ok, 1, 0, 0, NULL, NULL);
+    ShMessageBox(&SetupWindow, "Install Apex99", Text, Icon, ok, 1, 0, 0, NULL, NULL);
 }
 
 static ULONG Mb(ULONGLONG Sectors) { return (ULONG)(Sectors / 2048); }
@@ -437,7 +437,7 @@ static BOOLEAN CheckTarget(VOID)
     DiskMsgBad = TRUE;
     if (KeHasBootOption("/NODISK")) { strcpy(DiskMsg, "Disk drivers are turned off (Advanced Boot Options). Restart normally to install."); return FALSE; }
     if (!DiskCount) { strcpy(DiskMsg, "No hard disks were found. Add a hard disk to the computer's IDE controller, then restart from the disc."); return FALSE; }
-    if (RowSel < 0 || RowSel >= RowCount) { strcpy(DiskMsg, "Select where to install ApexOS."); return FALSE; }
+    if (RowSel < 0 || RowSel >= RowCount) { strcpy(DiskMsg, "Select where to install Apex99."); return FALSE; }
     DROW *r = &Rows[RowSel];
     CHAR need[24];
     SizeText(need, sizeof(need), NeededBytes());
@@ -445,50 +445,50 @@ static BOOLEAN CheckTarget(VOID)
         DiskMsgBad = FALSE;
         if (r->Free) _snprintf(DiskMsg, sizeof(DiskMsg), "Unallocated space. Click New to make a partition here.");
         else if (!r->Formatted) _snprintf(DiskMsg, sizeof(DiskMsg), "This partition isn't formatted. Click Format to put a %s file system on it.", FsNames[FsChoice]);
-        else _snprintf(DiskMsg, sizeof(DiskMsg), "Partition %u on disk %u%s.", r->Part, r->Disk, r->HasApex ? ", with ApexOS installed" : "");
+        else _snprintf(DiskMsg, sizeof(DiskMsg), "Partition %u on disk %u%s.", r->Part, r->Disk, r->HasApex ? ", with Apex99 installed" : "");
         return TRUE;
     }
     if (r->Disk != 0) {
-        _snprintf(DiskMsg, sizeof(DiskMsg), "ApexOS can't be installed to disk %u. ApexOS installs on disk 0, the disk the computer "
+        _snprintf(DiskMsg, sizeof(DiskMsg), "Apex99 can't be installed to disk %u. Apex99 installs on disk 0, the disk the computer "
                   "starts from. You can use this disk for files after installing.", r->Disk);
         return FALSE;
     }
     if (r->Free) {
-        if (r->Sectors < MIN_PART_SECTORS + NEW_FIRST_LBA) { strcpy(DiskMsg, "This space is too small. ApexOS needs a partition of at least 64 MB."); return FALSE; }
-        if (r->Sectors * 512 < NeededBytes() + (FsChoice != IO_FS_FAT32 ? ESP_SECTORS * 512ull : 0)) { _snprintf(DiskMsg, sizeof(DiskMsg), "This space is too small. ApexOS with the features you picked needs %s.", need); return FALSE; }
+        if (r->Sectors < MIN_PART_SECTORS + NEW_FIRST_LBA) { strcpy(DiskMsg, "This space is too small. Apex99 needs a partition of at least 64 MB."); return FALSE; }
+        if (r->Sectors * 512 < NeededBytes() + (FsChoice != IO_FS_FAT32 ? ESP_SECTORS * 512ull : 0)) { _snprintf(DiskMsg, sizeof(DiskMsg), "This space is too small. Apex99 with the features you picked needs %s.", need); return FALSE; }
         ULONGLONG gap = BootGap();
-        if (gap != ~0ull && gap < 2048 && gap < r->Start) { strcpy(DiskMsg, "The first partition on this disk starts too close to the beginning of the disk to leave room for the ApexOS boot manager."); return FALSE; }
+        if (gap != ~0ull && gap < 2048 && gap < r->Start) { strcpy(DiskMsg, "The first partition on this disk starts too close to the beginning of the disk to leave room for the Apex99 boot manager."); return FALSE; }
         DiskMsgBad = FALSE;
         if (FsChoice == IO_FS_FAT32)
-            _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new partition in this space (%u MB), format it as FAT32 and install ApexOS there.", Mb(r->Sectors));
+            _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new partition in this space (%u MB), format it as FAT32 and install Apex99 there.", Mb(r->Sectors));
         else
-            _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new %s partition in this space (%u MB) and install ApexOS there, with a 100 MB "
+            _snprintf(DiskMsg, sizeof(DiskMsg), "Setup will make a new %s partition in this space (%u MB) and install Apex99 there, with a 100 MB "
                       "System Reserved partition (FAT32) after it that UEFI PCs start from.", FsNames[FsChoice], Mb(r->Sectors) - 100);
         return TRUE;
     }
-    if (r->Type == 0xEF) { strcpy(DiskMsg, "This is the System Reserved partition UEFI PCs start from. Install ApexOS to another partition."); return FALSE; }
+    if (r->Type == 0xEF) { strcpy(DiskMsg, "This is the System Reserved partition UEFI PCs start from. Install Apex99 to another partition."); return FALSE; }
     if (!IsFatType(r->Type) && r->Type != 0x07) {
-        _snprintf(DiskMsg, sizeof(DiskMsg), "ApexOS can't be installed to this partition: it's a type %02X partition from another system. "
+        _snprintf(DiskMsg, sizeof(DiskMsg), "Apex99 can't be installed to this partition: it's a type %02X partition from another system. "
                   "Delete it, or format it as %s.", r->Type, FsNames[FsChoice]);
         return FALSE;
     }
     if (!r->Formatted) { _snprintf(DiskMsg, sizeof(DiskMsg), "This partition isn't formatted. Click Format to put a %s file system on it first.", FsNames[FsChoice]); return FALSE; }
     if (r->Fs[0] && _stricmp(r->Fs, "FAT32") && _stricmp(r->Fs, "FAT") && _stricmp(r->Fs, "exFAT") && _stricmp(r->Fs, "NTFS")) {
-        _snprintf(DiskMsg, sizeof(DiskMsg), "ApexOS can't be installed on a %s partition. Format it as FAT32, exFAT or NTFS first.", r->Fs);
+        _snprintf(DiskMsg, sizeof(DiskMsg), "Apex99 can't be installed on a %s partition. Format it as FAT32, exFAT or NTFS first.", r->Fs);
         return FALSE;
     }
     if (r->Type == 0x07 && KeBootedFromUefi() && !EfiVolume(r)) {
-        strcpy(DiskMsg, "This PC starts with UEFI, which needs a FAT32 partition to start ApexOS from, and this disk has none besides. "
-               "Install ApexOS in unallocated space (Setup adds a System Reserved partition), or format this partition as FAT32.");
+        strcpy(DiskMsg, "This PC starts with UEFI, which needs a FAT32 partition to start Apex99 from, and this disk has none besides. "
+               "Install Apex99 in unallocated space (Setup adds a System Reserved partition), or format this partition as FAT32.");
         return FALSE;
     }
-    if (BootGap() < 1024) { strcpy(DiskMsg, "The first partition on this disk starts too close to the beginning of the disk to leave room for the ApexOS boot manager."); return FALSE; }
-    if (r->FreeBytes < NeededBytes()) { _snprintf(DiskMsg, sizeof(DiskMsg), "There isn't enough free space on this partition. ApexOS with the features you picked needs %s.", need); return FALSE; }
+    if (BootGap() < 1024) { strcpy(DiskMsg, "The first partition on this disk starts too close to the beginning of the disk to leave room for the Apex99 boot manager."); return FALSE; }
+    if (r->FreeBytes < NeededBytes()) { _snprintf(DiskMsg, sizeof(DiskMsg), "There isn't enough free space on this partition. Apex99 with the features you picked needs %s.", need); return FALSE; }
     DiskMsgBad = FALSE;
     if (r->HasApex)
-        strcpy(DiskMsg, "This partition already has ApexOS. A new installation moves it to the folder ApexOS.old; your files in Users stay.");
+        strcpy(DiskMsg, "This partition already has Apex99. A new installation moves it to the folder ApexOS.old; your files in Users stay.");
     else
-        strcpy(DiskMsg, "ApexOS will be installed in the folder ApexOS on this partition. The files already on it are kept.");
+        strcpy(DiskMsg, "Apex99 will be installed in the folder Apex99 on this partition. The files already on it are kept.");
     return TRUE;
 }
 
@@ -972,7 +972,7 @@ static NTSTATUS SaveSettingsFiles(WCHAR L)
             }
             ExFreePool(old);
         } else {
-            n = _snprintf(text, sizeof(text), "; ApexOS Setup\r\n[Setup]\r\n");
+            n = _snprintf(text, sizeof(text), "; Apex99 Setup\r\n[Setup]\r\n");
         }
         n += _snprintf(text + n, sizeof(text) - n, "ProductKey=%s\r\nEdition=%s\r\nUpgradedOn=%u/%u/%u\r\nBuild=%u\r\n", key,
                        ShEditionNames[KeyEdition], tf.Month, tf.Day, tf.Year, NtBuildNumber);
@@ -981,7 +981,7 @@ static NTSTATUS SaveSettingsFiles(WCHAR L)
 
     /* setup.ini: the account, theme and network are chosen at the first start (First Boot, like Windows' OOBE) */
     int n = _snprintf(text, sizeof(text),
-                      "; ApexOS Setup\r\n[Setup]\r\nComputerName=%s\r\nInstalledOn=%u/%u/%u\r\nBuild=%u\r\n"
+                      "; Apex99 Setup\r\n[Setup]\r\nComputerName=%s\r\nInstalledOn=%u/%u/%u\r\nBuild=%u\r\n"
                       "ProductKey=%s\r\nEdition=%s\r\nComponents=%s\r\nFirstBoot=1\r\n",
                       PcEdit.Text, tf.Month, tf.Day, tf.Year, NtBuildNumber, key, ShEditionNames[KeyEdition], comps);
     /* Ultimate: the extras First Boot sets up, and whether they go on the desktop (Milestone 38) */
@@ -996,7 +996,7 @@ static NTSTATUS SaveSettingsFiles(WCHAR L)
     st = IoWriteWholeFile(path, text, (ULONG)n);
     if (!NT_SUCCESS(st)) return st;
     /* settings.ini: the default theme until First Boot picks one */
-    n = _snprintf(text, sizeof(text), "; ApexOS settings (from Setup)\r\n[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\n",
+    n = _snprintf(text, sizeof(text), "; Apex99 settings (from Setup)\r\n[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\n",
                   ThemeSel, ShThemes[ThemeSel].Name);
     LetterPath(path, L, L"ApexOS\\settings.ini");
     return IoWriteWholeFile(path, text, (ULONG)n);
@@ -1014,7 +1014,7 @@ static NTSTATUS SaveAccountFiles(WCHAR L)
     CHAR folder[40], hash[17] = "";
     FolderName(UserEdit.Text, folder, sizeof(folder));
     if (PwEdit.Len) ShHashPassword(folder, PwEdit.Text, hash);
-    n = _snprintf(text, sizeof(text), "; ApexOS user accounts. Change them in Control Panel > User Accounts.\r\n"
+    n = _snprintf(text, sizeof(text), "; Apex99 user accounts. Change them in Control Panel > User Accounts.\r\n"
                   "[User]\r\nName=%s\r\nFolder=%s\r\nType=Administrator\r\nPassword=%s\r\nPicture=%u\r\n",
                   UserEdit.Text, folder, hash, Picture);
     LetterPath(path, L, L"ApexOS\\users.ini");
@@ -1025,7 +1025,7 @@ static NTSTATUS SaveAccountFiles(WCHAR L)
     ULONG src = WallSel < 0 ? WS_THEME : WallSel < 100 ? WS_BUILTIN : WS_COLOR;
     ULONG idx = WallSel >= 0 && WallSel < 100 ? (ULONG)WallSel : 0;
     ULONG color = WallSel >= 100 ? WallColors[WallSel - 100] & 0xFFFFFF : 0x1A4880;
-    n = _snprintf(text, sizeof(text), "; ApexOS settings (from Setup)\r\n[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\n"
+    n = _snprintf(text, sizeof(text), "; Apex99 settings (from Setup)\r\n[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\n"
                   "GlassIntensity=%u\r\nGlassTransparency=1\r\n[Appearance]\r\nCustomColor=0\r\nColor=000000\r\nBackground=%u\r\n"
                   "BackgroundPicture=%u\r\nBackgroundFile=\r\nBackgroundColor=%06X\r\nPicturePosition=0\r\n",
                   ThemeSel, ShThemes[ThemeSel].Name, ShSettings.Intensity, src, idx, color);
@@ -1044,17 +1044,17 @@ static NTSTATUS SaveAccountFiles(WCHAR L)
     _snwprintf(rel, ARRAYSIZE(rel), L"Users\\%s\\Desktop", wf);
     LetterPath(path, L, rel);
     MkDir(path);
-    _snwprintf(rel, ARRAYSIZE(rel), L"Users\\%s\\Desktop\\Welcome to ApexOS.txt", wf);
+    _snwprintf(rel, ARRAYSIZE(rel), L"Users\\%s\\Desktop\\Welcome to Apex99.txt", wf);
     LetterPath(path, L, rel);
     n = _snprintf(text, sizeof(text),
-        "Welcome to ApexOS %s, %s!\r\n\r\n"
+        "Welcome to Apex99%s, %s!\r\n\r\n"
         "This file lives in your Desktop folder (C:\\Users\\%s\\Desktop), so it shows up on the desktop.\r\n\r\n"
         "A few things to try:\r\n"
         "  - Right-click the desktop for View, Sort by, Paste and New > Folder.\r\n"
         "  - Open Control Panel for Personalization, User Accounts and Programs and Features.\r\n"
         "  - Right-click Local Disk (C:) in Computer and choose Properties to see the free space.\r\n"
         "  - Click the speaker next to the clock for the volume.\r\n\r\n"
-        "You can delete this file whenever you like.\r\n", ShEditionNames[ShEffectiveEdition()], UserEdit.Text, folder);
+        "You can delete this file whenever you like.\r\n", "", UserEdit.Text, folder);
     IoWriteWholeFile(path, text, (ULONG)n);
     return STATUS_SUCCESS;
 }
@@ -1066,7 +1066,7 @@ static VOID InstallWork(VOID)
     Step = 0;
     Permille = 10;
     strcpy(Current, "Checking the disc");
-    if (!FindMedia(media)) { Fail("The ApexOS disc can't be read", STATUS_NO_MEDIA_IN_DEVICE); return; }
+    if (!FindMedia(media)) { Fail("The Apex99 disc can't be read", STATUS_NO_MEDIA_IN_DEVICE); return; }
 
     /* the partition */
     ULONG part = TargetRow.Part;
@@ -1097,15 +1097,15 @@ static VOID InstallWork(VOID)
     TargetLetter = 0;
     if (NT_SUCCESS(IoQueryDiskLayout(0, &lay)))
         for (ULONG i = 0; i < lay.Count; i++) if (lay.Partitions[i].Number == part) TargetLetter = lay.Partitions[i].Letter;
-    if (!TargetLetter) { Fail("The partition for ApexOS has no drive letter", STATUS_OBJECT_NAME_NOT_FOUND); return; }
+    if (!TargetLetter) { Fail("The partition for Apex99 has no drive letter", STATUS_OBJECT_NAME_NOT_FOUND); return; }
     LetterPath(path, TargetLetter, L"");
-    if (!DirExists(path)) { Fail("The partition for ApexOS can't be read; format it first", STATUS_UNRECOGNIZED_VOLUME); return; }
+    if (!DirExists(path)) { Fail("The partition for Apex99 can't be read; format it first", STATUS_UNRECOGNIZED_VOLUME); return; }
     DbgPrint("Setup: installing to %c: (disk 0 partition %u)%s\n", (CHAR)TargetLetter, part, Upgrade ? ", upgrade" : "");
 
     /* a new installation over an old one: keep the old as ApexOS.old, like Windows.old */
-    LetterPath(path, TargetLetter, L"ApexOS");
+    LetterPath(path, TargetLetter, L"Apex99");
     if (!Upgrade && DirExists(path)) {
-        strcpy(Current, "Moving the old ApexOS to ApexOS.old");
+        strcpy(Current, "Moving the old Apex99 to ApexOS.old");
         WCHAR name[16] = L"ApexOS.old", probe[32];
         for (int k = 2; k < 10; k++) {
             LetterPath(probe, TargetLetter, name);
@@ -1113,7 +1113,7 @@ static VOID InstallWork(VOID)
             _snwprintf(name, ARRAYSIZE(name), L"ApexOS.old%u", k);
         }
         st = RenameFolder(path, name);
-        if (!NT_SUCCESS(st)) { Fail("The ApexOS already on this partition could not be moved to ApexOS.old", st); return; }
+        if (!NT_SUCCESS(st)) { Fail("The Apex99 already on this partition could not be moved to ApexOS.old", st); return; }
     }
     Permille = 80;
 
@@ -1125,7 +1125,7 @@ static VOID InstallWork(VOID)
     TotalBytes = CountTree(src, L"", 0);
     CopiedBytes = 0;
     st = CopyTree(src, path, L"", 0);
-    if (!NT_SUCCESS(st)) { Fail("Copying the ApexOS files failed", st); return; }
+    if (!NT_SUCCESS(st)) { Fail("Copying the Apex99 files failed", st); return; }
     /* installed from the Full disc with an edition's key: that edition's own wallpaper (the Full disc
        carries all of them in \APEX\WEB\EDITIONS; an edition disc has only its own, already copied) */
     if (KeyEdition >= 0 && KeyEdition < ED_COUNT) {
@@ -1174,7 +1174,7 @@ static VOID InstallWork(VOID)
     KeSleepMs(600);
     Permille = 1000;
     Step = 6;
-    DbgPrint("Setup: ApexOS installed\n");
+    DbgPrint("Setup: Apex99 installed\n");
 }
 
 static VOID RepairWork(VOID)
@@ -1183,11 +1183,11 @@ static VOID RepairWork(VOID)
     ScanDisks();
     int i = FindInstalled();
     if (i < 0) {
-        strcpy(RepairText, "Startup Repair couldn't find an ApexOS installation on disk 0. Install ApexOS first.");
+        strcpy(RepairText, "Startup Repair couldn't find an Apex99 installation on disk 0. Install Apex99 first.");
         OpStatus = STATUS_NOT_FOUND;
         return;
     }
-    if (!FindMedia(media)) { strcpy(RepairText, "The ApexOS disc can't be read."); OpStatus = STATUS_NO_MEDIA_IN_DEVICE; return; }
+    if (!FindMedia(media)) { strcpy(RepairText, "The Apex99 disc can't be read."); OpStatus = STATUS_NO_MEDIA_IN_DEVICE; return; }
     /* the installed edition, from its SETUP.INI, for the boot screen */
     CHAR edition[32] = "";
     if (Rows[i].Letter) {
@@ -1210,8 +1210,8 @@ static VOID RepairWork(VOID)
     WCHAR efi = EfiVolume(&Rows[i]);
     InstallUefiBootFiles(media, efi ? efi : Rows[i].Letter);
     if (NT_SUCCESS(st))
-        _snprintf(RepairText, sizeof(RepairText), "Startup Repair rewrote the ApexOS boot manager on disk 0 and marked partition %u "
-                  "(the one with ApexOS) as the one to start from. Restart to start ApexOS.", Rows[i].Part);
+        _snprintf(RepairText, sizeof(RepairText), "Startup Repair rewrote the Apex99 boot manager on disk 0 and marked partition %u "
+                  "(the one with Apex99) as the one to start from. Restart to start Apex99.", Rows[i].Part);
     else
         _snprintf(RepairText, sizeof(RepairText), "Startup Repair couldn't fix the boot manager (status %08X).", st);
     OpStatus = st;
@@ -1272,7 +1272,7 @@ PSURFACE SetupBuildBackground(LONG W, LONG H)
     }
     if (Apxw.LogoBlack) GdiSoftGlow(s, 52, H - 52, 46, ARGB(170, 200, 225, 255));   /* the black logo on a pool of light */
     if (SETUP_LOGO) GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(28, H - 76, 48, 48), 230);
-    FontDrawGlow(s, Apxw.FontDisplay, 86, H - 40, "ApexOS", RGB(255, 255, 255), ARGB(120, 0, 30, 80));
+    FontDrawGlow(s, Apxw.FontDisplay, 86, H - 40, "Apex99", RGB(255, 255, 255), ARGB(120, 0, 30, 80));
     FontDraw(s, Apxw.FontSmall, 88, H - 20, "Setup", ARGB(200, 190, 210, 235));
     return s;
 }
@@ -1408,7 +1408,7 @@ static PAPXIMAGE Thumb(ULONG i)
 
 static VOID PaintDisk(PSHWINDOW w, PSURFACE s, RECT c, RECT r)
 {
-    Title(s, r, DiskUtilityOnly ? "Disk Utility: partitions on this computer's disks" : "Where do you want to install ApexOS?");
+    Title(s, r, DiskUtilityOnly ? "Disk Utility: partitions on this computer's disks" : "Where do you want to install Apex99?");
     RECT t = TableRect(c);
     GdiFillRect(s, t, RGB(255, 255, 255));
     GdiRoundFrame(s, t, 2, RGB(171, 173, 179));
@@ -1543,8 +1543,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     GdiFillRect(s, MakeRect(c.left, head.bottom, c.right - c.left, 1), RGB(180, 200, 225));
     GdiFillRect(s, MakeRect(c.left, head.bottom + 1, c.right - c.left, c.bottom - head.bottom - 1), RGB(255, 255, 255));
     if (SETUP_LOGO) GdiDrawImageScaled(s, SETUP_LOGO, MakeRect(c.left + 18, c.top + 8, 46, 46), 255);
-    PCSTR heading = FirstBoot ? "Set Up ApexOS" : Page == PG_REPAIR || Page == PG_REPAIRING ? "System Recovery Options"
-                  : DiskUtilityOnly ? "Disk Utility" : Upgrade && Page > PG_TYPE ? "Upgrade ApexOS" : "Install ApexOS";
+    PCSTR heading = FirstBoot ? "Set Up Apex99" : Page == PG_REPAIR || Page == PG_REPAIRING ? "System Recovery Options"
+                  : DiskUtilityOnly ? "Disk Utility" : Upgrade && Page > PG_TYPE ? "Upgrade Apex99" : "Install Apex99";
     FontDraw(s, Apxw.FontDisplay, c.left + 76, c.top + 43, heading, RGB(20, 40, 80));
 
     RECT r = ContentRect(c);
@@ -1552,12 +1552,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     CHAR b[300];
     switch (Page) {
     case PG_WELCOME: {
-        CHAR hb[64] = "Welcome to ApexOS";
-        if (ShDiscEdition != ED_NONE) _snprintf(hb, sizeof(hb), "Welcome to ApexOS %s", ShEditionNames[ShDiscEdition]);
+        CHAR hb[64] = "Welcome to Apex99";
+        
         PCSTR hello = hb;
         LONG tw = FontMeasure(Apxw.FontDisplay, hello);
         FontDraw(s, Apxw.FontDisplay, (r.left + r.right) / 2 - tw / 2, r.top + 40, hello, RGB(30, 60, 110));
-        PCSTR sub = "Install it on this computer, repair an installed ApexOS, or try it from the disc.";
+        PCSTR sub = "Install it on this computer, repair an installed Apex99, or try it from the disc.";
         tw = FontMeasure(Apxw.FontUi, sub);
         FontDraw(s, Apxw.FontUi, (r.left + r.right) / 2 - tw / 2, r.top + 76, sub, TEXT);
         RECT in = InstallNowRect(c);
@@ -1568,16 +1568,16 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         if (SETUP_LOGO_SMALL) GdiDrawImageScaled(s, SETUP_LOGO_SMALL, MakeRect(in.left + 18, in.top + 12, 28, 28), 255);
         FontDraw(s, Apxw.FontDisplay, in.left + 60, in.top + 35, "Install now", RGB(20, 50, 100));
         Wrapped(s, Apxw.FontSmall, r.left, r.top + 210, mw,
-                "Setup asks for your product key, where to put ApexOS and what to install, then copies ApexOS and restarts into it. "
+                "Setup asks for your product key, where to put Apex99 and what to install, then copies Apex99 and restarts into it. "
                 "The first start asks for your name, picture, theme and network. Press Shift+F10 at any time for a Command Prompt.", DIM);
         Link(s, RepairRect(c), "Repair your computer", w->Hot == E_REPAIR);
-        Link(s, TryRect(c), "Try ApexOS without installing", w->Hot == E_TRY);
+        Link(s, TryRect(c), "Try Apex99 without installing", w->Hot == E_TRY);
         break;
     }
     case PG_KEY: {
         Title(s, r, "Type your product key for activation");
         Wrapped(s, Apxw.FontUi, r.left, r.top + 44, mw,
-                "You can find the product key on the label inside the box, or in docs\\ProductKeys.txt on the ApexOS source. "
+                "You can find the product key on the label inside the box, or in docs\\ProductKeys.txt on the Apex99 source. "
                 "It looks like this: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX. The dashes are added for you.", TEXT);
         RECT k = KeyRect(c);
         GdiFillRect(s, k, RGB(255, 255, 255));
@@ -1589,7 +1589,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         ULONG n = (ULONG)strlen(KeyRaw);
         if (n == 25 && KeyEdition != ED_NONE) {
             Tick16(s, k.right + 12, k.top + 22, RGB(30, 150, 60));
-            _snprintf(b, sizeof(b), "ApexOS %s", ShEditionNames[KeyEdition]);
+            _snprintf(b, sizeof(b), "Apex99");
             FontDraw(s, Apxw.FontUiBold, k.right + 34, k.top + 22, b, RGB(30, 120, 50));
             Wrapped(s, Apxw.FontUi, r.left, k.bottom + 30, mw,
                     KeyEdition == ED_HOME ? "Home: everything for home and play, with Apex Thundershock and Apex Security." :
@@ -1598,9 +1598,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     KeyEdition == ED_MEDIACENTER ? "Media Center: everything in Professional, plus Apex Media Center for your pictures, music and videos on the big screen." :
                     KeyEdition == ED_ULTIMATE ? "Ultimate: everything in Home and Professional, plus Apex Media Center, and Apex Office and Apex Games built in." :
                     KeyEdition == ED_STARTER ? "Starter: the essentials - Apex Thundershock, Paint, Media Player, Solitaire and Minesweeper, Notepad and Apex Security - in Fluent Light or Dark." :
-                    KeyEdition == ED_ENTERPRISE ? "Enterprise: everything in Professional and Workstation, plus Remote Desktop and the IT tools, managed for your organization: Fluent and Classic, and the ApexOS background." :
+                    KeyEdition == ED_ENTERPRISE ? "Enterprise: everything in Professional and Workstation, plus Remote Desktop and the IT tools, managed for your organization: Fluent and Classic, and the Apex99 background." :
                     KeyEdition == ED_BUSINESS ? "Business: everything in Professional and Workstation, plus Apex Office built in." :
-                    KeyEdition == ED_EMBEDDED ? "Embedded: a lean ApexOS for tills, kiosks and signs - the core, Notepad, Command Prompt and the Theater POS sample, in Classic." :
+                    KeyEdition == ED_EMBEDDED ? "Embedded: a lean Apex99 for tills, kiosks and signs - the core, Notepad, Command Prompt and the Theater POS sample, in Classic." :
                     KeyEdition == ED_STUDENT ? "Student: for school computers and labs - Notepad, Apex Thundershock and the essentials, in Fluent Dark or Light; its teacher can see it." :
                     KeyEdition == ED_EDUCATOR ? "Educator: for teachers and school staff - Student's essentials plus Classroom, to see and guide every computer in the lab." :
                     "Server: Server Manager (file sharing, a web server and remote administration), Administrative Tools and the SysAdmin tools. "
@@ -1625,22 +1625,22 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         GdiRoundFrame(s, lr, 2, RGB(171, 173, 179));
         static const CHAR lic[] =
             "APEXOS LICENSE TERMS\n"
-            "These terms are an agreement between you and the authors of ApexOS. Please read them. They apply to "
-            "ApexOS, the software on this disc, and to its updates.\n"
-            "1. WHAT YOU MAY DO. You may install and use any number of copies of ApexOS on your own computers and "
+            "These terms are an agreement between you and the authors of Apex99. Please read them. They apply to "
+            "Apex99, the software on this disc, and to its updates.\n"
+            "1. WHAT YOU MAY DO. You may install and use any number of copies of Apex99 on your own computers and "
             "virtual machines, look at how it works, change it, and share it with others.\n"
             "2. THE PRODUCT KEY. Setup asks for a product key to pick your edition (Home, Professional or Workstation). "
-            "It's a checksum, not copy protection; any of the keys that come with ApexOS will do.\n"
-            "3. OTHER PEOPLE'S WORK. ApexOS includes and works with software by others: BearSSL, the Space Cadet "
+            "It's a checksum, not copy protection; any of the keys that come with Apex99 will do.\n"
+            "3. OTHER PEOPLE'S WORK. Apex99 includes and works with software by others: BearSSL, the Space Cadet "
             "pinball decompilation, LLVM's C++ runtime, musl, ClassiCube, RetroArch and its cores, and UZDoom. Each "
             "keeps its own license; see the README and the folders under ext.\n"
-            "4. NO WARRANTY. ApexOS is a hobby operating system. It is provided \"as is\", without warranty of any "
+            "4. NO WARRANTY. Apex99 is a hobby operating system. It is provided \"as is\", without warranty of any "
             "kind. It is not meant to keep important data safe: keep copies of your files elsewhere. The authors are "
             "not liable for any damage, data loss or bad hair days arising from its use.\n"
             "5. INSTALLING. Setup can change the partitions on your disks. Deleting or formatting a partition erases "
             "what's on it. Install to a virtual machine, or to a disk you don't need for anything else.\n"
-            "6. ENTIRE AGREEMENT. These terms are the whole agreement for ApexOS. If you don't accept them, don't "
-            "install ApexOS; you can still try it from the disc.\n"
+            "6. ENTIRE AGREEMENT. These terms are the whole agreement for Apex99. If you don't accept them, don't "
+            "install Apex99; you can still try it from the disc.\n"
             "By checking the box below, you accept these terms.";
         RECT clip = s->Clip, tc, inner = InflateRectR(lr, -2);
         IntersectRect(&tc, &clip, &inner);
@@ -1669,15 +1669,15 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             if (i == 0) {
                 FontDraw(s, Apxw.FontDisplay, t.left + 16, t.top + 32, "Upgrade", en ? RGB(0, 90, 180) : RGB(160, 168, 178));
                 if (inst >= 0)
-                    _snprintf(b, sizeof(b), "Keep your files, settings, accounts and programs, and upgrade the ApexOS on "
+                    _snprintf(b, sizeof(b), "Keep your files, settings, accounts and programs, and upgrade the Apex99 on "
                               "disk 0 partition %u to this version (%u).", Rows[inst].Part, NtBuildNumber);
                 else
-                    _snprintf(b, sizeof(b), "Keep your files, settings and programs and upgrade ApexOS. No installed ApexOS was "
+                    _snprintf(b, sizeof(b), "Keep your files, settings and programs and upgrade Apex99. No installed Apex99 was "
                               "found on disk 0, so this isn't available.");
             } else {
                 FontDraw(s, Apxw.FontDisplay, t.left + 16, t.top + 32, "Custom (advanced)", RGB(0, 90, 180));
-                strcpy(b, "Install a new copy of ApexOS. Pick the partition, make or delete partitions, choose the features, "
-                          "and set up your account. An ApexOS already on that partition is kept in ApexOS.old.");
+                strcpy(b, "Install a new copy of Apex99. Pick the partition, make or delete partitions, choose the features, "
+                          "and set up your account. An Apex99 already on that partition is kept in ApexOS.old.");
             }
             Wrapped(s, Apxw.FontUi, t.left + 16, t.top + 58, t.right - t.left - 32, b, en ? TEXT : RGB(160, 168, 178));
         }
@@ -1696,7 +1696,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             Check(s, f.left + 8, f.top + 9, on, w->Hot == E_FEAT + i, !fixed);
             FontDraw(s, Apxw.FontUiBold, f.left + 32, f.top + 21, Features[i].Name, fixed ? DIM : INK);
             FontDrawFit(s, Apxw.FontUi, f.left + 230, f.top + 21, !NotInEdition(i) ? Features[i].Description : Features[i].Ultimate ? "Not on this disc" :
-                        KeyEdition >= 0 && KeyEdition != ED_SERVER ? (KeyEdition == ED_EMBEDDED ? "Not in ApexOS Embedded" : KeyEdition == ED_STUDENT ? "Not in ApexOS Student" : "Not in ApexOS Educator") : "Not in ApexOS Server",
+                        KeyEdition >= 0 && KeyEdition != ED_SERVER ? (KeyEdition == ED_EMBEDDED ? "Not in Apex99 Embedded" : KeyEdition == ED_STUDENT ? "Not in Apex99 Student" : "Not in Apex99 Educator") : "Not in Apex99 Server",
                         NotInEdition(i) ? DIM : TEXT, f.right - f.left - 330);
             if (FeatBytes[i]) SizeText(b, sizeof(b), FeatBytes[i]);
             else strcpy(b, "built in");
@@ -1710,7 +1710,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     }
     case PG_ICONS: {
         Title(s, r, "Desktop icons");
-        _snprintf(b, sizeof(b), "ApexOS %s sets up the extras you picked while it finishes installing, so "
+        _snprintf(b, sizeof(b), "Apex99 %s sets up the extras you picked while it finishes installing, so "
                   "they're ready the first time you sign in. Should their icons be on the desktop too? They're always on the Start menu.",
                   KeyEdition >= 0 ? ShEditionNames[KeyEdition] : "Ultimate");
         Wrapped(s, Apxw.FontUi, r.left, r.top + 48, mw, b, TEXT);
@@ -1749,7 +1749,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
             Wrapped(s, Apxw.FontUi, r.left + 24, r.top + 309, mw - 24, AccountMsg, RGB(150, 70, 10));
         } else {
             Wrapped(s, Apxw.FontSmall, r.left, r.top + 306, mw,
-                    "This account is an administrator. With a password, ApexOS asks for it on the Welcome screen; without one, "
+                    "This account is an administrator. With a password, Apex99 asks for it on the Welcome screen; without one, "
                     "it signs you in by itself.", DIM);
         }
         break;
@@ -1792,10 +1792,10 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         break;
     }
     case PG_SUMMARY: {
-        Title(s, r, Upgrade ? "Ready to upgrade ApexOS" : "Ready to install ApexOS");
+        Title(s, r, Upgrade ? "Ready to upgrade Apex99" : "Ready to install Apex99");
         LONG y = r.top + 50;
         CHAR v[200], key[32];
-        _snprintf(v, sizeof(v), "ApexOS %s", ShEditionNames[KeyEdition]);
+        _snprintf(v, sizeof(v), "Apex99");
         SummaryLine(s, r.left, &y, mw, "Edition", v);
         ShFormatProductKey(KeyRaw, key);
         _snprintf(v, sizeof(v), "XXXXX-XXXXX-XXXXX-XXXXX-%s", key + 24);
@@ -1803,14 +1803,14 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         if (TargetRow.Free) _snprintf(v, sizeof(v), "A new %u MB partition in the unallocated space on disk 0 (formatted %s)",
                                       Mb(TargetRow.Sectors) - (FsChoice != IO_FS_FAT32 ? 100 : 0), FsNames[FsChoice]);
         else _snprintf(v, sizeof(v), "Disk 0 partition %u%s%s (%c:)%s", TargetRow.Part, TargetRow.Label[0] ? ": " : "", TargetRow.Label,
-                       TargetRow.Letter ? (CHAR)TargetRow.Letter : '?', Upgrade ? ", upgrading the ApexOS on it" : "");
+                       TargetRow.Letter ? (CHAR)TargetRow.Letter : '?', Upgrade ? ", upgrading the Apex99 on it" : "");
         SummaryLine(s, r.left, &y, mw, Upgrade ? "Upgrade" : "Install to", v);
         if (!Upgrade) {
             ULONG n = 0;
             v[0] = 0;
             for (int i = 1; i < FEATURE_COUNT; i++)
                 if (FeatWanted(i)) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
-            SummaryLine(s, r.left, &y, mw, "Features", n ? v : "Only ApexOS itself");
+            SummaryLine(s, r.left, &y, mw, "Features", n ? v : "Only Apex99 itself");
             if (IconsPage()) {
                 n = 0;
                 v[0] = 0;
@@ -1818,7 +1818,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                     if (Features[i].Ultimate && FeatWanted(i) && DeskIcon[i]) n += _snprintf(v + n, sizeof(v) - n, "%s%s", n ? ", " : "", Features[i].Name);
                 SummaryLine(s, r.left, &y, mw, "Desktop icons", n ? v : "None (they're on the Start menu)");
             }
-            SummaryLine(s, r.left, &y, mw, "Then", "Your account, theme and network are chosen when ApexOS first starts");
+            SummaryLine(s, r.left, &y, mw, "Then", "Your account, theme and network are chosen when Apex99 first starts");
         } else {
             SummaryLine(s, r.left, &y, mw, "Kept", "Your accounts, files, settings, installed programs and features");
         }
@@ -1827,9 +1827,9 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         break;
     }
     case PG_INSTALL: {
-        Title(s, r, Upgrade ? "Upgrading ApexOS..." : "Installing ApexOS...");
+        Title(s, r, Upgrade ? "Upgrading Apex99..." : "Installing Apex99...");
         FontDraw(s, Apxw.FontUi, r.left, r.top + 40, "That's all the information Setup needs. Your computer restarts when Setup is done.", TEXT);
-        static PCSTR const steps[] = { "Preparing the disk", "Copying ApexOS files", "Installing features",
+        static PCSTR const steps[] = { "Preparing the disk", "Copying Apex99 files", "Installing features",
                                        "Installing the boot manager", "Saving your settings", "Completing installation" };
         for (int i = 0; i < 6; i++) {
             LONG y = r.top + 80 + i * 28;
@@ -1847,18 +1847,18 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         break;
     }
     case PG_DONE: {
-        Title(s, r, "ApexOS needs to restart to continue");
+        Title(s, r, "Apex99 needs to restart to continue");
         ULONGLONG left = DoneAt ? (DoneAt + 10000 > ShTicks() ? (DoneAt + 10000 - ShTicks() + 999) / 1000 : 0) : 10;
-        _snprintf(b, sizeof(b), "ApexOS %s is installed on %c:. Your computer restarts in %u seconds, and ApexOS starts from the hard "
-                  "disk%s.\nIf the disc is still in the drive, ApexOS asks you to press a key to start from it. Don't press "
-                  "anything, and the installed ApexOS starts after a few seconds.", ShEditionNames[KeyEdition],
+        _snprintf(b, sizeof(b), "Apex99 is installed on %c:. Your computer restarts in %u seconds, and Apex99 starts from the hard "
+                  "disk%s.\nIf the disc is still in the drive, Apex99 asks you to press a key to start from it. Don't press "
+                  "anything, and the installed Apex99 starts after a few seconds.",
                   (CHAR)(TargetLetter ? TargetLetter : 'C'), (ULONG)left, Upgrade ? "" : " (it's drive C: there)");
         Wrapped(s, Apxw.FontUi, r.left, r.top + 44, mw, b, TEXT);
         ProgressBar(s, MakeRect(r.left, r.top + 160, mw, 14), (ULONG)(10 - MIN(left, 10ull)), 10);
         break;
     }
     case PG_FAILED:
-        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 14, "ApexOS couldn't be installed", RGB(170, 40, 30));
+        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 14, "Apex99 couldn't be installed", RGB(170, 40, 30));
         Wrapped(s, Apxw.FontUi, r.left, r.top + 44, mw, FailText, TEXT);
         Wrapped(s, Apxw.FontUi, r.left, r.top + 120, mw,
                 "Click Close to go back to the start of Setup. You can repartition the disk on the Where page and try again.", TEXT);
@@ -1867,7 +1867,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         Title(s, r, "Choose a recovery tool");
         static PCSTR const names[] = { "Startup Repair", "Disk Utility", "Command Prompt", "Restart" };
         static PCSTR const desc[] = {
-            "Fix problems that keep ApexOS from starting: rewrites the boot manager on disk 0.",
+            "Fix problems that keep Apex99 from starting: rewrites the boot manager on disk 0.",
             "See, make, delete and format partitions on this computer's disks.",
             "Type commands to look at and copy files (dir, cd, copy, type...).",
             "Leave Setup and start the computer again." };
@@ -1887,7 +1887,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_REPAIRING:
         Title(s, r, "Startup Repair is checking your computer...");
         Spinner(s, r.left + 8, r.top + 60, RGB(30, 90, 170));
-        FontDraw(s, Apxw.FontUi, r.left + 26, r.top + 65, "Looking for ApexOS and rewriting the boot manager", TEXT);
+        FontDraw(s, Apxw.FontUi, r.left + 26, r.top + 65, "Looking for Apex99 and rewriting the boot manager", TEXT);
         break;
     case PG_FB_WELCOME: {
         LONG cx = (c.left + c.right) / 2;
@@ -1941,7 +1941,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         FontDraw(s, Apxw.FontUiBold, r.left, r.top + 134, "Where is this computer?", INK);
         static PCSTR const loc[3][2] = {
             { "Home network", "Other computers and devices at home can see this one" },
-            { "Work network", "Like home, for an office: file shares and ApexOS Servers" },
+            { "Work network", "Like home, for an office: file shares and Apex99 Servers" },
             { "Public network", "A cafe or an airport: this computer keeps to itself" },
         };
         static const ULONG locColor[3][2] = { { RGB(120, 210, 110), RGB(40, 150, 50) }, { RGB(110, 180, 250), RGB(30, 100, 200) },
@@ -2327,8 +2327,8 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     else if (id == E_DELETE && RowSel >= 0 && !Rows[RowSel].Free) {
         CHAR t[300];
         _snprintf(t, sizeof(t), "Delete disk %u partition %u?\n\nIf you delete this partition, all the data stored on it will be lost.%s",
-                  Rows[RowSel].Disk, Rows[RowSel].Part, Rows[RowSel].HasApex ? " It has ApexOS installed on it." : "");
-        ShMessageBox(w, "Install ApexOS", t, MB_ICON_WARNING, okCancel, 2, 1, 1, DeleteAnswer, (PVOID)(ULONG_PTR)RowSel);
+                  Rows[RowSel].Disk, Rows[RowSel].Part, Rows[RowSel].HasApex ? " It has Apex99 installed on it." : "");
+        ShMessageBox(w, "Install Apex99", t, MB_ICON_WARNING, okCancel, 2, 1, 1, DeleteAnswer, (PVOID)(ULONG_PTR)RowSel);
     } else if (id >= E_FS_FAT32 && id <= E_FS_NTFS) {
         FsChoice = (ULONG)(id - E_FS_FAT32);
         CheckTarget();
@@ -2336,7 +2336,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         CHAR t[300];
         _snprintf(t, sizeof(t), "Format disk %u partition %u as %s?\n\nIf you format this partition, all the data stored on it will be lost.",
                   Rows[RowSel].Disk, Rows[RowSel].Part, Rows[RowSel].Type == 0xEF ? "FAT32 (System Reserved)" : FsNames[FsChoice]);
-        ShMessageBox(w, "Install ApexOS", t, MB_ICON_WARNING, okCancel, 2, 1, 1, FormatAnswer, (PVOID)(ULONG_PTR)RowSel);
+        ShMessageBox(w, "Install Apex99", t, MB_ICON_WARNING, okCancel, 2, 1, 1, FormatAnswer, (PVOID)(ULONG_PTR)RowSel);
     } else if (id == E_NEW && RowSel >= 0 && Rows[RowSel].Free) {
         NewOpen = TRUE;
         CHAR v[16];
@@ -2562,13 +2562,13 @@ static BOOLEAN QueryClose(PSHWINDOW w)
     if (ShSetupMode) {
         /* in the Setup environment there's nothing behind Setup: back to the start, like Windows */
         if (Page == PG_WELCOME) {
-            static PCSTR const yn[] = { "Restart", "Try ApexOS", "Cancel" };
-            ShMessageBox(w, "Install ApexOS", "Leave Setup?\n\nRestart the computer, or go on to the ApexOS desktop and try it "
+            static PCSTR const yn[] = { "Restart", "Try Apex99", "Cancel" };
+            ShMessageBox(w, "Install Apex99", "Leave Setup?\n\nRestart the computer, or go on to the Apex99 desktop and try it "
                          "without installing.", MB_ICON_QUESTION, yn, 3, 2, 2, LeaveAnswer, NULL);
             return FALSE;
         }
         static PCSTR const yn[] = { "Yes", "No" };
-        ShMessageBox(w, "Install ApexOS", "Are you sure you want to cancel the ApexOS installation?", MB_ICON_QUESTION, yn, 2, 1, 1,
+        ShMessageBox(w, "Install Apex99", "Are you sure you want to cancel the Apex99 installation?", MB_ICON_QUESTION, yn, 2, 1, 1,
                      CancelAnswer, NULL);
         return FALSE;
     }
@@ -2587,7 +2587,7 @@ VOID SetupBeginFirstBoot(VOID)
 {
     FirstBoot = TRUE;
     KeyEdition = ShEffectiveEdition();
-    SetupWindow.Title = "Set Up ApexOS";
+    SetupWindow.Title = "Set Up Apex99";
     LONG ww = SetupWindow.Rect.right - SetupWindow.Rect.left, wh = SetupWindow.Rect.bottom - SetupWindow.Rect.top;
     SetupWindow.Rect = MakeRect((Apxw.Width - ww) / 2, (Apxw.Height - wh) / 2 - 10, ww, wh);     /* centred on the whole screen */
     ShEditSet(&PcEdit, ShComputerName[0] ? ShComputerName : "APEXOS-PC", FALSE);
@@ -2621,7 +2621,7 @@ static NTSTATUS RewriteSetupIni(VOID)
             text[n++] = '\n';
         }
         ExFreePool(old);
-    } else n = (ULONG)_snprintf(text, sizeof(text), "; ApexOS Setup\r\n[Setup]\r\n");
+    } else n = (ULONG)_snprintf(text, sizeof(text), "; Apex99 Setup\r\n[Setup]\r\n");
     n += (ULONG)_snprintf(text + n, sizeof(text) - n, "UserName=%s\r\nComputerName=%s\r\nNetworkLocation=%s\r\n",
                           UserEdit.Text, PcEdit.Text, where[NetLocation]);
     return IoWriteWholeFile(L"C:\\ApexOS\\setup.ini", text, n);
@@ -2736,7 +2736,7 @@ VOID SetupInitialize(VOID)
     PwEdit.Password = Pw2Edit.Password = TRUE;
     for (int i = 0; i < FEATURE_COUNT; i++) FeatOn[i] = TRUE;
     SHWINDOW *w = &SetupWindow;
-    w->Title = "Install ApexOS";
+    w->Title = "Install Apex99";
     w->Icon = ShIcons.Setup;
     LONG ww = 800, wh = 590;
     RECT wa = ShWorkArea();

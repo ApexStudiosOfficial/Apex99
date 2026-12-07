@@ -110,7 +110,7 @@ VOID IoFileSystemSelfTest(VOID)
     if (NT_SUCCESS(st)) {
         LARGE_INTEGER off = { .QuadPart = 1000 };
         ULONG w;
-        UCHAR msg[] = "ApexOS was here";
+        UCHAR msg[] = "Apex99 was here";
         ZwWriteFile(h, msg, sizeof(msg), &off, &w);
         memcpy(pat + 1000, msg, sizeof(msg));
         off.QuadPart = len;
@@ -118,7 +118,7 @@ VOID IoFileSystemSelfTest(VOID)
         ZwClose(h);
     }
     st = IoReadWholeFile(L"C:\\Test Folder\\Level 2\\Hello World.bin", &data, &size);
-    Check(NT_SUCCESS(st) && size == len + 16 && !memcmp(data, pat, len) && !memcmp((PUCHAR)data + len, "ApexOS was here", 16),
+    Check(NT_SUCCESS(st) && size == len + 16 && !memcmp(data, pat, len) && !memcmp((PUCHAR)data + len, "Apex99 was here", 16),
           "overwrite middle + append", st);
     if (NT_SUCCESS(st)) ExFreePool(data);
     ExFreePool(pat);

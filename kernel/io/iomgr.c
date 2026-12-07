@@ -45,7 +45,7 @@ static const struct {
     { L"\\Driver\\Mouclass",  MouClassDriverEntry,  "Mouse class driver",             NULL, NULL },
     { L"\\Driver\\i8042prt",  I8042DriverEntry,     "i8042 keyboard and PS/2 mouse",  NULL, NULL },
     { L"\\Driver\\GuestIntegration", VBoxGuestDriverEntry, "Mouse integration",   NULL, "/NOMOUSEINTEGRATION" },
-    { L"\\Driver\\ApxAudio",  ApxAudDriverEntry,    "ApexOS audio mixer",             "Starting audio...", "/NOSOUND" },
+    { L"\\Driver\\ApxAudio",  ApxAudDriverEntry,    "Apex99 audio mixer",             "Starting audio...", "/NOSOUND" },
     { L"\\Driver\\Hda",       HdaDriverEntry,       "Intel High Definition Audio",    NULL, "/NOSOUND" },
     { L"\\Driver\\Ac97",      Ac97DriverEntry,      "Intel ICH AC'97 audio",          NULL, "/NOSOUND" },
     { L"\\Driver\\Sb16",      Sb16DriverEntry,      "Creative Sound Blaster 16",      NULL, "/NOSOUND" },

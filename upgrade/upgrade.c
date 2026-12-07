@@ -78,20 +78,20 @@ static VOID Check(VOID)
     IniValue(L"C:\\ApexOS\\setup.ini", "Components", Components, sizeof(Components));
 
     if (KeHasBootOption("/BOOTMEDIA=CD") || IoQueryDriveKind('C') != DRIVE_KIND_FIXED || !Exists(L"C:\\ApexOS\\setup.ini", FALSE)) {
-        strcpy(CantText, "This ApexOS is running from the disc, not from the hard disk, so there's nothing to upgrade. "
-                         "To install ApexOS, restart and start the computer from this disc.");
+        strcpy(CantText, "This Apex99 is running from the disc, not from the hard disk, so there's nothing to upgrade. "
+                         "To install Apex99, restart and start the computer from this disc.");
         Page = PG_CANT;
     } else if (DiscEdition[0] && _stricmp(DiscEdition, InstalledEdition) && !(!_stricmp(DiscEdition, "MediaCenter") && !_stricmp(InstalledEdition, "Media Center"))) {
-        _snprintf(CantText, sizeof(CantText), "This is the ApexOS %s disc, and this computer has ApexOS %s. Upgrade with the %s disc, or the Full disc.",
+        _snprintf(CantText, sizeof(CantText), "This is the Apex99 %s disc, and this computer has Apex99 %s. Upgrade with the %s disc, or the Full disc.",
                   DiscEdition, InstalledEdition, InstalledEdition);
         Page = PG_CANT;
     } else if (InstalledMilestone > DiscMilestone) {
-        _snprintf(CantText, sizeof(CantText), "This disc has ApexOS Milestone %u, older than the Milestone %u already on this computer. "
-                  "Setup only upgrades to a newer ApexOS.", DiscMilestone, InstalledMilestone);
+        _snprintf(CantText, sizeof(CantText), "This disc has Apex99 Milestone %u, older than the Milestone %u already on this computer. "
+                  "Setup only upgrades to a newer Apex99.", DiscMilestone, InstalledMilestone);
         Page = PG_CANT;
     } else {
         _snwprintf(p, ARRAYSIZE(p), L"%sBOOT\\APXLDR.BIN", Disc);
-        if (!Exists(p, FALSE)) { strcpy(CantText, "This doesn't look like an ApexOS disc: its BOOT folder is missing."); Page = PG_CANT; }
+        if (!Exists(p, FALSE)) { strcpy(CantText, "This doesn't look like an Apex99 disc: its BOOT folder is missing."); Page = PG_CANT; }
     }
 }
 
@@ -130,35 +130,35 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     GdiGradientRect(s, head, RGB(18, 60, 130), RGB(40, 110, 200));
     GdiSoftGlow(s, c.right - 80, c.top + 30, 120, ARGB(60, 160, 220, 255));
     if (BigIcon) GdiDrawImage(s, BigIcon, c.left + 20, c.top + 12, 255);
-    FontDraw(s, Apxw.FontDisplay, c.left + 82, c.top + 46, "Upgrade ApexOS", RGB(255, 255, 255));
+    FontDraw(s, Apxw.FontDisplay, c.left + 82, c.top + 46, "Upgrade Apex99", RGB(255, 255, 255));
     RECT r = Content(c);
     LONG mw = r.right - r.left, y;
     ULONG ink = RGB(50, 60, 74), head2 = RGB(20, 30, 44);
     CHAR b[300];
     switch (Page) {
     case PG_WELCOME:
-        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Upgrade this computer to the ApexOS on this disc", head2);
-        _snprintf(b, sizeof(b), "On this computer:   %s, Milestone %u\nOn this disc:          ApexOS %s, Milestone %u",
+        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Upgrade this computer to the Apex99 on this disc", head2);
+        _snprintf(b, sizeof(b), "On this computer:   %s, Milestone %u\nOn this disc:          Apex99 %s, Milestone %u",
                   ShEditionName(), InstalledMilestone, DiscEdition[0] ? DiscEdition : InstalledEdition, DiscMilestone);
         y = Wrapped(s, Apxw.FontUi, r.left + 12, r.top + 44, mw - 12, b, ink);
         Wrapped(s, Apxw.FontUi, r.left, y + 18, mw,
-                "Setup replaces ApexOS's own files and keeps everything that's yours: your accounts and passwords, your "
+                "Setup replaces Apex99's own files and keeps everything that's yours: your accounts and passwords, your "
                 "files, your settings and themes, and the programs you've installed, like Apex Office.\n\n"
-                "It makes a restore point first. When it's done, ApexOS restarts into the new version.", ink);
-        if (!ShIsAdmin()) Wrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw, "Upgrading needs an administrator. ApexOS will ask for permission.", RGB(130, 100, 40));
+                "It makes a restore point first. When it's done, Apex99 restarts into the new version.", ink);
+        if (!ShIsAdmin()) Wrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw, "Upgrading needs an administrator. Apex99 will ask for permission.", RGB(130, 100, 40));
         break;
     case PG_READY:
         FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Ready to upgrade", head2);
         Wrapped(s, Apxw.FontUi, r.left, r.top + 40, mw,
                 "Save your work and close your programs. Setup will:\n\n"
                 "  1.  make a restore point\n"
-                "  2.  copy the new ApexOS files to C:\\ApexOS\n"
+                "  2.  copy the new Apex99 files to C:\\ApexOS\n"
                 "  3.  write the new start-up files in front of drive C:\n"
                 "  4.  restart the computer, when you say\n\n"
                 "Don't turn the computer off while it works: it takes a minute or two.", ink);
         break;
     case PG_WORK: {
-        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Upgrading ApexOS...", head2);
+        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Upgrading Apex99...", head2);
         RECT bar = MakeRect(r.left, r.top + 60, mw, 18);
         GdiRoundRect(s, bar, 3, RGB(230, 230, 230), RGB(248, 248, 248));
         GdiRoundFrame(s, bar, 3, RGB(170, 175, 182));
@@ -169,8 +169,8 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         break;
     }
     case PG_DONE:
-        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "ApexOS is upgraded", head2);
-        _snprintf(b, sizeof(b), "The new ApexOS (Milestone %u) starts the next time the computer does. Restart now to finish.\n\n"
+        FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Apex99 is upgraded", head2);
+        _snprintf(b, sizeof(b), "The new Apex99 (Milestone %u) starts the next time the computer does. Restart now to finish.\n\n"
                   "If something isn't right afterwards, System Restore can take this computer back to the restore point Setup made.",
                   DiscMilestone);
         Wrapped(s, Apxw.FontUi, r.left, r.top + 40, mw, b, ink);
@@ -217,7 +217,7 @@ static VOID Fail(PCSTR What, NTSTATUS St)
 {
     CHAR why[96];
     ShStatusText(St, why, sizeof(why));
-    _snprintf(FailText, sizeof(FailText), "%s\n\n%s\n\nThe computer still starts the ApexOS it had: the start-up files are only "
+    _snprintf(FailText, sizeof(FailText), "%s\n\n%s\n\nThe computer still starts the Apex99 it had: the start-up files are only "
               "replaced at the end. Try again, or use System Restore.", What, why);
     Page = PG_FAILED;
     ShInvalidateWindow(&Win);
@@ -499,7 +499,7 @@ static VOID Finish(VOID)
                               tf.Month, tf.Day, tf.Year, InstalledMilestone, DiscMilestone, (ULONG)APEX_BUILD_NUMBER);
         IoWriteWholeFile(L"C:\\ApexOS\\setup.ini", text, n);
     }
-    DbgPrint("Upgrade: ApexOS upgraded from Milestone %u to %u (%u items, %u KB)\n", InstalledMilestone, DiscMilestone, ItemCount, (ULONG)(BytesDone / 1024));
+    DbgPrint("Upgrade: Apex99 upgraded from Milestone %u to %u (%u items, %u KB)\n", InstalledMilestone, DiscMilestone, ItemCount, (ULONG)(BytesDone / 1024));
     Page = PG_DONE;
     Permille = 1000;
     ShPlaySound(SND_NOTIFY);
@@ -601,7 +601,7 @@ static VOID MakeRestorePoint(VOID)
         pn += (ULONG)_snprintf(progs + pn, sizeof(progs) - pn, "%s%s", i ? "|" : "", ShProducts[i].Name);
     CHAR ini[600];
     ULONG n = (ULONG)_snprintf(ini, sizeof(ini),
-        "; an ApexOS restore point (System Restore)\r\n[Point]\r\nDescription=Before upgrading to ApexOS Milestone %u\r\nType=Upgrade\r\n"
+        "; an Apex99 restore point (System Restore)\r\n[Point]\r\nDescription=Before upgrading to Apex99 Milestone %u\r\nType=Upgrade\r\n"
         "When=%04u-%02u-%02u %02u:%02u\r\nDay=%u\r\nPrograms=%s\r\nFiles=%u\r\n",
         DiscMilestone, t.Year, t.Month, t.Day, t.Hour, t.Minute, day, progs, RestoreFiles);
     _snwprintf(p, ARRAYSIZE(p), L"%s\\POINT.INI", PointDir);
@@ -620,7 +620,7 @@ static VOID Step(VOID)
         ItemCount = ItemDone = 0;
         BytesDone = 0;
         List(L"", 0);
-        if (ItemCount < 10) { Fail("The disc's ApexOS files couldn't be read.", STATUS_NO_MEDIA_IN_DEVICE); return; }
+        if (ItemCount < 10) { Fail("The disc's Apex99 files couldn't be read.", STATUS_NO_MEDIA_IN_DEVICE); return; }
         Phase = 1;
         Permille = 20;
         return;
@@ -657,7 +657,7 @@ static VOID Step(VOID)
         Permille = 920;
         NTSTATUS st = WriteBootManager();
         if (!NT_SUCCESS(st)) {
-            Fail(st == STATUS_DISK_FULL ? "There isn't room in front of drive C: for the new start-up files. ApexOS's files are "
+            Fail(st == STATUS_DISK_FULL ? "There isn't room in front of drive C: for the new start-up files. Apex99's files are "
                                           "updated, but the computer still starts the old version." :
                                           "The new start-up files couldn't be written.", st);
             return;
@@ -700,7 +700,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
         if (Page == PG_WELCOME) Page = PG_READY;
         else if (Page == PG_READY) {
             if (ShIsAdmin()) Start(NULL, TRUE);
-            else ShElevate("Upgrade ApexOS", BigIcon ? BigIcon : ShIcons.Setup, Start, NULL);
+            else ShElevate("Upgrade Apex99", BigIcon ? BigIcon : ShIcons.Setup, Start, NULL);
         } else if (Page == PG_DONE) { ShCloseWindow(w); ShExitWindows(TRUE); return; }
         else ShCloseWindow(w);
         break;
@@ -735,7 +735,7 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         WCHAR ip[96];
         _snwprintf(ip, ARRAYSIZE(ip), L"%sAPEX\\SYSTEM32\\ICONS\\SETUP.AIM", Disc);
         BigIcon = ShLoadImageFile(ip);
-        Win.Title = "Upgrade ApexOS";
+        Win.Title = "Upgrade Apex99";
         Win.Icon = ShIcons.Setup;
         RECT wa = ShWorkArea();
         Win.Rect = MakeRect(wa.left + (wa.right - wa.left - 620) / 2, wa.top + (wa.bottom - wa.top - 480) / 2, 620, 480);

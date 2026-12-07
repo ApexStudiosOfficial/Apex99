@@ -1003,8 +1003,8 @@ int WINAPI shell32_ShellAboutW(HWND h, LPCWSTR App, LPCWSTR Other, HICON Icon)
     WCHAR t[160], m[600];
     LPCWSTR hash = App ? wcschr(App, L'#') : NULL;
     if (hash) { ULONG n = MIN((ULONG)(hash - App), 150u); memcpy(t, App, n * 2); t[n] = 0; }
-    else W32Swprintf(t, ARRAYSIZE(t), L"About %s", App ? App : L"ApexOS");
-    W32Swprintf(m, ARRAYSIZE(m), L"%s\nApexOS - Milestone %d\n\n%s", hash ? hash + 1 : (App ? App : L"ApexOS"), APEX_MILESTONE, Other ? Other : L"");
+    else W32Swprintf(t, ARRAYSIZE(t), L"About %s", App ? App : L"Apex99");
+    W32Swprintf(m, ARRAYSIZE(m), L"%s\nApex99 - Milestone %d\n\n%s", hash ? hash + 1 : (App ? App : L"Apex99"), APEX_MILESTONE, Other ? Other : L"");
     user32_MessageBoxW(h, m, t, 0x40);
     return TRUE;
 }
@@ -1063,7 +1063,7 @@ HRESULT WINAPI ole32_CoCreateInstance(REFGUID Clsid, PVOID Outer, DWORD Ctx, REF
     WCHAR g[40];
     GuidText(Clsid, g);
     PW32_PROCESS P = W32CurrentProcess();
-    DbgPrint("W32: %s asked COM for %S, which ApexOS doesn't have\n", P ? P->Name : "?", g);
+    DbgPrint("W32: %s asked COM for %S, which Apex99 doesn't have\n", P ? P->Name : "?", g);
     return REGDB_E_CLASSNOTREG;
 }
 HRESULT WINAPI ole32_CoCreateInstanceEx(REFGUID Clsid, PVOID Outer, DWORD Ctx, PVOID Server, DWORD n, PVOID Results)

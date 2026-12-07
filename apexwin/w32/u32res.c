@@ -255,7 +255,7 @@ static VOID FillDevMode(PUCHAR dm, BOOLEAN Unicode)
     *(DWORD *)(dm + tail + 4) = Apxw.Width;
     *(DWORD *)(dm + tail + 8) = Apxw.Height;
     *(DWORD *)(dm + tail + 16) = 60;
-    if (Unicode) wcscpy((PWCHAR)dm, L"ApexOS Display"); else strcpy((PCHAR)dm, "ApexOS Display");
+    if (Unicode) wcscpy((PWCHAR)dm, L"Apex99 Display"); else strcpy((PCHAR)dm, "Apex99 Display");
 }
 BOOL WINAPI user32_EnumDisplaySettingsW(LPCWSTR dev, DWORD mode, PVOID dm)
 {
@@ -284,7 +284,7 @@ BOOL WINAPI user32_EnumDisplayDevicesW(LPCWSTR d, DWORD i, PVOID dd, DWORD f)
     PUCHAR p = dd;
     memset(p + 4, 0, *(DWORD *)p - 4);
     wcscpy((PWCHAR)(p + 4), L"\\\\.\\DISPLAY1");
-    wcscpy((PWCHAR)(p + 68), L"ApexOS Display Adapter");
+    wcscpy((PWCHAR)(p + 68), L"Apex99 Display Adapter");
     *(DWORD *)(p + 324) = 5;        /* ATTACHED_TO_DESKTOP | PRIMARY_DEVICE */
     return TRUE;
 }
@@ -295,7 +295,7 @@ BOOL WINAPI user32_EnumDisplayDevicesA(LPCSTR d, DWORD i, PVOID dd, DWORD f)
     PUCHAR p = dd;
     memset(p + 4, 0, *(DWORD *)p - 4);
     strcpy((PCHAR)(p + 4), "\\\\.\\DISPLAY1");
-    strcpy((PCHAR)(p + 36), "ApexOS Display Adapter");
+    strcpy((PCHAR)(p + 36), "Apex99 Display Adapter");
     *(DWORD *)(p + 164) = 5;
     return TRUE;
 }

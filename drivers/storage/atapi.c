@@ -1026,7 +1026,7 @@ static VOID AtaCreateRamDisc(VOID)
     x->Sectors = size / sector;
     x->RamImage = image;
     dev->SectorSize = sector;
-    strcpy(x->Model, "ApexOS USB drive (in memory)");
+    strcpy(x->Model, "Apex99 USB drive (in memory)");
     AtaCdRoms[AtaCdRomCount++] = dev;
     IoAllocateVpb(dev);
     _snprintf(dev->Description, sizeof(dev->Description), "%s", x->Model);

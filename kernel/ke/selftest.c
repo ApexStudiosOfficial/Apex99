@@ -48,7 +48,7 @@ static VOID TestFormat(VOID)
     CHAR b[96];
     _snprintf(b, sizeof(b), "%u|%d|%x|%08X|%s|%c|%llu", 42u, -7, 0xBEEFu, 0x1234u, "ok", 'z', 12345678901ull);
     Result("rtl.format", !strcmp(b, "42|-7|beef|00001234|ok|z|12345678901"), b);
-    BOOLEAN ok = strlen("ApexOS") == 6 && !_stricmp("Apex", "APEX") && memcmp("abc", "abd", 3) < 0 && _strnicmp("Hello", "help", 3) == 0;
+    BOOLEAN ok = strlen("Apex99") == 6 && !_stricmp("Apex", "APEX") && memcmp("abc", "abd", 3) < 0 && _strnicmp("Hello", "help", 3) == 0;
     Result("rtl.strings", ok, NULL);
     WCHAR w[32];
     _snwprintf(w, 32, L"C:\\%s\\%u", L"Users", 7u);

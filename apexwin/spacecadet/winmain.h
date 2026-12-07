@@ -8,7 +8,7 @@ enum class GameBindings;
 class winmain
 {
 public:
-	static constexpr const char* Version = "2.1.1 ApexOS";
+	static constexpr const char* Version = "2.1.1 Apex99";
 	static bool single_step;
 	static SDL_Window* MainWindow;
 	static SDL_Renderer* Renderer;

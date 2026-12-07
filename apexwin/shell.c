@@ -642,7 +642,7 @@ NTSTATUS ShSaveSettings(VOID)
         ZwClose(h);
         static CHAR text[8192];                         /* the Start screen's tiles made 4 KB tight */
         int n = _snprintf(text, sizeof(text),
-                          "; ApexOS settings (the registry arrives later)\r\n"
+                          "; Apex99 settings (the registry arrives later)\r\n"
                           "[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\nGlassIntensity=%u\r\nGlassTransparency=%u\r\n"
                           "[Desktop]\r\nIconSize=%u\r\nSortBy=%u\r\nHideIcons=%u\r\nAutoArrange=%u\r\nDesktopIcons=%u\r\n",
                           ShSettings.Theme, ShThemes[ShSettings.Theme].Name, ShSettings.Intensity,
@@ -2515,7 +2515,7 @@ static VOID DrawWatermark(PSURFACE s)
         FontDrawGlow(s, Apxw.FontUiBold, W / 2 - sw / 2, 22, "Safe Mode", RGB(255, 255, 255), ARGB(160, 0, 0, 0));
     }
     if (ShEffectiveEdition() == ED_SERVER) {     /* like Windows Server's corner text */
-        PCSTR a = "ApexOS Server", b = "Milestone " APEX_MILESTONE_STR;
+        PCSTR a = "Apex99 Server", b = "Milestone " APEX_MILESTONE_STR;
         LONG y = ShWorkArea().bottom - 14;
         FontDrawGlow(s, Apxw.FontUiBold, W - FontMeasure(Apxw.FontUiBold, a) - 14, y - 18, a, RGB(255, 255, 255), ARGB(140, 0, 0, 0));
         FontDrawGlow(s, Apxw.FontUi, W - FontMeasure(Apxw.FontUi, b) - 14, y, b, RGB(235, 240, 248), ARGB(140, 0, 0, 0));
@@ -3041,7 +3041,7 @@ VOID ShPreviewLoginScreen(ULONG Style)
     HwCursorSync();
     if (fake) {
         memset(ShAccounts, 0, 2 * sizeof(SH_ACCOUNT));
-        strcpy(ShAccounts[0].Name, "ApexOS"); ShAccounts[0].Admin = TRUE; strcpy(ShAccounts[0].Hash, "example"); ShAccounts[0].Picture = 1;
+        strcpy(ShAccounts[0].Name, "Apex99"); ShAccounts[0].Admin = TRUE; strcpy(ShAccounts[0].Hash, "example"); ShAccounts[0].Picture = 1;
         strcpy(ShAccounts[1].Name, "Guest"); ShAccounts[1].Picture = 3;
         ShAccountCount = 2;
     }
@@ -3370,8 +3370,8 @@ static VOID ReloadDesktop(VOID)
     }
     if (FromDisc) {
         Desk[DeskCount].Kind = DK_SETUP;
-        wcscpy(Desk[DeskCount].Name, L"Install ApexOS");
-        strcpy(Desk[DeskCount++].Utf8, "Install ApexOS");
+        wcscpy(Desk[DeskCount].Name, L"Install Apex99");
+        strcpy(Desk[DeskCount++].Utf8, "Install Apex99");
     }
     DeskPathOk = ShGetDesktopPath(DeskPath, ARRAYSIZE(DeskPath), FALSE);
     if (!DeskPathOk) DeskPath[0] = 0;
@@ -3521,7 +3521,7 @@ static VOID DesktopNewItem(BOOLEAN Folder)
 {
     WCHAR dir[260], name[64];
     if (!ShGetDesktopPath(dir, ARRAYSIZE(dir), TRUE)) {
-        ShErrorBox(NULL, "ApexOS", KeHasBootOption("/NODISK") ? "The desktop folder isn't available: disk drivers are off in this boot mode."
+        ShErrorBox(NULL, "Apex99", KeHasBootOption("/NODISK") ? "The desktop folder isn't available: disk drivers are off in this boot mode."
                    : "The desktop folder isn't available. Set up drive C: in Computer first.");
         return;
     }
@@ -3556,7 +3556,7 @@ static BOOLEAN MsgBoxOpen(VOID) { return MsgBoxWindow.Open; }
 static VOID ShutDownDialog(VOID)
 {
     static PCSTR const b[] = { "Shut down", "Restart", "Cancel" };
-    ShMessageBox(NULL, "Shut Down ApexOS", "What do you want the computer to do?\n\nAny unsaved work in open "
+    ShMessageBox(NULL, "Shut Down Apex99", "What do you want the computer to do?\n\nAny unsaved work in open "
                  "programs will be asked about first.", MB_ICON_QUESTION, b, 3, 0, 2, ShutDownDialogAnswer, NULL);
 }
 
@@ -3619,7 +3619,7 @@ static VOID DesktopCommand(int Cmd)
         }
         PWCHAR slash = wcsrchr(where, L'\\');
         if (slash && slash > where + 2) { *slash = 0; ExplorerOpenFolder(where); }
-        else ShErrorBox(NULL, "Shortcut", "This shortcut starts a program that's part of ApexOS, so it has no folder to show.");
+        else ShErrorBox(NULL, "Shortcut", "This shortcut starts a program that's part of Apex99, so it has no folder to show.");
         break;
     }
     case DESK_SELECTALL: for (int i = 0; i < DeskIconCount(); i++) Desk[i].Sel = TRUE; InvalidateDesktop(); break;
@@ -5281,7 +5281,7 @@ static VOID FirstBootIntro(VOID)
 {
     PSURFACE bg = SetupBuildBackground(W, H);
     if (!bg) return;
-    PCSTR t1 = "ApexOS is getting ready for first use", t2 = "This will only take a moment";
+    PCSTR t1 = "Apex99 is getting ready for first use", t2 = "This will only take a moment";
     for (ULONG f = 0; f < 70; f++) {
         GdiCopySurface(Apxw.Back, bg, MakeRect(0, 0, W, H));
         GdiSetClip(Apxw.Back, NULL);
@@ -5504,7 +5504,7 @@ static VOID AfterShellFault(VOID)
     TIME_FIELDS tf;
     HalQueryRealTimeClock(&tf);
     ULONG n = (ULONG)_snprintf(rep, sizeof(rep),
-        "ApexOS program error report\r\n===========================\r\n\r\n"
+        "Apex99 program error report\r\n===========================\r\n\r\n"
         "When:     %04u-%02u-%02u %02u:%02u:%02u\r\n"
         "Program:  %s\r\n"
         "Error:    0x%08X at %s, address %p\r\n\r\nThe stack, innermost first:\r\n",
@@ -5530,13 +5530,13 @@ static VOID AfterShellFault(VOID)
 
     static CHAR text[400];
     if (closed)
-        _snprintf(text, sizeof(text), "%s stopped working, so ApexOS closed it. The rest of the computer is fine; "
+        _snprintf(text, sizeof(text), "%s stopped working, so Apex99 closed it. The rest of the computer is fine; "
                   "anything it hadn't saved is lost.%s%s", names, saved ? "\n\nThe report is in " : "", saved ? path : "");
     else
         _snprintf(text, sizeof(text), "The desktop hit a problem and recovered. If it keeps happening, restart the computer.%s%s",
                   saved ? "\n\nThe report is in " : "", saved ? path : "");
     static const PCSTR ok[] = { "OK" };
-    ShMessageBox(NULL, closed ? "Program stopped working" : "ApexOS", text, MB_ICON_ERROR, ok, 1, 0, 0, NULL, NULL);
+    ShMessageBox(NULL, closed ? "Program stopped working" : "Apex99", text, MB_ICON_ERROR, ok, 1, 0, 0, NULL, NULL);
 }
 
 VOID DesktopThread(PVOID Context)

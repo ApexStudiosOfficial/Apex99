@@ -177,7 +177,7 @@ static VOID LoadSampleMusic(VOID)
         HANDLE h;
         if (!NT_SUCCESS(ZwOpenFile(&h, samples[i].File, 0))) continue;
         ZwClose(h);
-        AddTrack(samples[i].File, samples[i].Title, "ApexOS Sample Music");
+        AddTrack(samples[i].File, samples[i].Title, "Apex99 Sample Music");
     }
 }
 
@@ -362,7 +362,7 @@ static VOID Toggle(PSURFACE s, RECT r, PCSTR Text, BOOLEAN On, BOOLEAN Hot)
 static VOID AlbumArt(PSURFACE s, RECT r, int i)
 {
     ULONG h = 2166136261u;
-    for (PCSTR c = i >= 0 ? Tracks[i].Title : "ApexOS"; *c; c++) h = (h ^ (UCHAR)*c) * 16777619u;
+    for (PCSTR c = i >= 0 ? Tracks[i].Title : "Apex99"; *c; c++) h = (h ^ (UCHAR)*c) * 16777619u;
     ULONG c0 = RGB(40 + (h & 0x7F), 40 + ((h >> 7) & 0x7F), 90 + ((h >> 14) & 0x7F));
     ULONG c1 = RGB(10 + ((h >> 3) & 0x3F), 10 + ((h >> 11) & 0x3F), 30 + ((h >> 19) & 0x3F));
     GdiRoundRect(s, r, 6, c0, c1);

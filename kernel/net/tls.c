@@ -50,14 +50,14 @@ static int TlsWrite(void *ctx, const unsigned char *buf, size_t len)
 static PCSTR ErrorText(int e)
 {
     switch (e) {
-    case BR_ERR_X509_NOT_TRUSTED: return "The site's certificate isn't from an authority ApexOS trusts.";
+    case BR_ERR_X509_NOT_TRUSTED: return "The site's certificate isn't from an authority Apex99 trusts.";
     case BR_ERR_X509_EXPIRED: return "The site's certificate has expired (or this computer's clock is wrong).";
     case BR_ERR_X509_BAD_SERVER_NAME: return "The site's certificate is for a different name.";
     case BR_ERR_X509_TIME_UNKNOWN: return "This computer's clock isn't set, so the certificate can't be checked.";
     case BR_ERR_X509_NOT_CA: case BR_ERR_X509_BAD_SIGNATURE: case BR_ERR_X509_WRONG_KEY_TYPE:
         return "The site's certificate chain isn't valid.";
     case BR_ERR_BAD_CIPHER_SUITE: case BR_ERR_UNSUPPORTED_VERSION:
-        return "The site only offers encryption ApexOS doesn't support.";
+        return "The site only offers encryption Apex99 doesn't support.";
     case BR_ERR_IO: return "The connection was lost during the secure handshake.";
     default:
         if (e & BR_ERR_RECV_FATAL_ALERT) return "The site refused the secure connection.";

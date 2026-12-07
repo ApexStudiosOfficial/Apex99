@@ -316,8 +316,8 @@ static BOOL Enum(DWORD Level, LPBYTE Buf, DWORD Size, LPDWORD Needed, LPDWORD Re
         if (Unicode) { W32AtoW((PWCHAR)strings, 200, portA, -1); strings += (strlen(portA) + 1) * 2; }
         else { strcpy((PCHAR)strings, portA); strings += strlen(portA) + 1; }
         PVOID driver = strings;
-        if (Unicode) { W32AtoW((PWCHAR)strings, 32, "ApexOS Printer", -1); strings += 30; }
-        else { strcpy((PCHAR)strings, "ApexOS Printer"); strings += 15; }
+        if (Unicode) { W32AtoW((PWCHAR)strings, 32, "Apex99 Printer", -1); strings += 30; }
+        else { strcpy((PCHAR)strings, "Apex99 Printer"); strings += 15; }
         DWORD attr = (in.Pdf ? PRINTER_ATTRIBUTE_LOCAL : PRINTER_ATTRIBUTE_NETWORK) | (in.Default ? PRINTER_ATTRIBUTE_DEFAULT : 0);
         PUCHAR e = Buf + fixed * i;
         PVOID *pp = (PVOID *)e;

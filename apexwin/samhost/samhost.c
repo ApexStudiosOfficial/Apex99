@@ -127,7 +127,7 @@ static int Install(const char *Exe)
         if (cab) d->close(d, cab);
         mspack_destroy_cab_decompressor(d);
         MessageBoxA(NULL, "This file doesn't have the Microsoft text-to-speech voices in it.\n\n"
-                    "ApexOS can install the voices from msttsl.exe, the Microsoft Text-to-Speech Engine 4.0 (Sam, Mike and Mary).",
+                    "Apex99 can install the voices from msttsl.exe, the Microsoft Text-to-Speech Engine 4.0 (Sam, Mike and Mary).",
                     "Microsoft Speech Voices", 0x30);
         return 1;
     }

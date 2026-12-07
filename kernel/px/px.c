@@ -689,10 +689,10 @@ static LONG PxUname(PCHAR u)
 {
     memset(u, 0, 65 * 6);
     extern CHAR ShComputerName[64];
-    strcpy(u, "ApexOS");
+    strcpy(u, "Apex99");
     strncpy(u + 65, ShComputerName[0] ? ShComputerName : "apexos", 64);
     _snprintf(u + 130, 65, "6.1.0-apexos-m%u", APEX_MILESTONE);
-    _snprintf(u + 195, 65, "#%u ApexOS Milestone %u", APEX_BUILD_NUMBER, APEX_MILESTONE);
+    _snprintf(u + 195, 65, "#%u Apex99 Milestone %u", APEX_BUILD_NUMBER, APEX_MILESTONE);
     strcpy(u + 260, "i686");
     return 0;
 }

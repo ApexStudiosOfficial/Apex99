@@ -35,20 +35,20 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     LONG x = c.left + 24, y = ban.bottom + 30;
     ULONG ink = RGB(30, 38, 50), soft = RGB(90, 100, 114);
     CHAR b[160];
-    FontDraw(s, Apxw.FontUiBold, x, y, "ApexOS", ink);
+    FontDraw(s, Apxw.FontUiBold, x, y, "Apex99", ink);
     y += 22;
     _snprintf(b, sizeof(b), "Version %s (Build %u)  -  " ARCH_TEXT, APEX_MILESTONE_STR, (ULONG)APEX_BUILD_NUMBER);
     FontDraw(s, Apxw.FontUi, x, y, b, ink);
     y += 20;
     FontDraw(s, Apxw.FontUi, x, y, "Copyright (c) 2026 Apex Studios. All rights reserved.", soft);
     y += 30;
-    _snprintf(b, sizeof(b), "%s and its look are protected by the ApexOS License Terms.", ShEditionName());
+    _snprintf(b, sizeof(b), "%s and its look are protected by the Apex99 License Terms.", ShEditionName());
     FontDrawFit(s, Apxw.FontUi, x, y, b, soft, c.right - x - 20);
     y += 20;
     if (ShPlusParts()) { FontDraw(s, Apxw.FontUi, x, y, "Apex Plus is installed.", soft); y += 20; }
     y += 14;
     GdiFillRect(s, MakeRect(x, y - 14, c.right - x - 24, 1), RGB(220, 224, 232));
-    FontDraw(s, Apxw.FontUi, x, y + 4, "This product is licensed under the ApexOS License Terms to:", ink);
+    FontDraw(s, Apxw.FontUi, x, y + 4, "This product is licensed under the Apex99 License Terms to:", ink);
     y += 26;
     FontDraw(s, Apxw.FontUiBold, x + 24, y, ShUserName[0] ? ShUserName : "(the live disc)", ink);
     y += 20;
@@ -85,7 +85,7 @@ static VOID Opened(PSHWINDOW w)
 VOID ApxVerInitialize(VOID)
 {
     SHWINDOW *w = &ApxVerWindow;
-    w->Title = "About ApexOS";
+    w->Title = "About Apex99";
     w->Icon = ShIcons.Pc;
     w->Rect = MakeRect(200, 120, 500, 400);
     w->FixedSize = TRUE;

@@ -103,7 +103,7 @@ typedef struct {
 void OslMain(PLOADER_PARAMETER_BLOCK lb)
 {
     serial_init();
-    serial_puts("\r\nAPXLDR: ApexOS Boot Manager stage 2\r\n");
+    serial_puts("\r\nAPXLDR: Apex99 Boot Manager stage 2\r\n");
 
     lb->Magic = LOADER_BLOCK_MAGIC;
     lb->Size = sizeof(LOADER_PARAMETER_BLOCK);
@@ -178,7 +178,7 @@ void OslMain(PLOADER_PARAMETER_BLOCK lb)
         if (maxExt >= 0x80000001u)
             __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(0x80000001u), "c"(0));
         if (!(r[3] & (1u << 29)))
-            OslFatal(lb, "this is the 64-bit (x86-64) edition of ApexOS, and this processor is 32-bit only");
+            OslFatal(lb, "this is the 64-bit (x86-64) edition of Apex99, and this processor is 32-bit only");
     }
 
     u32 phys = imageBase - KSEG0_BASE;

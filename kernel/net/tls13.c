@@ -265,7 +265,7 @@ static VOID AlertText(TLS13 *t, const UCHAR *a, ULONG n)
     if (a[1] == 0) { t->PeerClosed = TRUE; return; }
     DbgPrint("Tls13: %s: alert %u\n", t->Host, a[1]);
     if (a[1] == 70) Fail(t, "The site doesn't speak TLS 1.3.");           /* protocol_version */
-    else if (a[1] == 40) Fail(t, "The site and ApexOS couldn't agree on how to encrypt.");
+    else if (a[1] == 40) Fail(t, "The site and Apex99 couldn't agree on how to encrypt.");
     else Fail(t, "The site refused the secure connection.");
 }
 
@@ -404,7 +404,7 @@ static BOOLEAN CheckChain(TLS13 *t, const UCHAR *Body, ULONG Len, ULONG Days, UL
     if (err) {
         DbgPrint("Tls13: %s: certificate chain error %u (%d certificates)\n", t->Host, err, count);
         switch (err) {
-        case BR_ERR_X509_NOT_TRUSTED: Fail(t, "The site's certificate isn't from an authority ApexOS trusts."); break;
+        case BR_ERR_X509_NOT_TRUSTED: Fail(t, "The site's certificate isn't from an authority Apex99 trusts."); break;
         case BR_ERR_X509_EXPIRED: Fail(t, "The site's certificate has expired (or this computer's clock is wrong)."); break;
         case BR_ERR_X509_BAD_SERVER_NAME: Fail(t, "The site's certificate is for a different name."); break;
         case BR_ERR_X509_TIME_UNKNOWN: Fail(t, "This computer's clock isn't set, so the certificate can't be checked."); break;
@@ -524,7 +524,7 @@ NTSTATUS Tls13Connect(PCSTR Host, PNET_SOCKET Socket, ULONG TimeoutMs, ULONG Day
     if (mt != 2 || ml < 4 + 38) { Fail(t, "The site's answer wasn't understood."); goto out; }
     {
         const UCHAR *p = m + 4, *e = m + ml;
-        if (!memcmp(p + 2, HrrRandom, 32)) { Fail(t, "The site asked for a key ApexOS didn't offer."); *Downgrade = TRUE; goto out; }
+        if (!memcmp(p + 2, HrrRandom, 32)) { Fail(t, "The site asked for a key Apex99 didn't offer."); *Downgrade = TRUE; goto out; }
         p += 34;
         p += 1 + p[0];                                    /* session id echo */
         if (p + 3 > e) { Fail(t, "The site's answer wasn't understood."); goto out; }
@@ -555,7 +555,7 @@ NTSTATUS Tls13Connect(PCSTR Host, PNET_SOCKET Socket, ULONG TimeoutMs, ULONG Day
         if (t->Suite == 0x1301) { t->Hash = &br_sha256_vtable; t->HashLen = 32; t->KeyLen = 16; }
         else if (t->Suite == 0x1302) { t->Hash = &br_sha384_vtable; t->HashLen = 48; t->KeyLen = 32; }
         else if (t->Suite == 0x1303) { t->Hash = &br_sha256_vtable; t->HashLen = 32; t->KeyLen = 32; }
-        else { Fail(t, "The site chose encryption ApexOS didn't offer."); goto out; }
+        else { Fail(t, "The site chose encryption Apex99 didn't offer."); goto out; }
         /* the shared secret */
         UCHAR shared[65];
         ULONG sharedLen;
@@ -568,7 +568,7 @@ NTSTATUS Tls13Connect(PCSTR Host, PNET_SOCKET Socket, ULONG TimeoutMs, ULONG Day
             if (!ec->mul(shared, 65, t->Priv256, t->Priv256Len, BR_EC_secp256r1)) { Fail(t, "The site's key wasn't valid."); goto out; }
             memmove(shared, shared + 1, 32);
             sharedLen = 32;
-        } else { Fail(t, "The site chose a key ApexOS didn't offer."); goto out; }
+        } else { Fail(t, "The site chose a key Apex99 didn't offer."); goto out; }
         Transcript(t, m, ml);
         DropMessage(t, ml);
 

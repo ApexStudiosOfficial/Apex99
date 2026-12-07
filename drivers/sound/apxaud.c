@@ -416,7 +416,7 @@ NTSTATUS ApxAudDriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
     PDEVICE_OBJECT dev;
     NTSTATUS st = IoCreateDevice(Drv, 0, L"\\Device\\Wave0", FILE_DEVICE_SOUND, 0, FALSE, &dev);
     if (!NT_SUCCESS(st)) return st;
-    strcpy(dev->Description, "ApexOS wave mixer");
+    strcpy(dev->Description, "Apex99 wave mixer");
     for (int i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++)
         Drv->MajorFunction[i] = AudDispatch;
     return STATUS_SUCCESS;

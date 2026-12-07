@@ -1862,7 +1862,7 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     case CMD_OPTIONS: ShOpenWindow(&BrowserOptionsWindow); return;
     case CMD_ABOUT: {
         static PCSTR const ok[] = { "OK" };
-        ShMessageBox(w, "About " APP_NAME, APP_NAME "\nThe web browser of ApexOS (Apex Browser until Milestone 30)\n\n"
+        ShMessageBox(w, "About " APP_NAME, APP_NAME "\nThe web browser of Apex99 (Apex Browser until Milestone 30)\n\n"
                      "Tabs, CSS flex and grid, calc(), gradients and shadows, JavaScript, and secure sites over TLS 1.2.",
                      MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
         return;

@@ -1,5 +1,6 @@
 /*
- * prodkey.c - ApexOS product keys and editions.
+ * prodkey.c - Apex99 product keys (and the editions underneath: Apex99 is one product, which the
+ * code underneath, shared with ApexOS, calls Professional on x86).
  *
  * A key is 25 characters, XXXXX-XXXXX-XXXXX-XXXXX-XXXXX, from the 24 letters and
  * digits that can't be mistaken for each other (BCDFGHJKMPQRTVWXY2346789, the set
@@ -68,18 +69,13 @@ static BOOLEAN KeySums(PCSTR k, PCSTR Salt)
    a system installed with one, but Setup no longer takes them. */
 int ShCheckProductKeyEx(PCSTR Key, int *Arch)
 {
-    CHAR k[32], salt[48];
+    /* Apex99 has one kind of key: the salt "Apex99:" (tools/mkkeys.py --apex99). An Apex99 is what
+       ApexOS calls Professional (x86) underneath. */
+    CHAR k[32];
     if (Arch) *Arch = ARCH_X86;
     if (!Key || KeyChars(Key, k) != 25) return ED_NONE;
     for (int i = 0; i < 25; i++) if (AlphaIndex(k[i]) < 0) return ED_NONE;
-    for (int e = 0; e < ED_COUNT; e++)
-        for (int a = 0; a < 2; a++) {
-            _snprintf(salt, sizeof(salt), "ApexOS-20:%s:%s:", ShEditionNames[e], ShArchNames[a]);
-            if (KeySums(k, salt)) { if (Arch) *Arch = a; return e; }
-        }
-    if (Arch) *Arch = ARCH_LEGACY;
-    if (KeySums(k, "ApexOS-15:")) return AlphaIndex(k[2]) % 3;
-    if (KeySums(k, "ApexOS-Server:")) return ED_SERVER;
+    if (KeySums(k, "Apex99:")) return ED_PROFESSIONAL;
     return ED_NONE;
 }
 
@@ -187,7 +183,7 @@ ULONG ShFirstAllowedTheme(int Edition)
 PCSTR ShEditionName(VOID)
 {
     static CHAR b[40];
-    _snprintf(b, sizeof(b), "ApexOS %s", ShEditionNames[ShEffectiveEdition()]);
+    _snprintf(b, sizeof(b), "Apex99");
     return b;
 }
 

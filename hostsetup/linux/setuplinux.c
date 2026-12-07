@@ -124,7 +124,7 @@ static void FindIsoFiles(void)
         struct dirent *e;
         while ((e = readdir(dir)) && NFound < MAX_FOUND) {
             size_t l = strlen(e->d_name);
-            if (l < 5 || strcasecmp(e->d_name + l - 4, ".iso") || strncasecmp(e->d_name, "ApexOS", 6)) continue;
+            if (l < 5 || strcasecmp(e->d_name + l - 4, ".iso") || strncasecmp(e->d_name, "Apex99", 6)) continue;
             char p[1024];
             snprintf(p, sizeof(p), "%s/%s", dirs[d], e->d_name);
             int dup = 0;
@@ -311,7 +311,7 @@ static int WriteFileAll(const char *Path, const void *Data, size_t Size, int Fro
         size_t n = Size - at > 4194304 ? 4194304 : Size - at;
         if (write(fd, p + at, n) != (ssize_t)n) { close(fd); return 0; }
         at += n;
-        if (To > From) Report(From + (int)((unsigned long long)at * (unsigned)(To - From) / Size), "Copying ApexOS Setup...");
+        if (To > From) Report(From + (int)((unsigned long long)at * (unsigned)(To - From) / Size), "Copying Apex99 Setup...");
     }
     fsync(fd);
     close(fd);
@@ -323,12 +323,12 @@ static int Apply(const char *ImageArg, const char *Packed, const char *Esp, int 
     char err[512] = "", p[700];
     if (geteuid()) return Fail("This step needs root.");
     if (!IsUefi()) return Fail("This PC didn't start with UEFI.");
-    if (!OpenImage(ImageArg)) return Fail("That isn't an ApexOS disc image with UEFI support.");
+    if (!OpenImage(ImageArg)) return Fail("That isn't an Apex99 disc image with UEFI support.");
     HS_PARTITION part;
     int isEsp = 0;
     if (!PartitionOf(Esp, &part, &isEsp, err)) return Fail(err);
     if (!isEsp) { snprintf(err, sizeof(err), "%s isn't the EFI system partition.", Esp); return Fail(err); }
-    Report(5, "Copying the files that start ApexOS Setup...");
+    Report(5, "Copying the files that start Apex99 Setup...");
     snprintf(p, sizeof(p), "%s/EFI", Esp); mkdir(p, 0755);
     snprintf(p, sizeof(p), "%s/EFI/ApexOS", Esp); mkdir(p, 0755);
     static hs_u8 file[4 * 1048576];
@@ -346,17 +346,17 @@ static int Apply(const char *ImageArg, const char *Packed, const char *Esp, int 
     /* the compressed disc, made by the window (as you) */
     int fd = open(Packed, O_RDONLY | O_CLOEXEC);
     struct stat st;
-    if (fd < 0 || fstat(fd, &st)) return Fail("The prepared ApexOS Setup is gone.");
+    if (fd < 0 || fstat(fd, &st)) return Fail("The prepared Apex99 Setup is gone.");
     hs_u8 *data = malloc((size_t)st.st_size);
-    if (!data || read(fd, data, (size_t)st.st_size) != st.st_size) return Fail("The prepared ApexOS Setup couldn't be read.");
+    if (!data || read(fd, data, (size_t)st.st_size) != st.st_size) return Fail("The prepared Apex99 Setup couldn't be read.");
     close(fd);
-    if (apxlz_size(data, (hs_u32)st.st_size) != Image.Size) return Fail("The prepared ApexOS Setup doesn't match the disc.");
+    if (apxlz_size(data, (hs_u32)st.st_size) != Image.Size) return Fail("The prepared Apex99 Setup doesn't match the disc.");
     snprintf(p, sizeof(p), "%s/EFI/ApexOS/" HS_IMAGE_NAME, Esp);
-    if (!WriteFileAll(p, data, (size_t)st.st_size, 10, 90)) return Fail("Couldn't write ApexOS Setup to the EFI partition (is it full?).");
+    if (!WriteFileAll(p, data, (size_t)st.st_size, 10, 90)) return Fail("Couldn't write Apex99 Setup to the EFI partition (is it full?).");
     free(data);
     sync();
 
-    Report(92, "Adding ApexOS Setup to the PC's boot entries...");
+    Report(92, "Adding Apex99 Setup to the PC's boot entries...");
     int num = FindOurEntry();
     char name[16];
     static hs_u8 scratch[1024];
@@ -376,7 +376,7 @@ static int Apply(const char *ImageArg, const char *Packed, const char *Esp, int 
     hs_u16 next = (hs_u16)num;
     if (!WriteVar("BootNext", &next, 2)) return Fail("The firmware didn't accept BootNext.");
     Report(100, "Done");
-    printf(Human ? "\nApexOS Setup is ready: the next time this PC starts, it starts ApexOS Setup.\n" : "OK\n");
+    printf(Human ? "\nApex99 Setup is ready: the next time this PC starts, it starts Apex99 Setup.\n" : "OK\n");
     fflush(stdout);
     if (Reboot && getenv("APEXSETUP_NO_REBOOT")) { printf("(would restart now)\n"); fflush(stdout); return 0; }
     if (Reboot) { sync(); execlp("systemctl", "systemctl", "reboot", (char *)NULL); execlp("reboot", "reboot", (char *)NULL); }
@@ -429,7 +429,7 @@ static int Prepare(void (*Tick)(void))
         if (!FdRead(&ImgFd, at, disc + at, n)) { free(disc); free(packed); free(work); return 0; }
         at += n;
         Prog = (int)((unsigned long long)at * 60 / size);
-        snprintf(ProgText, sizeof(ProgText), "Reading the ApexOS disc...");
+        snprintf(ProgText, sizeof(ProgText), "Reading the Apex99 disc...");
         if (Tick) Tick();
     }
     Prog = 62;
@@ -658,32 +658,32 @@ static void Paint(void)
     const char *nextLabel = "Next >";
     switch (Page) {
     case PG_WELCOME:
-        title = "Install ApexOS"; sub = "Restart this PC into ApexOS Setup";
-        y += DrawWrapped(&FUi, x, y, w, "This puts ApexOS Setup on this PC and restarts into it, the way Windows Setup does. Nothing on "
-                         "your disks changes until you choose, in ApexOS Setup, where ApexOS goes.", 0) + 18;
+        title = "Install Apex99"; sub = "Restart this PC into Apex99 Setup";
+        y += DrawWrapped(&FUi, x, y, w, "This puts Apex99 Setup on this PC and restarts into it, the way Windows Setup does. Nothing on "
+                         "your disks changes until you choose, in Apex99 Setup, where Apex99 goes.", 0) + 18;
         if (Choices) {
-            y += DrawWrapped(&FBold, x, y, w, Choices > 1 ? "Which ApexOS disc?" : "ApexOS disc:", 0) + 8;
+            y += DrawWrapped(&FBold, x, y, w, Choices > 1 ? "Which Apex99 disc?" : "Apex99 disc:", 0) + 8;
             for (int i = 0; i < Choices; i++) {
                 if (Choices > 1) { Radio(x, y, w, ChoiceLabel[i], R_CHOICE + i, Choice == i && !RemoveMode); y += 24; }
                 else { y += DrawWrapped(&FUi, x, y, w, ChoiceLabel[i], 0) + 10; }
             }
         } else
-            y += DrawWrapped(&FUi, x, y, w, "No ApexOS disc was found. Open the ApexOS .iso in your file manager and start Setup-Linux "
+            y += DrawWrapped(&FUi, x, y, w, "No Apex99 disc was found. Open the Apex99 .iso in your file manager and start Setup-Linux "
                              "from it, or put the .iso in your Downloads folder, or start this program with the .iso's path:\n"
                              "  Setup-Linux ~/ApexOS-Ultimate-x86-64.iso", 0) + 12;
         if (Present) {
             y += 8;
-            Radio(x, y, w, "Remove ApexOS Setup from this PC", R_CHOICE + 9, RemoveMode);
+            Radio(x, y, w, "Remove Apex99 Setup from this PC", R_CHOICE + 9, RemoveMode);
             y += 26;
-            if (Choices == 1) { Radio(x, y, w, "Get ApexOS Setup ready, then restart into it", R_CHOICE, !RemoveMode); y += 26; }
+            if (Choices == 1) { Radio(x, y, w, "Get Apex99 Setup ready, then restart into it", R_CHOICE, !RemoveMode); y += 26; }
         }
         DrawWrapped(&FUi, x, WIN_H - FOOTER - 52, w, "Requirements: a PC that starts with UEFI (most PCs since 2012). With Secure Boot on, "
-                    "the first start asks you once to enroll ApexOS's key.", 0x555555);
+                    "the first start asks you once to enroll Apex99's key.", 0x555555);
         next = Choices > 0 || RemoveMode;
         break;
     case PG_PREPARE:
     case PG_INSTALL:
-        title = Page == PG_PREPARE ? "Getting things ready" : RemoveMode ? "Removing ApexOS Setup" : "Installing ApexOS Setup";
+        title = Page == PG_PREPARE ? "Getting things ready" : RemoveMode ? "Removing Apex99 Setup" : "Installing Apex99 Setup";
         sub = "This takes a moment";
         DrawWrapped(&FUi, x, HEADER + 40, w, ProgText, 0);
         Fill(x, HEADER + 70, w, 18, 0xE6E6E6);
@@ -691,21 +691,21 @@ static void Paint(void)
         cancel = 0;
         break;
     case PG_READY: {
-        title = "Ready to install"; sub = "Check where ApexOS Setup goes";
+        title = "Ready to install"; sub = "Check where Apex99 Setup goes";
         if (!EspPath[0]) {
-            snprintf(t1, sizeof(t1), "No mounted EFI system partition was found (at /boot/efi, /efi or /boot), so ApexOS Setup can't "
-                     "be started this way. Write the ApexOS disc to a USB drive instead.");
+            snprintf(t1, sizeof(t1), "No mounted EFI system partition was found (at /boot/efi, /efi or /boot), so Apex99 Setup can't "
+                     "be started this way. Write the Apex99 disc to a USB drive instead.");
         } else if (EspFree < Needed()) {
-            snprintf(t1, sizeof(t1), "ApexOS Setup takes %llu MB, but the EFI system partition (%s) has only %llu MB free. Write the "
-                     "ApexOS disc to a USB drive instead, or make room there.", (Needed() + 1048575) / 1048576, EspPath, EspFree / 1048576);
+            snprintf(t1, sizeof(t1), "Apex99 Setup takes %llu MB, but the EFI system partition (%s) has only %llu MB free. Write the "
+                     "Apex99 disc to a USB drive instead, or make room there.", (Needed() + 1048575) / 1048576, EspPath, EspFree / 1048576);
         } else {
-            snprintf(t1, sizeof(t1), "ApexOS Setup takes %llu MB and goes on the EFI system partition (%s, %llu MB free), in a folder of "
+            snprintf(t1, sizeof(t1), "Apex99 Setup takes %llu MB and goes on the EFI system partition (%s, %llu MB free), in a folder of "
                      "its own, EFI/ApexOS.", (Needed() + 1048575) / 1048576, EspPath, EspFree / 1048576);
             next = 1;
         }
         y += DrawWrapped(&FUi, x, y, w, t1, 0) + 16;
-        snprintf(t2, sizeof(t2), "Then this PC restarts into ApexOS Setup once; after that it starts as usual, until you choose "
-                 "\"ApexOS Setup\" in its boot menu.\n\nWith Secure Boot on, the first start shows a blue \"Verification failed\" box: "
+        snprintf(t2, sizeof(t2), "Then this PC restarts into Apex99 Setup once; after that it starts as usual, until you choose "
+                 "\"Apex99 Setup\" in its boot menu.\n\nWith Secure Boot on, the first start shows a blue \"Verification failed\" box: "
                  "press Enter, press a key, choose Enroll key from disk, the EFI partition, EFI/ApexOS, " HS_KEY_NAME ", then "
                  "Continue, Yes and Reboot.\n\nThe next step asks for your password (it changes the PC's boot entries).");
         y += DrawWrapped(&FUi, x, y, w, t2, 0) + 14;
@@ -715,14 +715,14 @@ static void Paint(void)
         break;
     }
     case PG_DONE:
-        title = RemoveMode ? "ApexOS Setup was removed" : "ApexOS Setup is ready";
+        title = RemoveMode ? "Apex99 Setup was removed" : "Apex99 Setup is ready";
         sub = RemoveMode ? "This PC starts as usual" : "Restart to start it";
         DrawWrapped(&FUi, x, y, w, RemoveMode ? "The boot entry and the files are gone." :
-                    "The next time this PC starts, it starts ApexOS Setup.", 0);
+                    "The next time this PC starts, it starts Apex99 Setup.", 0);
         nextLabel = "Finish"; next = 1; cancel = 0;
         break;
     case PG_FAILED:
-        title = "Something went wrong"; sub = "ApexOS Setup wasn't installed";
+        title = "Something went wrong"; sub = "Apex99 Setup wasn't installed";
         DrawWrapped(&FUi, x, y, w, Result, 0);
         nextLabel = "Close"; next = 1; back = 1; cancel = 0;
         break;
@@ -870,7 +870,7 @@ static int XOpenWindow(void)
     hs_u8 gc[16] = { 55, 0, 4, 0 };
     *(hs_u32 *)(gc + 4) = Gc; *(hs_u32 *)(gc + 8) = Win;
     XWrite(gc, 16);
-    const char *title = "ApexOS Setup";
+    const char *title = "Apex99 Setup";
     XProp(39, 31, 8, title, (int)strlen(title));             /* WM_NAME, STRING */
     hs_u32 utf8 = XAtom("UTF8_STRING");
     XProp(XAtom("_NET_WM_NAME"), utf8, 8, title, (int)strlen(title));
@@ -882,7 +882,7 @@ static int XOpenWindow(void)
     hints[0] = 16 | 32;                                       /* PMinSize | PMaxSize: not resizable */
     hints[5] = hints[7] = WIN_W; hints[6] = hints[8] = WIN_H;
     XProp(40, 41, 32, hints, 18);                             /* WM_NORMAL_HINTS */
-    const char *cls = "apexos-setup\0ApexOS Setup";
+    const char *cls = "apexos-setup\0Apex99 Setup";
     XProp(67, 31, 8, cls, 26);                                /* WM_CLASS */
     hs_u8 map[8] = { 8, 0, 2, 0 };
     *(hs_u32 *)(map + 4) = Win;
@@ -961,7 +961,7 @@ static void Click(int Id)
                 OpenImage(ChoicePath[Choice]);
                 Page = PG_PREPARE;
                 XShow();
-                if (!Prepare(PrepTick)) { snprintf(Result, sizeof(Result), "The ApexOS disc couldn't be read (or there isn't enough memory)."); Page = PG_FAILED; }
+                if (!Prepare(PrepTick)) { snprintf(Result, sizeof(Result), "The Apex99 disc couldn't be read (or there isn't enough memory)."); Page = PG_FAILED; }
                 else { FindEsp(); Page = PG_READY; }
             }
         } else if (Page == PG_READY) { Page = PG_INSTALL; StartRoot(0); }
@@ -1042,21 +1042,21 @@ static int Ask(const char *Q)
 }
 static int RunText(void)
 {
-    printf("\nApexOS Setup for Linux\n======================\n\nThis puts ApexOS Setup on this PC and restarts into it. Nothing on your disks\n"
-           "changes until you choose, in ApexOS Setup, where ApexOS goes.\n\n");
+    printf("\nApex99 Setup for Linux\n======================\n\nThis puts Apex99 Setup on this PC and restarts into it. Nothing on your disks\n"
+           "changes until you choose, in Apex99 Setup, where Apex99 goes.\n\n");
     if (geteuid()) { printf("Run it as root:  sudo %s\n", "Setup-Linux"); return 1; }
-    if (Present && Ask("ApexOS Setup is already on this PC. Remove it?")) { Human = 1; return Remove(EspPath) ? 1 : (printf("\nRemoved.\n"), 0); }
-    if (!Choices) { printf("No ApexOS disc was found. Start this program with the .iso's path: Setup-Linux ApexOS.iso\n"); return 1; }
+    if (Present && Ask("Apex99 Setup is already on this PC. Remove it?")) { Human = 1; return Remove(EspPath) ? 1 : (printf("\nRemoved.\n"), 0); }
+    if (!Choices) { printf("No Apex99 disc was found. Start this program with the .iso's path: Setup-Linux ApexOS.iso\n"); return 1; }
     for (int i = 0; i < Choices; i++) printf("  %d. %s\n", i + 1, ChoiceLabel[i]);
     int c = 0;
     if (Choices > 1) { char a[16]; printf("Which one? [1] "); fflush(stdout); if (fgets(a, sizeof(a), stdin) && atoi(a) > 0 && atoi(a) <= Choices) c = atoi(a) - 1; }
     OpenImage(ChoicePath[c]);
-    if (!Prepare(TextTick)) { printf("\nThe ApexOS disc couldn't be read.\n"); return 1; }
+    if (!Prepare(TextTick)) { printf("\nThe Apex99 disc couldn't be read.\n"); return 1; }
     printf("\n");
     FindEsp();
     if (!EspPath[0]) { printf("No mounted EFI system partition was found.\n"); return 1; }
-    if (EspFree < Needed()) { printf("ApexOS Setup takes %llu MB; %s has %llu MB free.\n", Needed() >> 20, EspPath, EspFree >> 20); return 1; }
-    printf("ApexOS Setup (%llu MB) goes in %s/EFI/ApexOS, and becomes the next thing this PC starts.\n", Needed() >> 20, EspPath);
+    if (EspFree < Needed()) { printf("Apex99 Setup takes %llu MB; %s has %llu MB free.\n", Needed() >> 20, EspPath, EspFree >> 20); return 1; }
+    printf("Apex99 Setup (%llu MB) goes in %s/EFI/ApexOS, and becomes the next thing this PC starts.\n", Needed() >> 20, EspPath);
     if (!Ask("Go ahead?")) return 1;
     int reboot = Ask("Restart when it's ready?");
     Human = 1;
@@ -1086,10 +1086,10 @@ int main(int argc, char **argv)
 
     signal(SIGPIPE, SIG_IGN);
     if (!IsUefi()) {
-        fprintf(stderr, "This PC started in legacy BIOS mode, so ApexOS Setup can't be started from Linux.\n"
-                        "Write the ApexOS disc to a USB drive (or a DVD) and start the PC from it.\n");
-        if (!text && getenv("DISPLAY")) execlp("zenity", "zenity", "--error", "--title=ApexOS Setup", "--text=This PC started in "
-                                               "legacy BIOS mode, so ApexOS Setup can't be started from Linux. Write the ApexOS disc "
+        fprintf(stderr, "This PC started in legacy BIOS mode, so Apex99 Setup can't be started from Linux.\n"
+                        "Write the Apex99 disc to a USB drive (or a DVD) and start the PC from it.\n");
+        if (!text && getenv("DISPLAY")) execlp("zenity", "zenity", "--error", "--title=Apex99 Setup", "--text=This PC started in "
+                                               "legacy BIOS mode, so Apex99 Setup can't be started from Linux. Write the Apex99 disc "
                                                "to a USB drive (or a DVD) and start the PC from it.", (char *)NULL);
         return 1;
     }

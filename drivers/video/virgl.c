@@ -454,7 +454,7 @@ static BOOLEAN Setup(ULONG W, ULONG H)
     ULONG c[6 + 2 + 16];
     Header(c, CMD_CTX_CREATE, CTX);
     c[6] = 6; c[7] = 0;                                 /* name length, context_init */
-    memcpy(c + 8, "ApexOS", 6);
+    memcpy(c + 8, "Apex99", 6);
     if (Simple(c, sizeof(c)) != RESP_OK_NODATA) { strcpy(Status, "Off: the host refused a 3D context"); return FALSE; }
     Prepared = TRUE;
     ScreenW = W;

@@ -202,7 +202,7 @@ UINT WINAPI winmm_waveOutGetDevCapsW(UINT_PTR Id, WAVEOUTCAPSW *c, UINT n)
     if (!c || n < sizeof(*c)) return MMSYSERR_INVALPARAM;
     memset(c, 0, sizeof(*c));
     c->wMid = 1; c->wPid = 1; c->vDriverVersion = 0x0500;
-    wcscpy(c->szPname, L"ApexOS Audio");
+    wcscpy(c->szPname, L"Apex99 Audio");
     c->dwFormats = 0xFFF;
     c->wChannels = 2;
     c->dwSupport = 0x000C;          /* volume, left/right volume */
@@ -216,7 +216,7 @@ UINT WINAPI winmm_waveOutGetDevCapsA(UINT_PTR Id, WAVEOUTCAPSA *c, UINT n)
     if (!c || n < sizeof(*c)) return MMSYSERR_INVALPARAM;
     memset(c, 0, sizeof(*c));
     c->wMid = w.wMid; c->wPid = w.wPid; c->vDriverVersion = w.vDriverVersion;
-    strcpy(c->szPname, "ApexOS Audio");
+    strcpy(c->szPname, "Apex99 Audio");
     c->dwFormats = w.dwFormats; c->wChannels = w.wChannels; c->dwSupport = w.dwSupport;
     return MMSYSERR_NOERROR;
 }
@@ -469,8 +469,8 @@ DWORD WINAPI winmm_mciSendCommandA(UINT id, UINT m, DWORD_PTR f, DWORD_PTR p) { 
 DWORD WINAPI winmm_mciSendCommandW(UINT id, UINT m, DWORD_PTR f, DWORD_PTR p) { return winmm_mciSendCommandA(id, m, f, p); }
 DWORD WINAPI winmm_mciSendStringA(LPCSTR c, LPSTR r, UINT n, HWND w) { UNREFERENCED_PARAMETER(c); UNREFERENCED_PARAMETER(w); if (r && n) r[0] = 0; return 263; }
 DWORD WINAPI winmm_mciSendStringW(LPCWSTR c, LPWSTR r, UINT n, HWND w) { UNREFERENCED_PARAMETER(c); UNREFERENCED_PARAMETER(w); if (r && n) r[0] = 0; return 263; }
-BOOL WINAPI winmm_mciGetErrorStringA(DWORD e, LPSTR t, UINT n) { UNREFERENCED_PARAMETER(e); if (t && n) { strncpy(t, "The device isn't available on ApexOS.", n - 1); t[n - 1] = 0; } return TRUE; }
-BOOL WINAPI winmm_mciGetErrorStringW(DWORD e, LPWSTR t, UINT n) { UNREFERENCED_PARAMETER(e); if (t && n) W32AtoW(t, n, "The device isn't available on ApexOS.", -1); return TRUE; }
+BOOL WINAPI winmm_mciGetErrorStringA(DWORD e, LPSTR t, UINT n) { UNREFERENCED_PARAMETER(e); if (t && n) { strncpy(t, "The device isn't available on Apex99.", n - 1); t[n - 1] = 0; } return TRUE; }
+BOOL WINAPI winmm_mciGetErrorStringW(DWORD e, LPWSTR t, UINT n) { UNREFERENCED_PARAMETER(e); if (t && n) W32AtoW(t, n, "The device isn't available on Apex99.", -1); return TRUE; }
 
 /* ================================================================ time */
 DWORD WINAPI winmm_timeGetTime(VOID) { return (DWORD)KeQueryTickCount(); }

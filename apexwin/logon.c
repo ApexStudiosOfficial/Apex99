@@ -483,9 +483,9 @@ static VOID ToyBackground(PSURFACE s)
     GdiRoundRect(s, MakeRect(16, 14, SW - 32, 52), 26, ARGB(110, 255, 255, 255), ARGB(70, 255, 255, 255));
     GdiRoundFrame(s, MakeRect(16, 14, SW - 32, 52), 26, ARGB(160, 255, 255, 255));
     GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(30, 20, 40, 40), 255);
-    FontDrawGlow(s, Apxw.FontDisplay, 80, 50, "ApexOS", RGB(255, 255, 255), ARGB(120, 10, 50, 140));
+    FontDrawGlow(s, Apxw.FontDisplay, 80, 50, "Apex99", RGB(255, 255, 255), ARGB(120, 10, 50, 140));
     PCSTR ed = ShEditionName() + 7;
-    LONG ex = 88 + FontMeasure(Apxw.FontDisplay, "ApexOS"), ew = FontMeasure(Apxw.FontUiBold, ed) + 20;
+    LONG ex = 88 + FontMeasure(Apxw.FontDisplay, "Apex99"), ew = FontMeasure(Apxw.FontUiBold, ed) + 20;
     GdiRoundRect(s, MakeRect(ex, 28, ew, 24), 12, RGB(255, 186, 60), RGB(240, 140, 20));
     FontDraw(s, Apxw.FontUiBold, ex + 10, 45, ed, RGB(255, 255, 255));
 }
@@ -580,7 +580,7 @@ static VOID PaintXp(PSURFACE s)
         RECT r = ShutRect(), b = MakeRect(r.left, r.top + 2, 42, 42);
         ToyBubble(s, b, RGB(240, 90, 50), Hot == LG_SHUTDOWN);
         PowerGlyph(s, InflateRectR(b, -2), FALSE, FALSE);
-        FontDrawGlow(s, Apxw.FontUiBold, b.right + 10, b.top + 27, "Turn off ApexOS", RGB(255, 255, 255), ARGB(140, 20, 70, 20));
+        FontDrawGlow(s, Apxw.FontUiBold, b.right + 10, b.top + 27, "Turn off Apex99", RGB(255, 255, 255), ARGB(140, 20, 70, 20));
     }
     PCSTR note = "You can add or change accounts in Control Panel's User Accounts.";
     LONG nw = FontMeasure(Apxw.FontSmall, note);
@@ -595,7 +595,7 @@ static VOID PaintMetro8(PSURFACE s)
 {
     if (!CustomBack(s)) SceneDrawBack(s, SCENE_METRO, SW, SH, Metro8Color() & 0xFFFFFF);
     GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(40, 36, 36, 36), 255);
-    FontDraw(s, Apxw.FontDisplay, 88, 64, "ApexOS", RGB(255, 255, 255));
+    FontDraw(s, Apxw.FontDisplay, 88, 64, "Apex99", RGB(255, 255, 255));
     if (Message) {
         SceneMetroMarquee(s, SW / 2, SH / 2 - 40, Ms(), RGB(255, 255, 255));
         CenterText(s, Apxw.FontDisplay, SH / 2 + 14, Message, RGB(255, 255, 255));
@@ -728,7 +728,7 @@ static VOID PaintMetro10(PSURFACE s)
     GdiFillRect(s, MakeRect(0, 0, M10_SIDE, SH), ARGB(130, 0, 6, 22));
     GdiFillRect(s, MakeRect(M10_SIDE - 1, 0, 1, SH), ARGB(70, 140, 200, 255));
     GdiDrawImageScaled(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, MakeRect(18, 26, 28, 28), 255);
-    FontDraw(s, Apxw.FontUiBold, 56, 46, "ApexOS", RGB(235, 242, 252));
+    FontDraw(s, Apxw.FontUiBold, 56, 46, "Apex99", RGB(235, 242, 252));
     FontDraw(s, Apxw.FontSmall, 18, 84, "ACCOUNTS", RGB(130, 170, 220));
     for (ULONG i = 0; i < ShAccountCount; i++) {
         RECT t = TileRect((int)i);
@@ -765,7 +765,7 @@ static VOID PaintBox(PSURFACE s)
     RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
     for (LONG x = 0; x < t.right - t.left; x++)
         GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
-    PCSTR title = Message ? "ApexOS" : Mode == LOGON_LOCKED ? "Unlock Computer" : "Log On to ApexOS";
+    PCSTR title = Message ? "Apex99" : Mode == LOGON_LOCKED ? "Unlock Computer" : "Log On to Apex99";
     FontDraw(s, Apxw.FontUiBold, t.left + 6, t.top + 15, title, RGB(255, 255, 255));
     if (Message) {
         /* Windows 2000's wording */
@@ -779,7 +779,7 @@ static VOID PaintBox(PSURFACE s)
     GdiGradientRect(s, bn, RGB(255, 255, 255), RGB(226, 232, 242));
     PAPXIMAGE logo = Apxw.Logo ? Apxw.Logo : Apxw.Orb;
     GdiDrawImageScaled(s, logo, MakeRect(bn.left + 22, bn.top + 10, 52, 52), 255);
-    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 40, "ApexOS", RGB(10, 36, 106));
+    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 40, "Apex99", RGB(10, 36, 106));
     PCSTR ed = ShEditionName() + 7;                       /* "Professional" */
     FontDraw(s, Apxw.FontUiBold, bn.left + 88, bn.top + 60, ed, RGB(70, 90, 140));
     GdiFillRect(s, MakeRect(bn.left, bn.bottom - 3, bn.right - bn.left, 3), RGB(10, 36, 106));
@@ -814,8 +814,8 @@ static VOID ClassicSidebar(PSURFACE s, RECT r)
     SceneClassicStripe(s, MakeRect(r.left, r.bottom - 14, r.right - r.left, 10), 0);
     ScenePixelImage(s, Apxw.Logo ? Apxw.Logo : Apxw.Orb, (r.left + r.right) / 2 - 48, r.top + 22, 24, 4);
     PAPXFONT f = Apxw.FontUiBold;
-    LONG w = ScenePixelWidth(f, "ApexOS", 2);
-    ScenePixelText(s, f, (r.left + r.right) / 2 - w / 2, r.top + 130, "ApexOS", 2, RGB(255, 255, 255), RGB(0, 0, 40));
+    LONG w = ScenePixelWidth(f, "Apex99", 2);
+    ScenePixelText(s, f, (r.left + r.right) / 2 - w / 2, r.top + 130, "Apex99", 2, RGB(255, 255, 255), RGB(0, 0, 40));
     PCSTR ed = ShEditionName() + 7;
     FontDraw(s, Apxw.FontSmall, (r.left + r.right) / 2 - FontMeasure(Apxw.FontSmall, ed) / 2, r.top + 186, ed, RGB(250, 215, 100));
 }
@@ -825,14 +825,14 @@ static VOID PaintClassic(PSURFACE s)
     SceneDrawBack(s, SCENE_CLASSIC, SW, SH, 0);
     if (Message) {
         RECT b = MakeRect(SW / 2 - 190, SH / 2 - 60, 380, 120);
-        RECT in = SceneClassicPanel(s, b, "ApexOS");
+        RECT in = SceneClassicPanel(s, b, "Apex99");
         PCSTR m = !strcmp(Message, "Welcome") ? "Getting your desktop ready..." : !strcmp(Message, "Logging off...") ? "Saving your settings..." : Message;
         SceneHourglass(s, in.left + 22, in.top + 22, 3, Ms());
         FontDraw(s, Apxw.FontUi, in.left + 72, in.top + 44, m, RGB(0, 0, 0));
         return;
     }
     RECT d = ClassicDlg();
-    RECT in = SceneClassicPanel(s, d, Mode == LOGON_LOCKED ? "Computer Locked" : "Welcome to ApexOS");
+    RECT in = SceneClassicPanel(s, d, Mode == LOGON_LOCKED ? "Computer Locked" : "Welcome to Apex99");
     RECT side = MakeRect(in.left + 8, in.top + 8, CL_SIDE, in.bottom - in.top - 60);
     GdiFillRect(s, side, RGB(0, 0, 0));
     ClassicSidebar(s, InflateRectR(side, -1));
@@ -939,7 +939,7 @@ static VOID LogonPaintScreen(PSURFACE s, LONG W, LONG H)
         GdiRoundRect(s, panel, 16, ARGB(60, 150, 215, 255), ARGB(26, 40, 120, 180));
         GdiRoundRect(s, MakeRect(panel.left + 2, panel.top + 1, panel.right - panel.left - 4, 40), 15, ARGB(55, 255, 255, 255), ARGB(0, 255, 255, 255));
         GdiRoundFrame(s, panel, 16, ARGB(110, 190, 235, 255));
-        CenterText(s, Apxw.FontUi, panel.top + 30, Mode == LOGON_SWITCH ? "Pick who wants to use the computer" : "Who's using ApexOS?", RGB(225, 242, 252));
+        CenterText(s, Apxw.FontUi, panel.top + 30, Mode == LOGON_SWITCH ? "Pick who wants to use the computer" : "Who's using Apex99?", RGB(225, 242, 252));
         for (ULONG i = 0; i < ShAccountCount; i++) {
             RECT t = TileRect((int)i);
             BOOLEAN hot = Hot == LG_TILE + (int)i || Focus == (int)i;
@@ -1044,7 +1044,7 @@ static VOID BoxSubmit(VOID)
     for (ULONG i = 0; i < ShAccountCount; i++) if (!_stricmp(ShAccounts[i].Name, BoxUser.Text)) who = (int)i;
     if (Mode == LOGON_LOCKED && who != ShCurrentAccount && (who < 0 || !ShAccounts[who].Admin)) who = -1;
     if (who < 0 || !ShCheckPassword(who, BoxPw.Text)) {
-        strcpy(Error, "ApexOS couldn't log you on. Check your user name and password, and type them again.");
+        strcpy(Error, "Apex99 couldn't log you on. Check your user name and password, and type them again.");
         ShEditSet(&BoxPw, "", FALSE);
         BoxPw.Password = TRUE;
         BoxFocus = who < 0 ? LB_USER : LB_PW;
@@ -1303,9 +1303,9 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
     case EXIT_CLASSIC: {
         SceneDrawBack(s, SCENE_CLASSIC, W, H, 0);
         RECT b = MakeRect(W / 2 - 200, H / 2 - 80, 400, 160);
-        RECT in = SceneClassicPanel(s, b, Restart ? "Restarting ApexOS" : "Shutting Down ApexOS");
+        RECT in = SceneClassicPanel(s, b, Restart ? "Restarting Apex99" : "Shutting Down Apex99");
         SceneHourglass(s, in.left + 24, in.top + 20, 3, Ms());
-        FontDraw(s, Apxw.FontUiBold, in.left + 80, in.top + 34, Restart ? "ApexOS is restarting." : "ApexOS is shutting down.", RGB(0, 0, 0));
+        FontDraw(s, Apxw.FontUiBold, in.left + 80, in.top + 34, Restart ? "Apex99 is restarting." : "Apex99 is shutting down.", RGB(0, 0, 0));
         FontDraw(s, Apxw.FontUi, in.left + 80, in.top + 54, "Please wait while your settings are saved.", RGB(0, 0, 0));
         SceneClassicBlocks(s, MakeRect(in.left + 80, in.bottom - 40, in.right - in.left - 100, 22), Ms(), RGB(16, 40, 120));
         break;
@@ -1314,7 +1314,7 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
         ToyBackground(s);
         RECT c = MakeRect(W / 2 - 230, H / 2 - 100, 460, 190);
         ToyBox(s, c, Restart ? "Be right back!" : "See you soon!");
-        PCSTR t = Restart ? "ApexOS is restarting..." : "ApexOS is shutting down...";
+        PCSTR t = Restart ? "Apex99 is restarting..." : "Apex99 is shutting down...";
         LONG tw = FontMeasure(Apxw.FontUiBold, t);
         FontDraw(s, Apxw.FontUiBold, W / 2 - tw / 2, c.top + 96, t, RGB(40, 70, 130));
         ToyBalls(s, W / 2, c.bottom - 40);

@@ -87,7 +87,7 @@ static VOID KdpBootLogLine(PCSTR Text)
     ULONG scale = InbvScreenHeight() >= 1400 ? 2 : 1, h = 18 * scale;
     if (KdBootLogY + h > InbvScreenHeight() || !KdBootLogY) {
         InbvSolidColorFill(0, 0, InbvScreenWidth(), InbvScreenHeight(), 0x000000);
-        InbvDrawString(8, 4, "ApexOS boot messages (F8, Show boot messages)", 0x7FB2FF, scale);
+        InbvDrawString(8, 4, "Apex99 boot messages (F8, Show boot messages)", 0x7FB2FF, scale);
         KdBootLogY = 4 + h + 4;
     }
     CHAR line[160];

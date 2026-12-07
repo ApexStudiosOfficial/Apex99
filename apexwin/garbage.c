@@ -164,7 +164,7 @@ static VOID SaveDrive(WCHAR Drive)
     ULONG cap = 80 + ItemCount * 600;
     PCHAR t = ExAllocatePoolWithTag(NonPagedPool, cap, 'braG');
     if (!t) return;
-    int n = _snprintf(t, cap, "; ApexOS Garbage Bin: Id|Folder|Size|Deleted|Original location\r\n");
+    int n = _snprintf(t, cap, "; Apex99 Garbage Bin: Id|Folder|Size|Deleted|Original location\r\n");
     for (ULONG i = 0; i < ItemCount; i++) {
         if (UpDrive(Items[i].Original) != Drive) continue;
         CHAR orig[520];

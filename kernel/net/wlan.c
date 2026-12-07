@@ -181,7 +181,7 @@ static VOID Random(PUCHAR Out, ULONG Length)
     memcpy(data, &now, 8);
     memcpy(data + 8, Adapter && Adapter->Net ? Adapter->Net->Mac : seed, 6);
     data[14] = data[15] = 0;
-    WlanPrf(seed, 32, "ApexOS Wi-Fi nonce", data, 16, Out, Length);
+    WlanPrf(seed, 32, "Apex99 Wi-Fi nonce", data, 16, Out, Length);
 }
 
 static int Cmp(const UCHAR *A, const UCHAR *B, ULONG N) { return memcmp(A, B, N); }
@@ -341,7 +341,7 @@ static int HexVal(CHAR c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && 
 static VOID SaveProfiles(VOID)
 {
     CHAR b[MAX_PROFILES * 120 + 128];
-    ULONG n = (ULONG)_snprintf(b, sizeof(b), "; ApexOS Wi-Fi networks: name, pre-shared key (from the password), connect automatically\r\n");
+    ULONG n = (ULONG)_snprintf(b, sizeof(b), "; Apex99 Wi-Fi networks: name, pre-shared key (from the password), connect automatically\r\n");
     ExAcquireFastMutex(&WlanLock);
     for (ULONG i = 0; i < ProfileCount; i++) {
         CHAR k[65];
@@ -470,7 +470,7 @@ VOID WlanIndicateDisconnected(PWLAN_ADAPTER A)
 {
     ExAcquireFastMutex(&WlanLock);
     BOOLEAN was = State == WLAN_CONNECTED;
-    if (State >= WLAN_ASSOCIATING) SetState(WLAN_DISCONNECTED, was ? 0 : STATUS_UNSUCCESSFUL, was ? NULL : "The network didn't let ApexOS join.");
+    if (State >= WLAN_ASSOCIATING) SetState(WLAN_DISCONNECTED, was ? 0 : STATUS_UNSUCCESSFUL, was ? NULL : "The network didn't let Apex99 join.");
     C.PtkSet = C.ReplaySet = FALSE;
     ExReleaseFastMutex(&WlanLock);
     DbgPrint("Wlan: disconnected (reason %u)\n", 0);
@@ -564,7 +564,7 @@ NTSTATUS WlanConnect(PCSTR Ssid, PCSTR Passphrase, BOOLEAN Remember)
     if (!found) return STATUS_NOT_FOUND;
     if (net.Security == WLAN_SEC_WEP || net.Security == WLAN_SEC_WPA3 || net.Security == WLAN_SEC_ENTERPRISE) {
         ExAcquireFastMutex(&WlanLock);
-        SetState(State, STATUS_NOT_SUPPORTED, "ApexOS can't join this kind of network yet.");
+        SetState(State, STATUS_NOT_SUPPORTED, "Apex99 can't join this kind of network yet.");
         ExReleaseFastMutex(&WlanLock);
         return STATUS_NOT_SUPPORTED;
     }
@@ -894,7 +894,7 @@ static VOID WlanThread(PVOID Context)
             NTSTATUS st = Adapter->Associate ? Adapter->Associate(Adapter, &C.Net) : STATUS_NOT_SUPPORTED;
             if (!NT_SUCCESS(st)) {
                 ExAcquireFastMutex(&WlanLock);
-                SetState(WLAN_DISCONNECTED, st, "ApexOS couldn't connect to this network.");
+                SetState(WLAN_DISCONNECTED, st, "Apex99 couldn't connect to this network.");
                 ExReleaseFastMutex(&WlanLock);
             }
         }
@@ -945,7 +945,7 @@ VOID WlanInitialize(VOID)
         SimWlan.SendEapol = SimSendEapol;
         SimWlan.SetKey = SimSetKey;
         SimWlan.Net = &SimNet;
-        strcpy(SimNet.Name, "ApexOS Simulated Wireless Adapter (/WLANSIM)");
+        strcpy(SimNet.Name, "Apex99 Simulated Wireless Adapter (/WLANSIM)");
         static const UCHAR mac[6] = { 0x02, 0xA9, 0x0E, 0x00, 0x00, 0x01 };
         memcpy(SimNet.Mac, mac, 6);
         SimNet.Send = SimSend;

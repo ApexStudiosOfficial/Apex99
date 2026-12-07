@@ -152,7 +152,7 @@ int WINAPI ws2_32_WSAStartup(WORD Ver, WSADATA *d)
         memset(d, 0, sizeof(*d));
         d->wVersion = Ver > 0x0202 ? 0x0202 : Ver;
         d->wHighVersion = 0x0202;
-        strcpy(d->szDescription, "ApexOS Sockets 2.2");
+        strcpy(d->szDescription, "Apex99 Sockets 2.2");
         strcpy(d->szSystemStatus, "Running");
         d->iMaxSockets = SOCK_MAX;
         d->iMaxUdpDg = 0;

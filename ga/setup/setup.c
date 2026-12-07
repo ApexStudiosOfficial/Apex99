@@ -74,12 +74,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_WELCOME:
         FontDraw(s, Apxw.FontUiBold, x, y, "Welcome to Apex Guest Additions Setup", ShColors.Heading);
         y = Wrapped(s, Apxw.FontUi, x, y + 28, mw,
-                    "Apex Guest Additions make ApexOS work together with VirtualBox:\n\n"
+                    "Apex Guest Additions make Apex99 work together with VirtualBox:\n\n"
                     "\xE2\x80\xA2 VirtualBox display driver: 3D, any resolution, following the window\n"
                     "\xE2\x80\xA2 Shared clipboard: copy and paste between your computer and ApexOS\n"
                     "\xE2\x80\xA2 Shared folders: folders on your computer as drives in Computer\n"
                     "\xE2\x80\xA2 Drag and drop: drag files from your computer onto the VM's window\n\n"
-                    "Mouse integration is built into ApexOS and works without them.", ink);
+                    "Mouse integration is built into Apex99 and works without them.", ink);
         y += 12;
         if (InVirtualBox) Wrapped(s, Apxw.FontUi, x, y, mw, "This computer is a VirtualBox virtual machine. Click Install to continue.", RGB(30, 130, 60));
         else Wrapped(s, Apxw.FontUi, x, y, mw, "This computer doesn't look like a VirtualBox virtual machine, so the Guest Additions would have "
@@ -96,12 +96,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_DONE:
         FontDraw(s, Apxw.FontUiBold, x, y, "Apex Guest Additions are installed", ShColors.Heading);
         Wrapped(s, Apxw.FontUi, x, y + 28, mw, InVirtualBox
-                ? "They're running now, and start with ApexOS from now on. Restart ApexOS for the "
+                ? "They're running now, and start with Apex99 from now on. Restart Apex99 for the "
                   "VirtualBox display driver (until then, the Standard VGA driver draws the screen).\n\n"
                   "In VirtualBox, turn on what you'd like in the VM's settings: General > Advanced for the shared "
                   "clipboard and drag and drop, and Shared Folders (with Auto-mount) for folders. "
                   "Open Apex Guest Additions from the Start menu to see what's on."
-                : "They'll start by themselves when ApexOS runs in VirtualBox.", ink);
+                : "They'll start by themselves when Apex99 runs in VirtualBox.", ink);
         ShDrawButton(s, NextRect(c), "Finish", w->Hot == EL_NEXT, w->Pressed == EL_NEXT);
         break;
     case PG_FAILED:
@@ -121,13 +121,13 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         r.left = x;
         ShDrawSelection(s, r, FALSE, w->Hot == EL_REMOVE);
         FontDraw(s, Apxw.FontUiBold, r.left + 12, r.top + 22, "Remove", ink);
-        FontDraw(s, Apxw.FontSmall, r.left + 12, r.top + 40, "Take them off this computer. Restart ApexOS to finish.", grey);
+        FontDraw(s, Apxw.FontSmall, r.left + 12, r.top + 40, "Take them off this computer. Restart Apex99 to finish.", grey);
         ShDrawButton(s, NextRect(c), "Cancel", w->Hot == EL_NEXT, w->Pressed == EL_NEXT);
         break;
     }
     default:
         FontDraw(s, Apxw.FontUiBold, x, y, "Apex Guest Additions were removed", ShColors.Heading);
-        Wrapped(s, Apxw.FontUi, x, y + 28, mw, "They stop when you restart ApexOS. Shared folders stay as drives until then.", ink);
+        Wrapped(s, Apxw.FontUi, x, y + 28, mw, "They stop when you restart Apex99. Shared folders stay as drives until then.", ink);
         ShDrawButton(s, NextRect(c), "Close", w->Hot == EL_NEXT, w->Pressed == EL_NEXT);
         break;
     }
@@ -164,7 +164,7 @@ static VOID InstallStep(VOID)
     NTSTATUS st = STATUS_SUCCESS;
     switch (Step) {
     case 0: {
-        if (IoQueryDriveKind('C') != DRIVE_KIND_FIXED) { Fail("Apex Guest Additions install on drive C:, and this computer doesn't have one. Install ApexOS on the hard disk first.", STATUS_OBJECT_PATH_NOT_FOUND); return; }
+        if (IoQueryDriveKind('C') != DRIVE_KIND_FIXED) { Fail("Apex Guest Additions install on drive C:, and this computer doesn't have one. Install Apex99 on the hard disk first.", STATUS_OBJECT_PATH_NOT_FOUND); return; }
         HANDLE h;
         if (NT_SUCCESS(ZwCreateFile(&h, L"C:\\Program Files", FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h);
         st = ZwCreateFile(&h, Target, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL);
@@ -181,7 +181,7 @@ static VOID InstallStep(VOID)
         break;
     case 2: {
         st = ShInstallProductEx(PRODUCT, PUBLISHER, VERSION, Target, MAX(TotalKB, 1u), &Program, 1);
-        if (!NT_SUCCESS(st)) { Fail("Apex Guest Additions couldn't be registered with ApexOS.", st); return; }
+        if (!NT_SUCCESS(st)) { Fail("Apex Guest Additions couldn't be registered with Apex99.", st); return; }
         DbgPrint("GA Setup: installed (%u KB)\n", TotalKB);
         break;
     }
@@ -244,7 +244,7 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     case EL_REMOVE: {
         static PCSTR const b[2] = { "Remove", "Cancel" };
         ShMessageBox(w, "Apex Guest Additions Setup", "Remove Apex Guest Additions from this computer?\n\n"
-                     "The shared clipboard, shared folders and drag and drop stop when ApexOS restarts.",
+                     "The shared clipboard, shared folders and drag and drop stop when Apex99 restarts.",
                      MB_ICON_QUESTION, b, 2, 1, 1, RemoveAnswer, NULL);
         return;
     }

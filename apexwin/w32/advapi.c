@@ -284,8 +284,8 @@ static VOID Defaults(VOID)
     if (cv && !FindValue(cv, L"ProgramFilesDir")) {
         SetSz(cv, L"ProgramFilesDir", L"C:\\Program Files");
         SetSz(cv, L"CommonFilesDir", L"C:\\Program Files\\Common Files");
-        SetSz(cv, L"ProductName", L"ApexOS");
-        SetSz(cv, L"Version", L"ApexOS");
+        SetSz(cv, L"ProductName", L"Apex99");
+        SetSz(cv, L"Version", L"Apex99");
         SetSz(cv, L"VersionNumber", L"5.1");
         SetSz(cv, L"SystemRoot", L"C:\\ApexOS");
         SetSz(cv, L"MediaPath", L"C:\\ApexOS\\Media");
@@ -293,12 +293,12 @@ static VOID Defaults(VOID)
     }
     REGKEY *nt = Walk(Hklm, L"Software\\Microsoft\\Windows NT\\CurrentVersion", TRUE, NULL);
     if (nt && !FindValue(nt, L"ProductName")) {
-        SetSz(nt, L"ProductName", L"ApexOS");
+        SetSz(nt, L"ProductName", L"Apex99");
         SetSz(nt, L"CurrentVersion", L"5.1");
         SetSz(nt, L"CurrentBuildNumber", L"2600");
         SetSz(nt, L"CSDVersion", L"Service Pack 3");
         SetSz(nt, L"SystemRoot", L"C:\\ApexOS");
-        SetSz(nt, L"RegisteredOwner", L"ApexOS User");
+        SetSz(nt, L"RegisteredOwner", L"Apex99 User");
         SetSz(nt, L"RegisteredOrganization", L"");
         SetSz(nt, L"CurrentType", L"Uniprocessor Free");
     }

@@ -402,7 +402,7 @@ PX64_FT := $(if $(filter x86-64,$(ARCH)),$(B)/px64/sysroot/lib/libfreetype.so.6)
 $(B)/px64/sysroot/lib/libfreetype.so.6: tools/mkfreetype.sh $(B)/px64/sysroot/lib/libc.so
 	sh tools/mkfreetype.sh $(B)
 
-$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/SAMHOST.EXE $(B)/APEXKRNL.SYM $(B)/ipc.stamp $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
+$(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SETUP.EXE $(B)/SPEECH.DLL $(B)/SAMHOST.EXE $(B)/APEXKRNL.SYM $(B)/efi/EFIBOOT.IMG $(B)/MTLD_F32 $(B)/APXLDR.BIN $(B)/APXMBR.BIN $(B)/APXHYB.BIN $(B)/APEXKRNL.EXE $(WOW_DLL) $(B)/assets.stamp tools/mkiso.py
 	@mkdir -p $(B)/iso/BOOT $(B)/iso/APEX/SYSTEM32
 	cp $(B)/APXLDR.BIN $(B)/iso/BOOT/APXLDR.BIN
 	cp $(B)/APXMBR.BIN $(B)/iso/BOOT/APXMBR.BIN
@@ -419,6 +419,18 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SE
 	$(if $(PX64_RT),mkdir -p $(B)/iso/APEX/PX64/lib && cp $(PX64_RT) $(B)/iso/APEX/PX64/lib/ld-musl-x86_64.so.1 && cp $(PX64_FT) $(B)/iso/APEX/PX64/lib/libfreetype.so.6)
 	$(PY) tools/chkbootarea.py $(B)/iso
 	APEX_VOLID=APEXOS_M$(MILESTONE)_$(VOLARCH) $(PY) tools/mkiso.py $(B)/iso BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN --efi BOOT/EFIBOOT.IMG
+
+# Apex99 (the one disc): the system above, marked as Apex99 - one product, which the code underneath
+# calls Professional on x86. Setup takes Apex99 keys only (docs/ProductKeys.txt).
+$(B)/Apex99.iso: $(B)/ApexOS-Full-$(ARCH).iso
+	rm -rf $(B)/iso-99 && cp -r $(B)/iso $(B)/iso-99
+	printf '[Edition]\r\nEdition=Professional\r\nArch=x86\r\nProduct=Apex99\r\n' > $(B)/iso-99/APEX/EDITION.INI
+	rm -rf $(B)/iso-99/APEX/WEB/EDITIONS $(B)/iso-99/SETUP-WINDOWS.EXE $(B)/iso-99/Setup-Linux
+	printf 'ApexSoft Apex99 installation disc\r\nStart the computer from this disc to install Apex99 on the hard disk.\r\nTo upgrade Apex97, run SETUP.EXE on this disc from the Apex97 desktop.\r\n' > $(B)/iso-99/README.TXT
+	APEX_VOLID=APEX99 $(PY) tools/mkiso.py $(B)/iso-99 BOOT/APXLDR.BIN $@ --bootfiles $(BOOTFILES) --mbr $(B)/APXHYB.BIN --efi BOOT/EFIBOOT.IMG
+	rm -rf $(B)/iso-99
+apex99: $(B)/Apex99.iso
+.PHONY: apex99
 
 # The edition discs (Milestone 20): the same system, marked by \APEX\EDITION.INI, so Setup takes
 # only that edition's keys and the installed system is that edition. Ultimate also carries the

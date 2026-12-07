@@ -37,7 +37,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     y += 26;
     Line(s, x, y, GaRunning && DndClient, "Drag and drop", GaRunning && DndClient ? "On: drag files from your computer onto this window" : "Off (turn it on in the VM's settings)");
     y += 26;
-    Line(s, x, y, VBoxHgcmAvailable(), "Mouse and display", "Built into ApexOS: mouse integration and auto-resize");
+    Line(s, x, y, VBoxHgcmAvailable(), "Mouse and display", "Built into Apex99: mouse integration and auto-resize");
     y += 34;
     if (GaSharedFolders) {
         FontDraw(s, Apxw.FontUiBold, x, y, "Shared folders", ShColors.Heading);

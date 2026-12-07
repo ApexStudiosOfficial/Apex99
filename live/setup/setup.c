@@ -25,7 +25,7 @@ static ITEM Items[IT_COUNT] = {
     { "Apex Chat Server", "A chat server of your own, for Apex Chat across networks", "chatserver.exe", "CHATSRV.EXE", "CHATSRV.AIM", "CHATSR16.AIM", NULL },
     { "Apex Live Toolbar", "Search the web and more, right in Apex Thundershock" },
     { "Apex Family Controls", "Time limits, game and film ratings, and more, for your children's accounts", "family.exe", "FAMILY.EXE", "FAMILY.AIM", "FAMILY16.AIM", NULL },
-    { "Sam Assistant", "A talking desktop assistant from another era: Claude thinks, Microsoft Sam (or ApexOS's voices) talks", "sam.exe", "SAM.EXE", "SAM.AIM", "SAM16.AIM", ".samchat" },
+    { "Sam Assistant", "A talking desktop assistant from another era: Claude thinks, Microsoft Sam (or Apex99's voices) talks", "sam.exe", "SAM.EXE", "SAM.AIM", "SAM16.AIM", ".samchat" },
     { "SceneCraft", "Write screenplays: dialogue and scene beats, laid out as a script, with 79 skins", "scenecraft.exe", "SCENE.EXE", "SCENE.AIM", "SCENE16.AIM", ".scene" },
 };
 
@@ -78,7 +78,7 @@ static RECT CheckRect(RECT c, int k) { RECT r = Content(c); return MakeRect(r.le
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
     GdiFillRect(s, c, RGB(255, 255, 255));
-    LvHeader(s, MakeRect(c.left, c.top, c.right - c.left, 72), BigIcon, "Apex Live", "Essentials for ApexOS");
+    LvHeader(s, MakeRect(c.left, c.top, c.right - c.left, 72), BigIcon, "Apex Live", "Essentials for Apex99");
     RECT r = Content(c);
     LONG mw = r.right - r.left;
     ULONG ink = RGB(50, 60, 74), head2 = RGB(20, 30, 44);
@@ -86,12 +86,12 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     case PG_WELCOME:
         FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Welcome to Apex Live", head2);
         ShDrawWrapped(s, Apxw.FontUi, r.left, r.top + 40, mw,
-            "Apex Live is a set of programs for ApexOS: a movie maker, a photo gallery, a journal writer, instant messaging, "
+            "Apex Live is a set of programs for Apex99: a movie maker, a photo gallery, a journal writer, instant messaging, "
             "a toolbar for Apex Thundershock and family controls.\n\n"
             "On the next page, pick the ones you want. You can run Setup again later to add or remove programs, and Programs "
             "and Features in Control Panel removes all of Apex Live.", ink, 20);
         if (!ShIsAdmin())
-            ShDrawWrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw, "Installing needs an administrator. ApexOS will ask for permission.", RGB(130, 100, 40), 2);
+            ShDrawWrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw, "Installing needs an administrator. Apex99 will ask for permission.", RGB(130, 100, 40), 2);
         break;
     case PG_OPTIONS:
         FontDraw(s, Apxw.FontUiBold, r.left, r.top + 10, "Choose the programs you want", head2);
@@ -190,7 +190,7 @@ static VOID AddJob(PCWSTR FromDir, PCSTR FromName, PCWSTR ToDir, PCSTR ToName)
 static VOID StartCopy(VOID)
 {
     if (IoQueryDriveKind('C') != DRIVE_KIND_FIXED) {
-        Fail("Apex Live installs on drive C:, and this computer doesn't have one. Install ApexOS on the hard disk first.", STATUS_OBJECT_PATH_NOT_FOUND);
+        Fail("Apex Live installs on drive C:, and this computer doesn't have one. Install Apex99 on the hard disk first.", STATUS_OBJECT_PATH_NOT_FOUND);
         return;
     }
     for (int i = 0; i < IT_COUNT; i++) {                     /* a new program needs the disc */
@@ -200,7 +200,7 @@ static VOID StartCopy(VOID)
         ShJoinPath(p, ARRAYSIZE(p), ProgDir, f);
         if (!Exists(p)) {
             CHAR m[200];
-            _snprintf(m, sizeof(m), "To add %s, run Setup from the Apex Live disc (or, on ApexOS Ultimate, from the Start menu).", Items[i].Name);
+            _snprintf(m, sizeof(m), "To add %s, run Setup from the Apex Live disc (or, on Apex99 Ultimate, from the Start menu).", Items[i].Name);
             Fail(m, STATUS_OBJECT_NAME_NOT_FOUND);
             return;
         }
@@ -236,7 +236,7 @@ static VOID StartCopy(VOID)
 static NTSTATUS WriteLiveIni(VOID)
 {
     CHAR t[300];
-    int n = _snprintf(t, sizeof(t), "; Apex Live: what's installed (read by ApexOS; removed with Apex Live)\r\nParts=");
+    int n = _snprintf(t, sizeof(t), "; Apex Live: what's installed (read by Apex99; removed with Apex Live)\r\nParts=");
     BOOLEAN first = TRUE;
     for (int i = 0; i < IT_COUNT; i++) {
         if (!Items[i].Want) continue;
@@ -415,7 +415,7 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
         Page = PG_WELCOME;
         if (ShEditionHas(FEAT_SERVER)) {
             Page = PG_NOTHERE;
-            strcpy(NotHere, "Apex Live is for the desktop editions of ApexOS.");
+            strcpy(NotHere, "Apex Live is for the desktop editions of Apex99.");
         } else {
             WCHAR probe[260];
             ShJoinPath(probe, ARRAYSIZE(probe), ProgDir, L"CHAT.EXE");
@@ -425,7 +425,7 @@ NTSTATUS ProgramMain(PAPEX_PROGRAM_ARGS Args)
                 if (Exists(here)) wcsncpy(ProgDir, Args->Folder, 259);
                 else {
                     Page = PG_NOTHERE;
-                    strcpy(NotHere, "This Setup's programs aren't next to it. Run the Setup for your ApexOS from the Apex Live disc: "
+                    strcpy(NotHere, "This Setup's programs aren't next to it. Run the Setup for your Apex99 from the Apex Live disc: "
                                     "Setup-x86.exe for 32-bit, Setup-x86-64.exe for 64-bit.");
                 }
             }

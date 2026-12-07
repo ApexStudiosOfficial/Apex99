@@ -376,15 +376,15 @@ static DWORD PrepareThread(void *Arg)
     if (Packed) { VirtualFree(Packed, 0, MEM_RELEASE); Packed = NULL; }
     Packed = VirtualAlloc(NULL, APXLZ_BOUND(size), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     void *work = VirtualAlloc(NULL, APXLZ_WORK_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!disc || !Packed || !work) { wcpy(Result, L"There isn't enough memory to prepare ApexOS Setup."); PostMessageW(Wnd, WM_DONE, 0, 0); return 0; }
+    if (!disc || !Packed || !work) { wcpy(Result, L"There isn't enough memory to prepare Apex99 Setup."); PostMessageW(Wnd, WM_DONE, 0, 0); return 0; }
     for (hs_u32 at = 0; at < size; ) {
         hs_u32 n = size - at > 4194304 ? 4194304 : size - at;
         if (!SrcRead(&Src, at, disc + at, n)) {
-            wcpy(Result, L"The ApexOS disc couldn't be read.");
+            wcpy(Result, L"The Apex99 disc couldn't be read.");
             VirtualFree(disc, 0, MEM_RELEASE); PostMessageW(Wnd, WM_DONE, 0, 0); return 0;
         }
         at += n;
-        Say((int)((ULONGLONG)at * 60 / size), L"Reading the ApexOS disc...");
+        Say((int)((ULONGLONG)at * 60 / size), L"Reading the Apex99 disc...");
     }
     Say(62, L"Compressing...");
     PackedSize = apxlz_compress(disc, size, Packed, work);
@@ -422,7 +422,7 @@ static DWORD InstallThread(void *Arg)
     WCHAR mounted = 0;
     if (MakePartition && !OwnPart.Found) {
         /* shrink C: and make "APEXSETUP" (FAT32) in the space */
-        Say(5, L"Making a partition for ApexOS Setup...");
+        Say(5, L"Making a partition for Apex99 Setup...");
         WCHAR l = FreeLetter();
         ULONGLONG mb = Needed() / 1048576 + 64;
         if (mb < 256) mb = 256;
@@ -447,7 +447,7 @@ static DWORD InstallThread(void *Arg)
     if (!t->Found) { wcpy(err, L"This PC has no EFI system partition."); goto fail; }
     wcpy(root, t->Root);
 
-    Say(15, L"Copying the files that start ApexOS Setup...");
+    Say(15, L"Copying the files that start Apex99 Setup...");
     wcpy(path, root); wcata(path, "EFI"); CreateDirectoryW(path, NULL);
     wcpy(path, root); wcata(path, HS_DIR);
     if (!CreateDirectoryW(path, NULL) && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES && root[1] != ':') {
@@ -472,11 +472,11 @@ static DWORD InstallThread(void *Arg)
         wcpy(path, root); wcata(path, HS_DIR "\\" HS_KEY_NAME);
         if (n) WriteWhole(path, file, n, 0, 0);
     }
-    Say(20, L"Copying ApexOS Setup...");
+    Say(20, L"Copying Apex99 Setup...");
     wcpy(path, root); wcata(path, HS_DIR "\\" HS_IMAGE_NAME);
-    if (!WriteWhole(path, Packed, PackedSize, 20, 90)) { wcpy(err, L"Couldn't write ApexOS Setup to the partition (is it full?)."); goto fail; }
+    if (!WriteWhole(path, Packed, PackedSize, 20, 90)) { wcpy(err, L"Couldn't write Apex99 Setup to the partition (is it full?)."); goto fail; }
 
-    Say(92, L"Adding ApexOS Setup to the PC's boot entries...");
+    Say(92, L"Adding Apex99 Setup to the PC's boot entries...");
     if (!WriteBootEntry(&t->Part, err)) goto fail;
     if (mounted && Api.DeleteVolumeMountPoint) { WCHAR lr[4] = L"X:\\"; lr[0] = mounted; Api.DeleteVolumeMountPoint(lr); }
     Say(100, L"Done");
@@ -513,7 +513,7 @@ static DWORD RemoveThread(void *Arg)
             const char *rest = "\r\ndelete volume\r\nselect volume C\r\nextend\r\n";
             while (*rest) script[o++] = *rest++;
             script[o] = 0;
-            if (!RunDiskpart(script, err)) { wcpy(Result, L"The ApexOS Setup partition couldn't be removed: "); wcat(Result, err); PostMessageW(Wnd, WM_DONE, 0, 0); return 0; }
+            if (!RunDiskpart(script, err)) { wcpy(Result, L"The Apex99 Setup partition couldn't be removed: "); wcat(Result, err); PostMessageW(Wnd, WM_DONE, 0, 0); return 0; }
         }
     }
     Say(100, L"Done");
@@ -563,33 +563,33 @@ static void SetPage(int P)
     t1[0] = t2[0] = t3[0] = 0;
     switch (P) {
     case PG_WELCOME: {
-        TitleText = L"Install ApexOS";
-        SubText = L"Restart this PC into ApexOS Setup";
-        wcpy(t1, L"This puts ApexOS Setup on this PC and restarts into it, the way Windows Setup does. "
-                 L"Nothing on your disks changes until you choose, in ApexOS Setup, where ApexOS goes.");
+        TitleText = L"Install Apex99";
+        SubText = L"Restart this PC into Apex99 Setup";
+        wcpy(t1, L"This puts Apex99 Setup on this PC and restarts into it, the way Windows Setup does. "
+                 L"Nothing on your disks changes until you choose, in Apex99 Setup, where Apex99 goes.");
         if (HaveImage) {
             char d[64];
             hs_describe(&Image, d, sizeof(d));
-            wcpy(t2, L"ApexOS disc: "); wcata(t2, d); wcat(t2, L"\nFrom "); wcat(t2, SourceName);
+            wcpy(t2, L"Apex99 disc: "); wcata(t2, d); wcat(t2, L"\nFrom "); wcat(t2, SourceName);
         } else
-            wcpy(t2, L"No ApexOS disc was found. Choose the ApexOS .iso file you downloaded, or open the .iso in "
+            wcpy(t2, L"No Apex99 disc was found. Choose the Apex99 .iso file you downloaded, or open the .iso in "
                      L"File Explorer and start SETUP-WINDOWS.EXE from it.");
         Text(ID_TEXT1, t1); Text(ID_TEXT2, t2);
         Show(ID_TEXT1, TRUE); Show(ID_TEXT2, TRUE); Show(ID_BROWSE, TRUE);
         if (AlreadyThere()) {
             Show(ID_RADIO1, TRUE); Show(ID_RADIO2, TRUE);
-            Text(ID_RADIO1, L"Get ApexOS Setup ready, then restart into it");
-            Text(ID_RADIO2, L"Remove ApexOS Setup from this PC");
+            Text(ID_RADIO1, L"Get Apex99 Setup ready, then restart into it");
+            Text(ID_RADIO2, L"Remove Apex99 Setup from this PC");
         }
         EnableWindow(Ctl[ID_NEXT], HaveImage || Checked(ID_RADIO2));
         Text(ID_TEXT3, L"Requirements: a PC that starts with UEFI (most PCs since 2012). With Secure Boot on, the first start "
-                       L"asks you once to enroll ApexOS's key.");
+                       L"asks you once to enroll Apex99's key.");
         Show(ID_TEXT3, TRUE);
         break;
     }
     case PG_PREPARE:
     case PG_INSTALL:
-        TitleText = P == PG_PREPARE ? L"Getting things ready" : RemoveMode ? L"Removing ApexOS Setup" : L"Installing ApexOS Setup";
+        TitleText = P == PG_PREPARE ? L"Getting things ready" : RemoveMode ? L"Removing Apex99 Setup" : L"Installing Apex99 Setup";
         SubText = L"This takes a moment";
         Show(ID_PROGRESS, TRUE); Show(ID_STATUS, TRUE);
         EnableWindow(Ctl[ID_NEXT], FALSE); EnableWindow(Ctl[ID_CANCEL], FALSE);
@@ -597,12 +597,12 @@ static void SetPage(int P)
         break;
     case PG_READY: {
         TitleText = L"Ready to install";
-        SubText = L"Check where ApexOS Setup goes";
+        SubText = L"Check where Apex99 Setup goes";
         TARGET *t = OwnPart.Found ? &OwnPart : &Esp;
         BOOL fits = t->Found && t->Free >= Needed();
-        wcpy(t1, L"ApexOS Setup takes "); wcatmb(t1, Needed());
+        wcpy(t1, L"Apex99 Setup takes "); wcatmb(t1, Needed());
         if (!Esp.Found && !OwnPart.Found) {
-            wcat(t1, L". This PC has no EFI system partition, so it can't start ApexOS Setup this way. Write the ApexOS disc "
+            wcat(t1, L". This PC has no EFI system partition, so it can't start Apex99 Setup this way. Write the Apex99 disc "
                      L"to a USB drive with Rufus instead.");
             EnableWindow(Ctl[ID_NEXT], FALSE);
         } else if (fits) {
@@ -610,7 +610,7 @@ static void SetPage(int P)
             wcatmb(t1, t->Free); wcat(t1, L" free), in a folder of its own, EFI\\ApexOS.");
         } else {
             wcat(t1, L", but the EFI system partition has only "); wcatmb(t1, Esp.Free);
-            wcat(t1, L" free. Windows can make a small FAT32 partition for it by shrinking drive C:. Remove ApexOS Setup "
+            wcat(t1, L" free. Windows can make a small FAT32 partition for it by shrinking drive C:. Remove Apex99 Setup "
                      L"later (start this program again) and C: gets the space back.");
             ULONGLONG mb = Needed() / 1048576 + 64;
             WCHAR c[96] = L"Shrink drive C: by ";
@@ -618,8 +618,8 @@ static void SetPage(int P)
             Text(ID_CHECK, c); Show(ID_CHECK, TRUE);
             EnableWindow(Ctl[ID_NEXT], Checked(ID_CHECK));
         }
-        wcpy(t2, L"Then this PC restarts into ApexOS Setup once; after that it starts Windows as usual, until you choose "
-                 L"\"ApexOS Setup\" in its boot menu.\n\nWith Secure Boot on, the first start shows a blue \"Verification failed\" box: "
+        wcpy(t2, L"Then this PC restarts into Apex99 Setup once; after that it starts Windows as usual, until you choose "
+                 L"\"Apex99 Setup\" in its boot menu.\n\nWith Secure Boot on, the first start shows a blue \"Verification failed\" box: "
                  L"press Enter, press a key, choose Enroll key from disk, the EFI partition, EFI\\ApexOS, "
                  HS_KEY_NAME L", then Continue, Yes and Reboot.\n\nIf drive C: uses BitLocker, keep the recovery key at hand.");
         Text(ID_TEXT1, t1); Text(ID_TEXT2, t2);
@@ -629,12 +629,12 @@ static void SetPage(int P)
         break;
     }
     case PG_DONE:
-        TitleText = RemoveMode ? L"ApexOS Setup was removed" : L"ApexOS Setup is ready";
+        TitleText = RemoveMode ? L"Apex99 Setup was removed" : L"Apex99 Setup is ready";
         SubText = RemoveMode ? L"Windows starts as usual" : L"Restart to start it";
         if (RemoveMode)
             wcpy(t1, L"The boot entry and the files are gone.");
         else {
-            wcpy(t1, L"The next time this PC starts, it starts ApexOS Setup.");
+            wcpy(t1, L"The next time this PC starts, it starts Apex99 Setup.");
             Show(ID_RADIO1, TRUE); Show(ID_RADIO2, TRUE);
             Text(ID_RADIO1, L"Restart now");
             Text(ID_RADIO2, L"I'll restart later");
@@ -647,7 +647,7 @@ static void SetPage(int P)
         break;
     case PG_FAILED:
         TitleText = L"Something went wrong";
-        SubText = L"ApexOS Setup wasn't installed";
+        SubText = L"Apex99 Setup wasn't installed";
         Text(ID_TEXT1, Result); Show(ID_TEXT1, TRUE);
         EnableWindow(Ctl[ID_BACK], TRUE);
         Text(ID_NEXT, L"&Close");
@@ -668,11 +668,11 @@ static void Browse(void)
     of.lpstrFilter = L"Disc images (*.iso)\0*.iso\0All files\0*.*\0";
     of.lpstrFile = file;
     of.nMaxFile = MAX_PATH;
-    of.lpstrTitle = L"Choose the ApexOS disc image";
+    of.lpstrTitle = L"Choose the Apex99 disc image";
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!GetOpenFileNameW(&of)) return;
     if (OpenSource(file, FALSE)) wcpy(SourceName, file);
-    else MessageBoxW(Wnd, L"That file isn't an ApexOS disc image with UEFI support.", L"ApexOS Setup", MB_OK | MB_ICONWARNING);
+    else MessageBoxW(Wnd, L"That file isn't an Apex99 disc image with UEFI support.", L"Apex99 Setup", MB_OK | MB_ICONWARNING);
     SetPage(PG_WELCOME);
 }
 
@@ -682,7 +682,7 @@ static void Next(void)
     case PG_WELCOME:
         RemoveMode = Checked(ID_RADIO2);
         if (RemoveMode) {
-            if (MessageBoxW(Wnd, L"Remove ApexOS Setup's boot entry and files from this PC?", L"ApexOS Setup", MB_YESNO | MB_ICONWARNING) != IDYES) return;
+            if (MessageBoxW(Wnd, L"Remove Apex99 Setup's boot entry and files from this PC?", L"Apex99 Setup", MB_YESNO | MB_ICONWARNING) != IDYES) return;
             SetPage(PG_INSTALL);
             CreateThread(NULL, 0, RemoveThread, NULL, 0, NULL);
         } else {
@@ -829,9 +829,9 @@ static int Main(void)
     BOOL preview = FALSE;
     if (getCmd) for (LPCWSTR c = getCmd(); *c; c++) if (c[0] == '/' && (c[1] == 'p' || c[1] == 'P') && (c[2] == 'r' || c[2] == 'R')) preview = TRUE;
     if (!preview && !IsUefi()) {
-        MessageBoxW(NULL, L"This PC starts in legacy BIOS mode, so ApexOS Setup can't be started from Windows.\n\n"
-                          L"Write the ApexOS disc to a USB drive with Rufus (or burn it to a DVD) and start the PC from it.",
-                    L"ApexOS Setup", MB_OK | MB_ICONERROR);
+        MessageBoxW(NULL, L"This PC starts in legacy BIOS mode, so Apex99 Setup can't be started from Windows.\n\n"
+                          L"Write the Apex99 disc to a USB drive with Rufus (or burn it to a DVD) and start the PC from it.",
+                    L"Apex99 Setup", MB_OK | MB_ICONERROR);
         return 1;
     }
     FindOwnDisc();
@@ -854,7 +854,7 @@ static int Main(void)
     RECT r = { 0, 0, S(W_CLIENT), S(H_CLIENT) };
     AdjustWindowRectEx(&r, style, FALSE, 0);
     int ww = r.right - r.left, wh = r.bottom - r.top;
-    Wnd = CreateWindowExW(0, wc.lpszClassName, L"ApexOS Setup", style, (GetSystemMetrics(SM_CXSCREEN) - ww) / 2,
+    Wnd = CreateWindowExW(0, wc.lpszClassName, L"Apex99 Setup", style, (GetSystemMetrics(SM_CXSCREEN) - ww) / 2,
                           (GetSystemMetrics(SM_CYSCREEN) - wh) / 2, ww, wh, NULL, NULL, wc.hInstance, NULL);
 
     int bx = W_CLIENT - 3 * 92 - 14, by = H_CLIENT - FOOTER + 13;

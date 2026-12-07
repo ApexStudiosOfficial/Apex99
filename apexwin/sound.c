@@ -27,8 +27,8 @@ typedef struct _SND_EVENT {
 } SND_EVENT;
 
 static const SND_EVENT Events[SND_COUNT] = {
-    { "Start ApexOS", L"STARTUP", NULL },           /* fixed: not in the list (see ShPlaySound) */
-    { "Exit ApexOS", L"SHUTDOWN", "ApexOS" },
+    { "Start Apex99", L"STARTUP", NULL },           /* fixed: not in the list (see ShPlaySound) */
+    { "Exit Apex99", L"SHUTDOWN", "Apex99" },
     { "Critical Stop", L"CRITICAL", NULL },
     { "Exclamation", L"EXCLAIM", NULL },
     { "Asterisk", L"ASTERISK", NULL },
@@ -43,8 +43,8 @@ static const SND_EVENT Events[SND_COUNT] = {
     { "Menu Popup", L"MENU", NULL },
     { "Open Program", L"OPEN", NULL },
     { "Close Program", L"CLOSE", NULL },
-    { "ApexOS Logon", L"LOGON", NULL },
-    { "ApexOS Logoff", L"LOGOFF", NULL },
+    { "Apex99 Logon", L"LOGON", NULL },
+    { "Apex99 Logoff", L"LOGOFF", NULL },
 };
 
 /* the order the Sound window lists them in (the startup sound isn't one you can change) */
@@ -57,7 +57,7 @@ static ULONG PosOf(ULONG Ev) { for (ULONG i = 0; i < LISTED; i++) if (Order[i] =
 
 #define MEDIA_DIR L"\\SystemRoot\\MEDIA\\"
 static const struct { PCSTR Name; PCWSTR Folder; } Schemes[SCHEME_COUNT] = {
-    { "ApexOS Original", MEDIA_DIR L"APEX" }, { "Space", MEDIA_DIR L"SPACE" }, { "Classic", MEDIA_DIR L"CLASSIC" },
+    { "Apex99 Original", MEDIA_DIR L"APEX" }, { "Space", MEDIA_DIR L"SPACE" }, { "Classic", MEDIA_DIR L"CLASSIC" },
     { "No Sounds", NULL }, { "Fluent (Default)", MEDIA_DIR L"FLUENT" }, { "Metro", MEDIA_DIR L"METRO" },
     { "Kid's Toy", MEDIA_DIR L"PLAY" }, { "Aero", MEDIA_DIR L"AERO" }, { "Metro 2015", SH_PLUS_FOLDER L"\\Sounds" },
     { "Underwater", MEDIA_DIR L"SEA" }, { "Field", MEDIA_DIR L"FIELD" },
@@ -314,7 +314,7 @@ static VOID PaintSounds(PSHWINDOW w, PSURFACE s, RECT c)
     LONG x = c.left + 16;
     ShDrawSpeaker(s, x, c.top + 14, ShColors.Heading, FALSE, 3);
     FontDraw(s, Apxw.FontUiBold, x + 24, c.top + 27, "Sounds", ShColors.Heading);
-    FontDrawFit(s, Apxw.FontUi, x, c.top + 50, "A sound scheme is a set of sounds for events in ApexOS.",
+    FontDrawFit(s, Apxw.FontUi, x, c.top + 50, "A sound scheme is a set of sounds for events in Apex99.",
                 RGB(70, 80, 92), c.right - x - 16);
     FontDraw(s, Apxw.FontUi, x, c.top + 74, "Sound Scheme:", RGB(20, 20, 20));
     ULONG m = MatchingScheme(Pending);
@@ -345,7 +345,7 @@ static VOID PaintSounds(PSHWINDOW w, PSURFACE s, RECT c)
     LONG y = BelowList(c);
     RECT ck = StartupRect(c);
     ShDrawCheckbox(s, ck.left, ck.top + 1, PendingStartup, w->Hot == EL_STARTUPCK);
-    FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 13, "Play ApexOS Startup sound", RGB(20, 20, 20));
+    FontDraw(s, Apxw.FontUi, ck.left + 22, ck.top + 13, "Play Apex99 Startup sound", RGB(20, 20, 20));
 
     FontDraw(s, Apxw.FontUi, x, y + 46, "Sounds:", RGB(20, 20, 20));
     BOOLEAN on = Pending[SelEvent] != SRC_NONE && HasSound(Pending[SelEvent], SelEvent);

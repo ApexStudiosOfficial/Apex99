@@ -185,7 +185,7 @@ static VOID SaveLog(VOID)
     if (all && out) {
         ULONG n = KdReadLog(all, 64 * 1024 - 1), o = 0;
         all[n] = 0;
-        o += (ULONG)_snprintf(out, 512, "ApexOS Intel Wi-Fi report (%s)\r\n\r\n", NtVersionString);
+        o += (ULONG)_snprintf(out, 512, "Apex99 Intel Wi-Fi report (%s)\r\n\r\n", NtVersionString);
         for (PCHAR line = all; *line && o + 300 < 16 * 1024;) {
             PCHAR e = strchr(line, '\n');
             ULONG len = e ? (ULONG)(e - line) : (ULONG)strlen(line);
@@ -268,7 +268,7 @@ VOID IwlProbe(VOID)
             CHAR name[64];
             _snprintf(name, sizeof(name), "Intel wireless adapter (%04X)", d->DeviceId);
             DbgPrint("Iwl: unknown Intel wireless card 8086:%04x\n", d->DeviceId);
-            WlanNoteHardware(name, "This Intel card isn't one ApexOS knows yet.");
+            WlanNoteHardware(name, "This Intel card isn't one Apex99 knows yet.");
             return;
         }
         ULONG sub = HalPciReadConfig(d->Bus, d->Device, d->Function, 0x2C);

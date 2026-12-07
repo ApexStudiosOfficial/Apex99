@@ -132,17 +132,17 @@ static NTSTATUS LdrLoadElf(PCWSTR Path, PUCHAR File, ULONG Size, LOADED **Out, P
     ELF_EHDR *eh = (ELF_EHDR *)File;
 #ifdef __x86_64__
     if (Size >= sizeof(ELF_EHDR) && eh->Machine == 3 && !PxWow32Available)
-        EFAIL("This is a 32-bit POSIX program, which this version of 64-bit ApexOS can't run yet.");
+        EFAIL("This is a 32-bit POSIX program, which this version of 64-bit Apex99 can't run yet.");
 #endif
     if (Size < sizeof(ELF_EHDR) || eh->Ident[4] != 1 || eh->Ident[5] != 1 || eh->Machine != 3)
-        EFAIL("This program is for a different kind of computer (ApexOS runs 32-bit x86 programs).");
+        EFAIL("This program is for a different kind of computer (Apex99 runs 32-bit x86 programs).");
     if (eh->Type != 3) EFAIL("This program can't be moved in memory (it isn't position-independent).");
     if (eh->Phentsize != sizeof(ELF_PHDR) || eh->Phoff > Size || eh->Phnum > 64 || eh->Phoff + eh->Phnum * sizeof(ELF_PHDR) > Size)
         EFAIL("The program file is damaged.");
     ELF_PHDR *ph = (ELF_PHDR *)(File + eh->Phoff);
     ULONG span = 0;
     for (ULONG i = 0; i < eh->Phnum; i++) {
-        if (ph[i].Type == 3) EFAIL("This program needs a dynamic linker, which ApexOS doesn't have (link it statically).");
+        if (ph[i].Type == 3) EFAIL("This program needs a dynamic linker, which Apex99 doesn't have (link it statically).");
         if (ph[i].Type == 1 && ph[i].Vaddr + ph[i].Memsz > span) span = ph[i].Vaddr + ph[i].Memsz;
     }
     if (!span || span > (256u << 20)) EFAIL("The program file is damaged.");
@@ -167,7 +167,7 @@ static NTSTATUS LdrLoadElf(PCWSTR Path, PUCHAR File, ULONG Size, LOADED **Out, P
         case 18: relsz = d->Val; break;
         case 23: jmprel = d->Val; break;
         case 2: pltrelsz = d->Val; break;
-        case 7: EFAIL("This program uses relocations ApexOS doesn't know (RELA).");
+        case 7: EFAIL("This program uses relocations Apex99 doesn't know (RELA).");
         }
     }
     for (int pass = 0; pass < 2; pass++) {
@@ -193,7 +193,7 @@ static NTSTATUS LdrLoadElf(PCWSTR Path, PUCHAR File, ULONG Size, LOADED **Out, P
                     if (!a) {
                         if ((sym->Info >> 4) == 2) a = NULL;        /* weak: may be missing */
                         else {
-                            _snprintf(Error, ErrorSize, "This program needs \"%s\", which this version of ApexOS doesn't have. It may need a newer ApexOS.", name);
+                            _snprintf(Error, ErrorSize, "This program needs \"%s\", which this version of Apex99 doesn't have. It may need a newer Apex99.", name);
                             ExFreePool(raw);
                             return STATUS_ENTRYPOINT_NOT_FOUND;
                         }
@@ -206,7 +206,7 @@ static NTSTATUS LdrLoadElf(PCWSTR Path, PUCHAR File, ULONG Size, LOADED **Out, P
             case 8: *p += (ULONG)img; break;                     /* R_386_RELATIVE */
             case 1: *p += s; break;                              /* R_386_32 */
             case 6: case 7: *p = s; break;                       /* GLOB_DAT, JMP_SLOT */
-            default: EFAIL("This program uses relocations ApexOS doesn't know.");
+            default: EFAIL("This program uses relocations Apex99 doesn't know.");
             }
         }
     }
@@ -289,17 +289,17 @@ NTSTATUS LdrLoadProgram(PCWSTR Path, PVOID *Base, PAPEX_PROGRAM_ENTRY *Entry, BO
 #define FAIL(msg) do { _snprintf(Error, ErrorSize, "%s", msg); ExFreePool(file); return STATUS_INVALID_IMAGE_FORMAT; } while (0)
     DOS_HDR *dos = (DOS_HDR *)file;
     if (size < sizeof(DOS_HDR) || dos->e_magic != 0x5A4D || dos->e_lfanew < 0 || (ULONG)dos->e_lfanew + 4 + sizeof(FILE_HDR) > size)
-        FAIL("This isn't a program ApexOS can run.");
-    if (memcmp(file + dos->e_lfanew, "PE\0\0", 4)) FAIL("This isn't a program ApexOS can run.");
+        FAIL("This isn't a program Apex99 can run.");
+    if (memcmp(file + dos->e_lfanew, "PE\0\0", 4)) FAIL("This isn't a program Apex99 can run.");
     FILE_HDR *fh = (FILE_HDR *)(file + dos->e_lfanew + 4);
     OPT_HDR *oh = (OPT_HDR *)(fh + 1);
     if ((fh->Machine == 0x14C || fh->Machine == 0x8664) && fh->Machine != PE_MACHINE)
-        FAIL(PE_MACHINE == 0x8664 ? "This is the 32-bit (x86) version of an Apex program. 64-bit ApexOS needs its 64-bit (x86-64) version." :
-                                    "This is the 64-bit (x86-64) version of an Apex program. It needs the 64-bit edition of ApexOS.");
+        FAIL(PE_MACHINE == 0x8664 ? "This is the 32-bit (x86) version of an Apex program. 64-bit Apex99 needs its 64-bit (x86-64) version." :
+                                    "This is the 64-bit (x86-64) version of an Apex program. It needs the 64-bit edition of Apex99.");
     if (fh->Machine != PE_MACHINE || (PUCHAR)oh + sizeof(OPT_HDR) > file + size || oh->Magic != PE_MAGIC)
         FAIL("This program is for a different kind of computer.");
     if (oh->Subsystem != 1 && oh->Subsystem != 2 && oh->Subsystem != 3 && oh->Subsystem != 9)
-        FAIL("This isn't a program ApexOS can run.");
+        FAIL("This isn't a program Apex99 can run.");
     ULONG imageSize = oh->SizeOfImage;
     if (imageSize < 0x1000 || imageSize > (64u << 20) || oh->SizeOfHeaders > size) FAIL("The program file is damaged.");
     SECTION_HDR *sec = (SECTION_HDR *)((PUCHAR)oh + fh->SizeOfOptionalHeader);
@@ -337,7 +337,7 @@ NTSTATUS LdrLoadProgram(PCWSTR Path, PVOID *Base, PAPEX_PROGRAM_ENTRY *Entry, BO
                 USHORT t = e[k] >> 12, off = e[k] & 0xFFF;
                 if (t == 3 && InImage(page + off, 4, imageSize)) *(PLONG)(img + page + off) += (LONG)delta;
                 else if (t == 10 && InImage(page + off, 8, imageSize)) *(PLONGLONG)(img + page + off) += delta;
-                else if (t != 0) { ExFreePool(raw); FAIL("The program file uses relocations ApexOS doesn't know."); }
+                else if (t != 0) { ExFreePool(raw); FAIL("The program file uses relocations Apex99 doesn't know."); }
             }
             p += blk;
         }
@@ -349,7 +349,7 @@ NTSTATUS LdrLoadProgram(PCWSTR Path, PVOID *Base, PAPEX_PROGRAM_ENTRY *Entry, BO
         for (IMPORT_DESC *d = (IMPORT_DESC *)(img + id.VirtualAddress); InImage((ULONG)((PUCHAR)d - img), sizeof(*d), imageSize) && d->Name; d++) {
             PCSTR dll = InImage(d->Name, 1, imageSize) ? (PCSTR)(img + d->Name) : "?";
             if (_stricmp(dll, "apexos.dll")) {
-                _snprintf(Error, ErrorSize, "This program needs %s, which ApexOS doesn't have.", dll);
+                _snprintf(Error, ErrorSize, "This program needs %s, which Apex99 doesn't have.", dll);
                 ExFreePool(raw); ExFreePool(file);
                 return STATUS_DLL_NOT_FOUND;
             }
@@ -357,14 +357,14 @@ NTSTATUS LdrLoadProgram(PCWSTR Path, PVOID *Base, PAPEX_PROGRAM_ENTRY *Entry, BO
             PULONG_PTR iat = (PULONG_PTR)(img + d->FirstThunk);
             for (ULONG k = 0; InImage((ULONG)((PUCHAR)&names[k] - img), sizeof(ULONG_PTR), imageSize) && names[k]; k++) {
                 if (names[k] & PE_ORDINAL_FLAG) {
-                    _snprintf(Error, ErrorSize, "This program imports by number, which ApexOS doesn't support.");
+                    _snprintf(Error, ErrorSize, "This program imports by number, which Apex99 doesn't support.");
                     ExFreePool(raw); ExFreePool(file);
                     return STATUS_INVALID_IMAGE_FORMAT;
                 }
                 PCSTR fn = InImage(names[k] + 2, 1, imageSize) ? (PCSTR)(img + names[k] + 2) : "?";
                 PVOID a = LdrFindExport(fn);
                 if (!a) {
-                    _snprintf(Error, ErrorSize, "This program needs \"%s\", which this version of ApexOS doesn't have. It may need a newer ApexOS.", fn);
+                    _snprintf(Error, ErrorSize, "This program needs \"%s\", which this version of Apex99 doesn't have. It may need a newer Apex99.", fn);
                     ExFreePool(raw); ExFreePool(file);
                     return STATUS_ENTRYPOINT_NOT_FOUND;
                 }

@@ -229,7 +229,7 @@ static VOID Fill(int n)
         Item("OS Name", "%s", ShEditionName());
         Item("Version", "%u.%u.%u Build %u", APEX_VERSION_MAJOR, APEX_VERSION_MINOR, NtBuildNumber, NtBuildNumber);
         Item("Other OS Description", "Not Available");
-        Item("OS Manufacturer", "The ApexOS project");
+        Item("OS Manufacturer", "The Apex99 project");
         Item("System Name", "%s", ShComputerName[0] ? ShComputerName : "APEXOS-PC");
         Item("System Manufacturer", "%s", OrNA(SysMaker));
         Item("System Model", "%s", OrNA(SysModel));
@@ -242,10 +242,10 @@ static VOID Fill(int n)
         if (BoardMaker[0]) Item("BaseBoard Manufacturer", "%s", BoardMaker);
         if (BoardModel[0]) Item("BaseBoard Product", "%s", BoardModel);
         Item("BIOS Mode", "Legacy");
-        Item("Boot Device", "%s", KeHasBootOption("/BOOTMEDIA=HDD") ? "\\Device\\HarddiskVolume1 (C:)" : "\\Device\\CdRom0 (the ApexOS disc)");
+        Item("Boot Device", "%s", KeHasBootOption("/BOOTMEDIA=HDD") ? "\\Device\\HarddiskVolume1 (C:)" : "\\Device\\CdRom0 (the Apex99 disc)");
         Item("Boot Mode", "%s", KeHasBootOption("/SAFEMODE") ? "Safe Mode" : "Normal");
         Item("Locale", "United States");
-        Item("User Name", "%s\\%s", ShComputerName[0] ? ShComputerName : "APEXOS-PC", ShUserName[0] ? ShUserName : "ApexOS");
+        Item("User Name", "%s\\%s", ShComputerName[0] ? ShComputerName : "APEXOS-PC", ShUserName[0] ? ShUserName : "Apex99");
         Item("Installed Physical Memory (RAM)", "%u MB", MmStatistics.InstalledMegabytes);
         Item("Total Physical Memory", "%u MB", MmStatistics.InstalledMegabytes);
         Item("Available Physical Memory", "%u MB", MmStatistics.FreePages / 256);
@@ -253,7 +253,7 @@ static VOID Fill(int n)
         ExQueryPoolStatistics(&ps);
         Size(d, sizeof(d), ps.BytesAllocated);
         Item("Kernel Pool In Use", "%s (%u blocks)", d, ps.Allocations);
-        Item("Page File", "None (ApexOS keeps everything in memory)");
+        Item("Page File", "None (Apex99 keeps everything in memory)");
         ULONG secs = (ULONG)(ShTicks() / 1000);
         Item("System Up Time", "%u days, %u hours, %u minutes, %u seconds", secs / 86400, (secs / 3600) % 24, (secs / 60) % 60, secs % 60);
         Item("Threads", "%u", KeEnumerateThreads(NULL, 0));
@@ -462,13 +462,13 @@ static VOID Fill(int n)
         BOOLEAN hdd = KeHasBootOption("/BOOTMEDIA=HDD");
         Item("COMPUTERNAME", "%s", ShComputerName[0] ? ShComputerName : "APEXOS-PC");
         Item("NUMBER_OF_PROCESSORS", "1");
-        Item("OS", "ApexOS");
+        Item("OS", "Apex99");
         Item("PATH", "%s", hdd ? "C:\\ApexOS\\SYSTEM32;C:\\ApexOS" : "D:\\APEX\\SYSTEM32;D:\\APEX");
         Item("PROCESSOR_ARCHITECTURE", "%s", APEX_BITS == 64 ? "AMD64" : "x86");
         Item("SystemDrive", "%s", hdd ? "C:" : "D:");
         Item("SystemRoot", "%s", hdd ? "C:\\ApexOS" : "D:\\APEX");
         Item("TEMP", "%s", hdd ? "C:\\ApexOS\\Temp" : "(none: running from the disc)");
-        Item("USERNAME", "%s", ShUserName[0] ? ShUserName : "ApexOS");
+        Item("USERNAME", "%s", ShUserName[0] ? ShUserName : "Apex99");
         Item("windir", "%s", hdd ? "C:\\ApexOS" : "D:\\APEX");
         break;
     }
@@ -672,7 +672,7 @@ static VOID FindNext(PSHWINDOW w)
     }
     Fill(Sel);
     RowSel = -1;
-    strcpy(FindStatus, "ApexOS has finished searching.");
+    strcpy(FindStatus, "Apex99 has finished searching.");
     ShInvalidateWindow(w);
 }
 

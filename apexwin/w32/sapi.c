@@ -937,8 +937,8 @@ static VOID ModeInfo(ULONG Voice, TTSMODEINFOW *m)
     SpkVoiceInfo(Voice, &vi);
     memset(m, 0, sizeof(*m));
     m->gEngine = SAPI4_ENGINE;
-    WideCopy(m->szMfgName, "ApexOS", TTSI_NAMELEN);
-    WideCopy(m->szProductName, "ApexOS Voices (Flite)", TTSI_NAMELEN);
+    WideCopy(m->szMfgName, "Apex99", TTSI_NAMELEN);
+    WideCopy(m->szProductName, "Apex99 Voices (Flite)", TTSI_NAMELEN);
     m->gModeID = SAPI4_MODE0;
     m->gModeID.Data4[7] = (BYTE)Voice;
     WideCopy(m->szModeName, vi.Name, TTSI_NAMELEN);

@@ -723,7 +723,7 @@ static VOID ZipCopyDone(PVOID Ctx, NTSTATUS St)
 static VOID ClipSelected(BOOLEAN Cut)
 {
     if (Ex->InZip) {
-        if (Cut) { ShErrorBox(Ex->W, "ApexOS", "Items in a compressed folder can't be cut. Use Copy, or Extract All."); return; }
+        if (Cut) { ShErrorBox(Ex->W, "Apex99", "Items in a compressed folder can't be cut. Use Copy, or Extract All."); return; }
         static CHAR names[FO_MAX_ITEMS][260];
         PCSTR p[FO_MAX_ITEMS];
         ULONG n = ZipSelNames(names, p, FO_MAX_ITEMS);
@@ -743,7 +743,7 @@ static VOID ClipSelected(BOOLEAN Cut)
     ULONG n = SelPaths(buf, p, FO_MAX_ITEMS);
     if (!n) return;
     if (Cut && OnCd()) {
-        ShErrorBox(Ex->W, "ApexOS", "Items on a CD can't be moved, because the disc is read-only. Use Copy instead.");
+        ShErrorBox(Ex->W, "Apex99", "Items on a CD can't be moved, because the disc is read-only. Use Copy instead.");
         return;
     }
     ShFileClipboardSet(p, n, Cut);
@@ -1670,7 +1670,7 @@ static VOID Tick(PSHWINDOW w)
         } else {
             CHAR m[200], why[96];
             ShStatusText(InitResult, why, sizeof(why));
-            _snprintf(m, sizeof(m), "ApexOS couldn't set up the disk.\n\n%s", why);
+            _snprintf(m, sizeof(m), "Apex99 couldn't set up the disk.\n\n%s", why);
             ShErrorBox(Ex->W, "Disk Setup", m);
         }
     }

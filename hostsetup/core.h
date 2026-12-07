@@ -132,7 +132,7 @@ static int hs_open(HS_IMAGE *Im)
 /* "ApexOS Ultimate (64-bit)" */
 static void hs_describe(HS_IMAGE *Im, char *Out, int Max)
 {
-    const char *parts[4] = { "ApexOS ", Im->Edition, Im->Edition[0] ? " " : "", Im->Bits == 64 ? "(64-bit)" : "(32-bit)" };
+    const char *parts[4] = { "Apex99 ", Im->Edition, Im->Edition[0] ? " " : "", Im->Bits == 64 ? "(64-bit)" : "(32-bit)" };
     int o = 0;
     for (int i = 0; i < 4; i++)
         for (const char *p = parts[i]; *p && o < Max - 1; p++) Out[o++] = *p;
@@ -178,7 +178,7 @@ static const HS_EFIFILE hs_efi_files[] = {
 #define HS_KEY_NAME   "ENROLL_APEXOS_KEY.cer"
 #define HS_IMAGE_NAME "ApexOS.isz"
 #define HS_DIR        "EFI\\ApexOS"
-#define HS_ENTRY_NAME "ApexOS Setup"
+#define HS_ENTRY_NAME "Apex99 Setup"
 #define HS_LOADER     "\\EFI\\ApexOS\\shimx64.efi"
 
 /* ------------------------------------------------------------ the UEFI boot entry */

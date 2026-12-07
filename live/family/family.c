@@ -306,7 +306,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         }
         if (!ShAccountCount) FontDraw(s, Apxw.FontUi, b.left, b.top + 70, "There are no user accounts on this computer yet.", ink);
         if (!Allowed()) ShDrawWrapped(s, Apxw.FontSmall, b.left, b.bottom - 4, b.right - b.left,
-                                      "Changing Family Controls needs an administrator: ApexOS will ask for permission.", RGB(130, 100, 40), 2);
+                                      "Changing Family Controls needs an administrator: Apex99 will ask for permission.", RGB(130, 100, 40), 2);
         break;
     case PG_ACCOUNT: {
         _snprintf(t, sizeof(t), "Set up how %s will use the computer", ShAccounts[Acc].Name);
@@ -367,7 +367,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         GdiRoundFrame(s, MakeRect(g.left + 100, g.bottom + 16, 14, 14), 0, RGB(200, 206, 214));
         FontDraw(s, Apxw.FontUi, g.left + 120, g.bottom + 28, "Allowed", ink);
         ShDrawWrapped(s, Apxw.FontSmall, b.left, g.bottom + 60, b.right - b.left,
-                      "Fifteen, five and one minute before the time is up, ApexOS says so; then it goes back to the Welcome screen, "
+                      "Fifteen, five and one minute before the time is up, Apex99 says so; then it goes back to the Welcome screen, "
                       "with the programs still open, and won't sign in again until the time allows.", RGB(90, 100, 114), 3);
         break;
     }

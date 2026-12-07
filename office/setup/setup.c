@@ -288,7 +288,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
                           "Use the %s disc, or a key for %s.", OeNames[e], OeNames[DiscEdition], OeNames[e], OeNames[DiscEdition]);
             else
                 _snprintf(b, sizeof(b), "This product key isn't correct. Check that you typed it the way it's printed, "
-                          "and that it's an Apex Office key, not an ApexOS one.");
+                          "and that it's an Apex Office key, not an Apex99 one.");
             Wrapped(s, Apxw.FontUi, r.left, k.bottom + 26, mw, b, RGB(170, 60, 20));
         }
         break;
@@ -302,7 +302,7 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
         Wrapped(s, Apxw.FontUi, r.left, r.top + 40, mw, b, ink);
         if (!ShIsAdmin())
             Wrapped(s, Apxw.FontSmall, r.left, r.bottom - 22, mw,
-                    "Installing programs needs an administrator. ApexOS will ask for permission.", RGB(130, 100, 40));
+                    "Installing programs needs an administrator. Apex99 will ask for permission.", RGB(130, 100, 40));
         break;
     }
     case PG_OPTIONS: {
@@ -445,7 +445,7 @@ static VOID MakeFolders(PCWSTR Path);
 static VOID StartCopy(VOID)
 {
     if (IoQueryDriveKind('C') != DRIVE_KIND_FIXED) {
-        Fail("Apex Office installs on drive C:, and this computer doesn't have one. Install ApexOS on the hard disk first.",
+        Fail("Apex Office installs on drive C:, and this computer doesn't have one. Install Apex99 on the hard disk first.",
              STATUS_OBJECT_PATH_NOT_FOUND);
         return;
     }

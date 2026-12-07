@@ -186,10 +186,10 @@ VOID ShOpenPath(PSHWINDOW Owner, PCWSTR Path)
     wcsncpy(PendingOpen, Path, 259);
     CHAR m[320], n[160];
     ToUtf8(n, sizeof(n), ShLeafName(Path));
-    _snprintf(m, sizeof(m), "ApexOS can't open this file:\n\nFile: %s\n\nThere's no program for this kind of file yet. "
+    _snprintf(m, sizeof(m), "Apex99 can't open this file:\n\nFile: %s\n\nThere's no program for this kind of file yet. "
               "You can open it in Notepad to see what's inside.", n);
     static PCSTR const b[] = { "Open with Notepad", "Cancel" };
-    ShMessageBox(Owner, "ApexOS", m, MB_ICON_WARNING, b, 2, 0, 1, CantOpenAnswer, NULL);
+    ShMessageBox(Owner, "Apex99", m, MB_ICON_WARNING, b, 2, 0, 1, CantOpenAnswer, NULL);
 }
 
 BOOLEAN ShGetUserFolder(PCWSTR Sub, PWCHAR Out, ULONG Chars, BOOLEAN Create)
@@ -823,7 +823,7 @@ static VOID WorkerThread(PVOID Ctx)
 BOOLEAN ShFileOperation(SH_FILEOP Op, PCWSTR const *Sources, ULONG Count, PCWSTR DestDir)
 {
     if (Fo.Phase != PH_IDLE) {
-        ShErrorBox(NULL, "ApexOS", "Another copy, move or delete is still running. Wait for it to finish, then try again.");
+        ShErrorBox(NULL, "Apex99", "Another copy, move or delete is still running. Wait for it to finish, then try again.");
         return FALSE;
     }
     if (!Count) return FALSE;
@@ -853,7 +853,7 @@ BOOLEAN ShFileOperation(SH_FILEOP Op, PCWSTR const *Sources, ULONG Count, PCWSTR
             CHAR m[200], why[96];
             ShStatusText(st, why, sizeof(why));
             _snprintf(m, sizeof(m), "Can't paste here.\n\n%s", why);
-            ShErrorBox(NULL, "ApexOS", m);
+            ShErrorBox(NULL, "Apex99", m);
             return FALSE;
         }
         FILE_FS_ATTRIBUTE_INFORMATION ai;
@@ -861,7 +861,7 @@ BOOLEAN ShFileOperation(SH_FILEOP Op, PCWSTR const *Sources, ULONG Count, PCWSTR
                      (ai.FileSystemAttributes & FILE_READ_ONLY_VOLUME);
         ZwClose(h);
         if (ro) {
-            ShErrorBox(NULL, "ApexOS", "Can't paste here.\n\nThis drive is read-only: files can be copied from it, "
+            ShErrorBox(NULL, "Apex99", "Can't paste here.\n\nThis drive is read-only: files can be copied from it, "
                        "but not to it.");
             return FALSE;
         }

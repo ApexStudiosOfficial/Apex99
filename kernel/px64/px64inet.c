@@ -745,7 +745,7 @@ ULONG P64EtcText(CHAR Kind, PCHAR Out, ULONG Size)
     if (Kind == 'h') return (ULONG)_snprintf(Out, Size, "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost\n");
     NET_CONFIG c;
     NetQueryConfig(&c);
-    ULONG n = (ULONG)_snprintf(Out, Size, "# made by ApexOS from the network's settings\n");
+    ULONG n = (ULONG)_snprintf(Out, Size, "# made by Apex99 from the network's settings\n");
     for (int i = 0; i < 2; i++) {
         if (!c.Dns[i]) continue;
         CHAR a[16];
