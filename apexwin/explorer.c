@@ -1749,6 +1749,7 @@ static VOID FoClick(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     ShInvalidateWindow(w);
 }
 
+VOID ExplorerFolderOptions(VOID);
 static VOID FolderOptionsOpen(VOID)
 {
     SHWINDOW *w = &FolderOptsWindow;
@@ -1773,6 +1774,8 @@ static VOID FolderOptionsOpen(VOID)
     }
     ShOpenWindow(w);
 }
+
+VOID ExplorerFolderOptions(VOID) { FolderOptionsOpen(); }
 
 /* the Address bar's Enter or Go: a folder, a drive or "My Computer" */
 static VOID GoAddress(VOID)

@@ -510,6 +510,11 @@ extern SHWINDOW FreeCellWindow, MahjongWindow, WarWindow;   /* Apex99 (games99.c
 VOID Games99Initialize(VOID);
 extern SHWINDOW MailWindow;                  /* Apex99: Apex Mail (mail99.c) */
 VOID MailInitialize(VOID);
+extern SHWINDOW DeviceManagerWindow, KeyboardPropsWindow, AddHardwareWindow;   /* Apex99 (devmgr99.c) */
+VOID HardwareInitialize(VOID);
+extern ULONG ShKeyRepeatDelay, ShKeyRepeatRate, ShCaretBlink;   /* Keyboard: 0..3, 0..31, ms */
+VOID I8042SetTypematic(ULONG Delay, ULONG Rate);                /* drivers/input/i8042prt.c */
+VOID ExplorerFolderOptions(VOID);                               /* Tools > Folder Options (explorer.c) */
 extern SHWINDOW ApxVerWindow;                /* About ApexOS: apxver, winver (Milestone 29) */
 VOID ApxVerInitialize(VOID);
 /* playing cards, as Solitaire draws them (Milestone 28: for the Apex Plus card games).

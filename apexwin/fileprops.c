@@ -586,7 +586,7 @@ static VOID Tick(PSHWINDOW w)
 {
     if (!Fp.Focus || !ShIsActive(w)) return;
     ULONGLONG now = ShTicks();
-    if (now - LastBlink < 530) return;
+    if (now - LastBlink < ShCaretBlink) return;
     LastBlink = now;
     CaretOn = !CaretOn;
     RECT c = ShClientRect(w);

@@ -721,7 +721,7 @@ static VOID Tick(PSHWINDOW w)
     UNREFERENCED_PARAMETER(w);
     static ULONGLONG last, blink;
     ULONGLONG now = KeQueryTickCount();
-    if (TextActive && now - blink >= 530) {               /* the caret blinks */
+    if (TextActive && now - blink >= ShCaretBlink) {               /* the caret blinks */
         blink = now;
         CaretOn = !CaretOn;
         InvalidateCanvas();

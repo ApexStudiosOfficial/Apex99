@@ -95,7 +95,7 @@ static VOID PaintBar(PSHWINDOW w, PSURFACE s, RECT c, CONN *k, PAPXIMAGE Icon)
     for (int i = 0; i < 3; i++) {
         RECT r = EditRect(c, i);
         FontDraw(s, Apxw.FontSmall, r.left, c.top + 20, labels[i], Grey);
-        ShEditPaint(s, r, &k->Edit[i], k->Focus == i && !k->C.Connected, ((ShTicks() / 530) & 1) == 0);
+        ShEditPaint(s, r, &k->Edit[i], k->Focus == i && !k->C.Connected, ((ShTicks() / ShCaretBlink) & 1) == 0);
     }
     ShDrawButton(s, ConnectBtn(c), k->C.Connected ? "Disconnect" : "Connect", w->Hot == EL_CONNECT, w->Pressed == EL_CONNECT);
     if (Icon && c.right - c.left > 760) GdiDrawImageScaled(s, Icon, MakeRect(c.right - 52, c.top + 12, 40, 40), 255);
@@ -165,7 +165,7 @@ static VOID TickConn(CONN *k)
     static ULONGLONG blink;
     ULONGLONG now = ShTicks();
     if (k->Dirty) { k->Dirty = FALSE; ShInvalidateWindow(k->Win); }
-    else if (!k->C.Connected && k->Focus >= 0 && now - blink > 530) { blink = now; ShInvalidateWindow(k->Win); }
+    else if (!k->C.Connected && k->Focus >= 0 && now - blink > ShCaretBlink) { blink = now; ShInvalidateWindow(k->Win); }
 }
 
 /* ================================================================ SysAdmin Console */

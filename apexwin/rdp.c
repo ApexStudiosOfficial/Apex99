@@ -543,7 +543,7 @@ static VOID RdpPaint(PSHWINDOW w, PSURFACE s, RECT c)
     for (int i = 0; i < 3; i++) {
         RECT r = EditRect(c, i);
         FontDraw(s, Apxw.FontUi, c.left + 30, r.top + 18, labels[i], Ink);
-        ShEditPaint(s, r, &C.Edit[i], C.Focus == i && !C.Busy, ((ShTicks() / 530) & 1) == 0);
+        ShEditPaint(s, r, &C.Edit[i], C.Focus == i && !C.Busy, ((ShTicks() / ShCaretBlink) & 1) == 0);
     }
     FontDraw(s, Apxw.FontSmall, c.left + 150, EditRect(c, 0).top - 6, "A name or address, like 192.168.1.20 (and :port if it isn't 3390)", Grey);
     ShDrawButton(s, ConnectBtn(c), C.Busy ? "Connecting..." : "Connect", w->Hot == R_CONNECT, w->Pressed == R_CONNECT);
@@ -662,7 +662,7 @@ static VOID RdpWheel(PSHWINDOW w, LONG Delta)
 static VOID RdpTick(PSHWINDOW w)
 {
     static ULONG lastBlink, lastFrames;
-    ULONG blink = (ULONG)(ShTicks() / 530);
+    ULONG blink = (ULONG)(ShTicks() / ShCaretBlink);
     if (C.Dirty || HostDirty) { C.Dirty = HostDirty = FALSE; ShInvalidateWindow(w); }
     if (C.Connected) {
         if (C.Frames != lastFrames) { lastFrames = C.Frames; ShInvalidateWindow(w); }

@@ -34,6 +34,7 @@ typedef struct _CPL_APPLET {
 } CPL_APPLET;
 
 static VOID OpenSystem(VOID) { ShOpenWindow(&SysCheckWindow); }
+static VOID OpenFolderOptions(VOID) { ExplorerFolderOptions(); }
 
 static const CPL_APPLET Applets[] = {
     { "Personalization", "Themes: pictures, colours and sounds together", &ShIcons.CPanel, &PersonalizeWindow, NULL, -1 },
@@ -43,13 +44,16 @@ static const CPL_APPLET Applets[] = {
     { "Screen Saver", "Pick a screen saver and when it starts", &ShIcons.ScrSave, &ScreenSaverWindow, NULL, -1 },
     { "Sound", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, -1 },
     { "Taskbar and Start Menu", "Auto-hide, button size, location and clock", &ShIcons.Taskbar, &TaskbarPropsWindow, NULL, -1 },
-    { "User Accounts", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, -1 },
+    { "Users and Passwords", "Accounts, passwords and pictures", &ShIcons.Users, &UserAccountsWindow, NULL, -1 },
     { "Login Screen", "The Welcome screen or the Log On box, and the login screen's background", &ShIcons.Users, &LogonStyleWindow, NULL, -1 },
     { "Mouse", "Pointer speed, precision, buttons and double-click", &ShIcons.Mouse, &MousePropsWindow, NULL, -1 },
+    { "Keyboard", "Character repeat and the cursor blink rate", &ShIcons.Mouse, &KeyboardPropsWindow, NULL, -1 },
+    { "Add/Remove Hardware", "Add, remove and troubleshoot hardware", &ShIcons.Pc, &AddHardwareWindow, NULL, -1 },
+    { "Folder Options", "Hidden files, protected system files and the title bar's path", &ShIcons.Folder, NULL, OpenFolderOptions, -1 },
     { "Devices and Printers", "Printers, the PDF printer and network printers", &ShIcons.Pc, &PrintersWindow, NULL, -1 },
     { "Game Controllers", "Joysticks and gamepads, and testing them", &ShIcons.Mouse, &GameCtlWindow, NULL, -1 },
-    { "Programs and Features", "Uninstall programs you've installed", &ShIcons.Setup, &AppWizWindow, NULL, -1 },
-    { "Network", "Your connection, IP address and adapter", &ShIcons.Network, &NetworkWindow, NULL, -1 },
+    { "Add/Remove Programs", "Change or remove the programs you've installed", &ShIcons.Setup, &AppWizWindow, NULL, -1 },
+    { "Network and Dial-up Connections", "Your connection, IP address and adapter", &ShIcons.Network, &NetworkWindow, NULL, -1 },
     { "Date and Time", "The time zone, daylight saving time and internet time", &ShIcons.Clock, &DateTimeWindow, NULL, -1 },
     { "System", "Your computer's hardware and status", &ShIcons.Pc, NULL, OpenSystem, -1 },
     { "Administrative Tools", "Disk Management, Event Viewer, network tests, maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, FEAT_ADMIN_TOOLS },
@@ -71,7 +75,7 @@ static int VisCount(VOID)
 enum { EL_APPLET = EL_FIRST, EL_VIEW = EL_FIRST + 60, EL_SEARCH, EL_CAT = EL_FIRST + 100, CMD_VIEW = 300 };
 enum { VIEW_CATEGORY, VIEW_LARGE, VIEW_SMALL };
 
-static int View = VIEW_CATEGORY;
+static int View = VIEW_LARGE;                 /* Apex99: Windows 2000 had no categories */
 static SH_EDIT Search;
 static LONG ScrollY;
 static int Focus = -1;
@@ -80,10 +84,10 @@ static int Focus = -1;
 typedef struct { PCSTR Title; PAPXIMAGE *Icon; PCSTR Applets[6]; } CPL_CATEGORY;
 static const CPL_CATEGORY Categories[] = {
     { "System and Security", &ShIcons.Security, { "System", "Apex Security", "System Restore", "Administrative Tools", "Server Manager" } },
-    { "Network and Internet", &ShIcons.Network, { "Network" } },
+    { "Network and Internet", &ShIcons.Network, { "Network and Dial-up Connections" } },
     { "Hardware and Sound", &ShIcons.Speaker, { "Devices and Printers", "Sound", "Display", "Mouse", "Game Controllers" } },
-    { "Programs", &ShIcons.Setup, { "Programs and Features" } },
-    { "User Accounts", &ShIcons.Users, { "User Accounts", "Login Screen" } },
+    { "Programs", &ShIcons.Setup, { "Add/Remove Programs" } },
+    { "User Accounts", &ShIcons.Users, { "Users and Passwords", "Login Screen" } },
     { "Clock and Region", &ShIcons.Clock, { "Date and Time" } },
     { "Ease of Access", &ShIcons.Ease, { "Ease of Access Center" } },
     { "Appearance and Personalization", &ShIcons.CPanel,

@@ -38,6 +38,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Task Manager", "taskmgr.exe", "See running programs and how busy the computer is", &ShIcons.TaskMgr, &TaskManagerWindow, NULL, PC_SYSTEM, FALSE },
     { "Administrative Tools", "admintools", "Disk Management, Event Viewer, network tests and maintenance", &ShIcons.Admin, &AdminToolsWindow, NULL, PC_SYSTEM, FALSE },
     { "Disk Management", "diskmgmt.msc", "Disks, partitions and volumes", &ShIcons.Hdd, NULL, OpenDiskMgmt, PC_CONTROL, FALSE },
+    { "Device Manager", "devmgmt.msc", "The computer's devices by type, and whether they're working", &ShIcons.Pc, &DeviceManagerWindow, NULL, PC_CONTROL, FALSE },
     { "Event Viewer", "eventvwr.exe", "The system's event log: errors, warnings and information", &ShIcons.Events, NULL, OpenEventViewer, PC_CONTROL, FALSE },
     { "Theme Creator", "themecreator.exe", "Make your own theme and share it as a .apxtheme file", &ShIcons.Palette, &ThemeCreatorWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Connect to a Network", "netconnect", "Wired and wireless networks in range: connect or disconnect", &ShIcons.Network, NULL, OpenNetChooser, PC_MAIN, FALSE },

@@ -817,7 +817,7 @@ static VOID PaintNet(PSHWINDOW w, PSURFACE s, RECT p)
         FontDraw(s, Apxw.FontUi, v, y, b, Ink);
     }
     FontDraw(s, Apxw.FontUi, x, HostRect(p).top + 17, "Computer:", Grey);
-    ShEditPaint(s, HostRect(p), &Host, HostFocus, ((ShTicks() / 530) & 1) == 0);
+    ShEditPaint(s, HostRect(p), &Host, HostFocus, ((ShTicks() / ShCaretBlink) & 1) == 0);
     for (int i = 0; i < NB_COUNT; i++) {
         RECT r = NetBtnRect(p, i);
         if (Busy && i != NB_CLEAR) ShDrawFlatButton(s, r, NetBtns[i], FALSE, FALSE, FALSE);

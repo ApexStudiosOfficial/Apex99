@@ -555,6 +555,9 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "ShowHidden")) ShShowHiddenFiles = v != 0;
         else if (!_stricmp(buf, "ShowSuperHidden")) ShShowSuperHidden = v != 0;
         else if (!_stricmp(buf, "FullPathTitle")) ShFullPathTitle = v != 0;
+        else if (!_stricmp(buf, "KeyDelay")) { ShKeyRepeatDelay = MIN(v, 3u); I8042SetTypematic(ShKeyRepeatDelay, ShKeyRepeatRate); }
+        else if (!_stricmp(buf, "KeyRate")) { ShKeyRepeatRate = MIN(v, 31u); I8042SetTypematic(ShKeyRepeatDelay, ShKeyRepeatRate); }
+        else if (!_stricmp(buf, "CaretBlink") && v >= 100 && v <= 2000) ShCaretBlink = v;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
         else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
         else if (!_stricmp(buf, "Combine") && v <= TBC_NEVER) ShTaskbar.Combine = (UCHAR)v;
@@ -593,6 +596,7 @@ NTSTATUS ShSaveSettings(VOID)
                        ShAccelerate3d ? 1 : 0, ShAnimations ? 1 : 0, ShAutoResize ? 1 : 0);
         n += _snprintf(text + n, sizeof(text) - n, "ShowHidden=%u\r\nShowSuperHidden=%u\r\nFullPathTitle=%u\r\n",
                        ShShowHiddenFiles ? 1 : 0, ShShowSuperHidden ? 1 : 0, ShFullPathTitle ? 1 : 0);
+        n += _snprintf(text + n, sizeof(text) - n, "KeyDelay=%u\r\nKeyRate=%u\r\nCaretBlink=%u\r\n", ShKeyRepeatDelay, ShKeyRepeatRate, ShCaretBlink);
         n += _snprintf(text + n, sizeof(text) - n, "PointerSpeed=%d\r\nPointerPrecision=%u\r\nSwapButtons=%u\r\nDoubleClickMs=%u\r\nShutdownScreen=%u\r\n"
                        "NightLight=%u\r\nFocusAssist=%u\r\nDarkApps=%u\r\nGadgets=%u\r\nGadgetPos=%d,%d,%d,%d,%d,%d,%d,%d\r\nIconSet=%u\r\n",
                        ShPointerSpeed, ShPointerPrecision ? 1 : 0, ShSwapButtons ? 1 : 0, ShDoubleClickMs, ShExitStyle,
@@ -5528,6 +5532,7 @@ VOID DesktopThread(PVOID Context)
     SolitaireInitialize();
     Games99Initialize();                         /* Apex99: FreeCell, Mahjong, War */
     MailInitialize();                            /* Apex99: Apex Mail */
+    HardwareInitialize();                        /* Apex99: Device Manager, Keyboard, Add/Remove Hardware */
     MediaPlayerInitialize();
     PinballInitialize();
     PhotosInitialize();

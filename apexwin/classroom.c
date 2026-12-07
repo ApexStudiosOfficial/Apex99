@@ -262,7 +262,7 @@ static VOID CsPaint(PSHWINDOW w, PSURFACE s, RECT c)
     FontDraw(s, Apxw.FontUiBold, c.left + 80, c.top + 36, "Your class", Ink);
     FontDraw(s, Apxw.FontUi, c.left + 80, c.top + 56, "Teachers with this code can see and guide this computer.", Grey);
     FontDraw(s, Apxw.FontUi, c.left + 24, CsEditRect(c).top + 18, "Class code:", Ink);
-    ShEditPaint(s, CsEditRect(c), &CodeEdit, TRUE, ((ShTicks() / 530) & 1) == 0);
+    ShEditPaint(s, CsEditRect(c), &CodeEdit, TRUE, ((ShTicks() / ShCaretBlink) & 1) == 0);
     CHAR t[120];
     if (Watchers > 0) _snprintf(t, sizeof(t), "Your teacher (%s) can see this computer now.", TeacherFrom);
     else _snprintf(t, sizeof(t), "No teacher is watching right now.");
@@ -307,7 +307,7 @@ static VOID CsTick(PSHWINDOW w)
 {
     static ULONG lastBlink;
     static LONG lastW = -1;
-    ULONG b = (ULONG)(ShTicks() / 530);
+    ULONG b = (ULONG)(ShTicks() / ShCaretBlink);
     if (b != lastBlink || lastW != Watchers) { lastBlink = b; lastW = Watchers; ShInvalidateWindow(w); }
 }
 
@@ -580,7 +580,7 @@ static VOID DrawScreen(PSURFACE s, RECT r, PC *p)
 
 static VOID ClassPaint(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    BOOLEAN blink = ((ShTicks() / 530) & 1) == 0;
+    BOOLEAN blink = ((ShTicks() / ShCaretBlink) & 1) == 0;
     GdiFillRect(s, c, RGB(246, 247, 250));
     GdiFillRect(s, MakeRect(c.left, c.top, c.right - c.left, TOOL_H), RGB(255, 255, 255));
     GdiFillRect(s, MakeRect(c.left, c.top + TOOL_H - 1, c.right - c.left, 1), Line);
@@ -754,7 +754,7 @@ static VOID ClassTick(PSHWINDOW w)
             lx = ShMouseX; ly = ShMouseY; lt = ShTicks();
         }
     }
-    ULONG b = (ULONG)(ShTicks() / 530);
+    ULONG b = (ULONG)(ShTicks() / ShCaretBlink);
     if (dirty || b != lastBlink) ShInvalidateWindow(w);
     lastBlink = b;
 }

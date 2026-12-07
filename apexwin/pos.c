@@ -686,7 +686,7 @@ static VOID PaintReport(PSHWINDOW w, PSURFACE s, RECT a)
 
 static VOID EditBox(PSURFACE s, RECT r, PSH_EDIT e, BOOLEAN Focused)
 {
-    ShEditPaint(s, r, e, Focused, ((ShTicks() / 530) & 1) == 0);
+    ShEditPaint(s, r, e, Focused, ((ShTicks() / ShCaretBlink) & 1) == 0);
 }
 
 static VOID PaintManager(PSHWINDOW w, PSURFACE s, RECT a)
@@ -1292,7 +1292,7 @@ static VOID PosTick(PSHWINDOW w)
     static ULONG lastMinute = 0xFFFF, lastBlink;
     TIME_FIELDS tf;
     HalQueryRealTimeClock(&tf);
-    ULONG blink = (ULONG)(ShTicks() / 530);
+    ULONG blink = (ULONG)(ShTicks() / ShCaretBlink);
     if ((ULONG)tf.Minute != lastMinute) { lastMinute = tf.Minute; ShInvalidateWindow(w); }       /* the clock, and showings starting */
     if (Overlay == OV_CARD) {
         if (ShTicks() - CardSince > 3400) CompleteSale(TRUE, 0);

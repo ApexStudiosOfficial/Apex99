@@ -2675,7 +2675,7 @@ static VOID Tick(PSHWINDOW w)
         if (Page == PG_DONE && DoneAt && now >= DoneAt + 10000) Restart();
         return;
     }
-    if ((Page == PG_KEY || Page == PG_ACCOUNT || (Page == PG_DISK && NewOpen)) && now - LastBlink >= 530) {
+    if ((Page == PG_KEY || Page == PG_ACCOUNT || (Page == PG_DISK && NewOpen)) && now - LastBlink >= ShCaretBlink) {
         LastBlink = now;
         CaretOn = !CaretOn;
         if (!w->Minimized && ShIsActive(w)) ShInvalidate(ShClientRect(w));

@@ -497,7 +497,7 @@ static VOID Tick(PSHWINDOW w)
 {
     static ULONGLONG last;
     ULONGLONG now = ShTicks();
-    if (Focus >= 0 && now - last > 530) { last = now; CaretOn = !CaretOn; ShInvalidateWindow(w); }
+    if (Focus >= 0 && now - last > ShCaretBlink) { last = now; CaretOn = !CaretOn; ShInvalidateWindow(w); }
 }
 
 static VOID Opened(PSHWINDOW w)

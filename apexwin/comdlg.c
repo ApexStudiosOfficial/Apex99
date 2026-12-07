@@ -18,7 +18,7 @@ static ULONGLONG LastBlink;
 static VOID BlinkTick(PSHWINDOW w, RECT EditRect)
 {
     ULONGLONG now = ShTicks();
-    if (now - LastBlink < 530) return;
+    if (now - LastBlink < ShCaretBlink) return;
     LastBlink = now;
     CaretOn = !CaretOn;
     if (ShIsActive(w)) ShInvalidate(EditRect);

@@ -2054,7 +2054,7 @@ static VOID Tick(PSHWINDOW w)
         if (Doc->UsesFocus) { WebComputeStyles(Doc); DoLayout(TRUE); dirty = TRUE; }
     }
     /* the caret */
-    if ((AddressFocus || Focus) && ShTicks() - CaretAt > 530) {
+    if ((AddressFocus || Focus) && ShTicks() - CaretAt > ShCaretBlink) {
         CaretAt = ShTicks();
         CaretOn = !CaretOn;
         if (AddressFocus) ShInvalidate(ButtonRect(ShClientRect(w), BR_ADDRESS));

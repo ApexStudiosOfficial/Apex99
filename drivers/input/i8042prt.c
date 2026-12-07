@@ -92,6 +92,16 @@ static int I8042MouseSend(UCHAR b)
     return -1;
 }
 
+/* Apex99's Keyboard settings: the repeat delay (0..3: 250 to 1000 ms) and rate (0 slow, 31 fast) */
+VOID I8042SetTypematic(ULONG Delay, ULONG Rate)
+{
+    if (READ_PORT_UCHAR(I8042_STATUS) == 0xFF) return;
+    ULONG f = KiDisableInterrupts();
+    if (I8042KbdSend(0xF3) == 0xFA) I8042KbdSend((UCHAR)(((Delay & 3) << 5) | (31 - (Rate & 31))));
+    I8042Flush();
+    KiRestoreInterrupts(f);
+}
+
 /* ------------------------------------------------------------ ISRs */
 static VOID I8042KeyboardByte(UCHAR b)
 {
