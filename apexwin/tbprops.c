@@ -14,7 +14,7 @@ static BOOLEAN PendDirty;
 
 static RECT Check(RECT c, int Id)
 {
-    static const LONG ys[] = { 122, 148, 0, 0, 286, 312, 338 };
+    static const LONG ys[] = { 122, 0, 0, 0, 286, 312, 338 };
     return MakeRect(c.left + 28, c.top + ys[Id - TB_AUTOHIDE], c.right - c.left - 56, 18);
 }
 static RECT LocRect(RECT c) { return MakeRect(c.left + 220, c.top + 178, 140, 26); }
@@ -58,7 +58,7 @@ static BOOLEAN *Flag(int Id)
 static VOID PaintPreview(PSURFACE s, RECT r)
 {
     GdiGradientRect(s, r, RGB(30, 110, 190), RGB(90, 190, 235));
-    LONG bh = Pend.Small ? 14 : 20;
+    LONG bh = 14;
     RECT bar = Pend.Top ? MakeRect(r.left, r.top, r.right - r.left, bh) : MakeRect(r.left, r.bottom - bh, r.right - r.left, bh);
     if (Pend.AutoHide) bar = Pend.Top ? MakeRect(r.left, r.top, r.right - r.left, 2) : MakeRect(r.left, r.bottom - 2, r.right - r.left, 2);
     GdiFillRect(s, bar, ARGB(220, 10, 26, 48));
@@ -90,19 +90,16 @@ static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
     static const PCSTR labels[] = { "Auto-hide the taskbar", "Use small taskbar buttons", NULL, NULL, "Show the clock",
                                     "Show the volume icon", "Show the \"Show desktop\" button at the end of the taskbar" };
     for (int id = TB_AUTOHIDE; id <= TB_PEEK; id++) {
-        if (id == TB_LOCATION || id == TB_COMBINE) continue;
+        if (id == TB_LOCATION || id == TB_COMBINE || id == TB_SMALL) continue;     /* Apex99: always small, never combined */
         RECT r = Check(c, id);
         ShDrawCheckbox(s, r.left, r.top + 1, *Flag(id), w->Hot == id);
         FontDrawFit(s, Apxw.FontUi, r.left + 22, r.top + 13, labels[id - TB_AUTOHIDE], RGB(20, 20, 20), r.right - r.left - 24);
     }
     FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 196, "Taskbar location on screen:", RGB(20, 20, 20));
     ShDrawCombo(s, LocRect(c), Pend.Top ? "Top" : "Bottom", w->Hot == TB_LOCATION, TRUE);
-    /* Milestone 25: like Windows 7's "Taskbar buttons" (Fluent always combines them, as Windows 11 does) */
-    FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 230, "Taskbar buttons:", RGB(20, 20, 20));
-    BOOLEAN fixed = StyIconButtons();
-    ShDrawCombo(s, CombineRect(c), CombineNames[fixed ? TBC_ALWAYS : MIN(Pend.Combine, (UCHAR)TBC_NEVER)], w->Hot == TB_COMBINE && !fixed, !fixed);
-    if (fixed) FontDrawFit(s, Apxw.FontSmall, c.left + 200, c.top + 252, "Fluent themes always combine them.",
-                           RGB(96, 104, 116), c.right - c.left - 214);
+    /* Apex99: Windows 2000's taskbar - small icons, and a labelled button for every window */
+    FontDrawFit(s, Apxw.FontSmall, c.left + 28, c.top + 236, "Every window has a button of its own, with its icon and title.",
+                RGB(96, 104, 116), c.right - c.left - 56);
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 272, "Notification area", ShColors.Heading);
     FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 380, "Start menu", ShColors.Heading);
     FontDraw(s, Apxw.FontUi, c.left + 28, c.top + 412, "Start menu style:", RGB(20, 20, 20));
@@ -121,13 +118,12 @@ static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
     UNREFERENCED_PARAMETER(w);
     RECT r;
     for (int id = TB_AUTOHIDE; id <= TB_PEEK; id++) {
-        if (id == TB_LOCATION || id == TB_COMBINE) continue;
+        if (id == TB_LOCATION || id == TB_COMBINE || id == TB_SMALL) continue;
         r = Check(c, id);
         r.right = r.left + 24 + FontMeasure(Apxw.FontUi, "Show the \"Show desktop\" button at the end of the taskbar");
         if (PtInRect(&r, x, y)) return id;
     }
     r = LocRect(c); if (PtInRect(&r, x, y)) return TB_LOCATION;
-    r = CombineRect(c); if (!StyIconButtons() && PtInRect(&r, x, y)) return TB_COMBINE;
     r = MenuStyleRect(c); if (PtInRect(&r, x, y)) return TB_MENU;
     for (int id = TB_OK; id <= TB_APPLY; id++) { r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
     return 0;

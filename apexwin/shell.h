@@ -921,6 +921,9 @@ typedef struct _SH_APPEARANCE {
     ULONG StartColor;
     ULONG StartPattern;         /* SP_* */
     BOOLEAN StartTilesAccent;   /* every tile in the accent colour, not each app's own */
+    /* Apex99: Display Properties' Colors tab (Apex97's): the scheme's own colours instead of the theme's */
+    BOOLEAN SchemeCustom;
+    ULONG SchemeTitle, SchemeTitle2, SchemeFace, SchemeHot;
 } SH_APPEARANCE;
 enum { SP_LINES, SP_CIRCLES, SP_SQUARES, SP_NONE, SP_COUNT };
 extern const PCSTR ShStartPatterns[SP_COUNT];
@@ -950,6 +953,26 @@ VOID    ShStartScreenSaver(ULONG Kind);            /* shell.c: runs it full scre
 extern SHWINDOW ScreenSaverWindow;
 VOID    ScreenSaverInitialize(VOID);
 VOID ControlPanelInitialize(VOID);
+/* Apex99's classic controls (classic99.c) */
+VOID Cl99Edge(PSURFACE s, RECT r, ULONG Tl, ULONG Br);
+VOID Cl99Raised(PSURFACE s, RECT r);
+VOID Cl99Sunken(PSURFACE s, RECT r, ULONG Fill);         /* Fill 0: just the edge */
+VOID Cl99Group(PSURFACE s, RECT r, PCSTR Title);
+VOID Cl99TextDim(PSURFACE s, LONG x, LONG y, PCSTR Text);
+VOID Cl99Button(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Pressed, BOOLEAN Default, BOOLEAN Enabled);
+VOID Cl99Combo(PSURFACE s, RECT r, PCSTR Text, BOOLEAN Enabled);
+VOID Cl99Check(PSURFACE s, LONG x, LONG y, BOOLEAN Checked, BOOLEAN Enabled);
+RECT Cl99CheckLabel(PSURFACE s, LONG x, LONG y, PCSTR Text, BOOLEAN Checked, BOOLEAN Enabled);   /* s NULL: just the rectangle */
+VOID Cl99Tabs(PSURFACE s, RECT Page, PCSTR const *Names, int Count, int Current, RECT *Out);
+VOID Cl99Slider(PSURFACE s, RECT r, ULONG Pos, ULONG Max);
+ULONG Cl99SliderPos(RECT r, LONG X, ULONG Max);
+VOID Cl99Spin(PSURFACE s, RECT r);
+VOID Cl99Fade(PSURFACE s, RECT r, ULONG A, ULONG B);
+RECT Cl99Monitor(PSURFACE s, LONG Cx, LONG Top);         /* its screen */
+VOID Cl99List(PSURFACE s, RECT r, PCSTR const *Items, int Count, int Top, int Sel, LONG RowH);
+VOID DisplayOpenAt(int Page);                            /* 0 Background, 1 Screen Saver, 2 Colors, 3 Settings, 4 Plus! */
+extern SHWINDOW DesktopThemesWindow;
+VOID DesktopThemesInitialize(VOID);
 /* Administrative Tools (admintools.c): 0 Disk Management, 1 Event Viewer, 2 Network Utilities, 3 System */
 extern SHWINDOW AdminToolsWindow;
 VOID AdminToolsInitialize(VOID);

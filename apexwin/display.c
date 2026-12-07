@@ -1,7 +1,13 @@
 /*
- * display.c - "Screen Resolution": pick a resolution, see it straight away,
- * and keep it or go back. If nobody answers within 15 seconds the old
- * resolution comes back, like Windows (the new one might not show at all).
+ * display.c - Display Properties, as Apex97 had it (and Windows 2000): a tab each for the
+ * Background (the wallpaper and how it's placed), the Screen Saver (which one and after how long),
+ * the Colors (a colour scheme, or each part's own colour: the desktop, the title bar and the colour
+ * it fades to, the 3D objects and selected items), the Settings (the colours and the screen area)
+ * and Plus! (window animations, following the host's window, the 3D desktop).
+ *
+ * Changes show at once; Cancel puts back what was there when the window opened, OK and Apply keep
+ * them. A new screen area is asked about: if nobody answers within 15 seconds the old one comes
+ * back (the new one might not show at all).
  */
 #include "shell.h"
 extern BOOLEAN Svga3dDx11Only;   /* drivers/video/svga3d.c */
@@ -9,9 +15,27 @@ extern BOOLEAN Svga3dDx11Only;   /* drivers/video/svga3d.c */
 SHWINDOW DisplayWindow;
 static SHWINDOW KeepWindow;
 
-enum { DS_RES = EL_FIRST, DS_OK, DS_CANCEL, DS_APPLY, DS_ANIM, DS_FOLLOW, DS_3D, DS_SCALE, CMD_RES = 100, CMD_SCALE = 200 };
-enum { KP_KEEP = EL_FIRST, KP_REVERT };
+#define FACE   ShY2kFace
+#define BLACK  RGB(0, 0, 0)
+#define WHITE  RGB(255, 255, 255)
+#define SHADOW RGB(128, 128, 128)
 
+enum { P_BACK, P_SAVER, P_COLORS, P_SETTINGS, P_PLUS, P_COUNT };
+static PCSTR const TabNames[P_COUNT] = { "Background", "Screen Saver", "Colors", "Settings", "Plus!" };
+
+enum {
+    DS_TAB = EL_FIRST,                      /* + page */
+    DS_OK = EL_FIRST + 10, DS_CANCEL, DS_APPLY,
+    DS_WALLLIST, DS_BROWSE, DS_WALLPOS,
+    DS_SAVER, DS_PREVIEW, DS_WAITUP, DS_WAITDOWN,
+    DS_SCHEME, DS_ITEM, DS_SWATCH,          /* DS_SWATCH + colour */
+    DS_DEPTH = EL_FIRST + 60, DS_AREA,
+    DS_ANIM, DS_FOLLOW, DS_3D,
+    CMD_RES = 100, CMD_DEPTH = 200, CMD_POS = 600, CMD_SAVER = 620, CMD_SCHEME = 640, CMD_ITEM = 680,
+};
+
+enum { KP_KEEP = EL_FIRST, KP_REVERT };
+static int Page;
 static VIDEO_MODE_LIST Modes;
 static ULONG Pending;                       /* index into Modes */
 static ULONG OldW, OldH;
@@ -20,6 +44,11 @@ static LONG KeepLeft;
 static BOOLEAN CloseAfterKeep;
 static CHAR KeepText[96];
 static BOOLEAN Keep3d;                      /* the question is about the 3D desktop, not a resolution */
+
+/* what was there when the window opened, for Cancel */
+static SH_APPEARANCE SavedLook;
+static ULONG SavedSaver, SavedWait;
+static BOOLEAN Dirty;
 
 ULONG ShSavedResW, ShSavedResH;            /* [Display] in settings.ini */
 
@@ -30,93 +59,436 @@ static ULONG CurrentIndex(VOID)
     return 0;
 }
 
-static VOID ModeText(PCHAR Out, ULONG Size, ULONG i)
+/* ------------------------------------------------------------ the wallpapers */
+static const WCHAR EdWall[] = L"\\SystemRoot\\WEB\\EDITION.JPG";
+#define MAX_WALLS 24
+enum { WL_NONE, WL_PICTURE, WL_EDITION, WL_FILE };
+static struct { UCHAR Kind; ULONG Theme; CHAR Name[64]; } Walls[MAX_WALLS];
+static PCSTR WallNames[MAX_WALLS];
+static int WallCount, WallTop;
+
+static VOID BuildWalls(VOID)
 {
-    BOOLEAN rec = Modes.NativeWidth ? Modes.Modes[i].Width == Modes.NativeWidth && Modes.Modes[i].Height == Modes.NativeHeight
-                                    : Modes.Modes[i].Width == 1024 && Modes.Modes[i].Height == 768;
-    _snprintf(Out, Size, "%u \xC3\x97 %u%s", Modes.Modes[i].Width, Modes.Modes[i].Height, rec ? "  (recommended)" : "");
+    WallCount = 0;
+    Walls[WallCount].Kind = WL_NONE;
+    strcpy(Walls[WallCount++].Name, "(None)");
+    for (ULONG slot = 0; slot < SH_WALL_PICTURES && WallCount < MAX_WALLS - 2; slot++) {
+        ULONG t = ShWallPictureTheme(slot);
+        if (!ShThemes[t].Wallpaper || !ShThemes[t].Name || !ShThemeAllowed(t)) continue;
+        BOOLEAN dup = FALSE;
+        for (int k = 0; k < WallCount; k++) if (Walls[k].Kind == WL_PICTURE && Walls[k].Theme == t) dup = TRUE;
+        if (dup) continue;
+        Walls[WallCount].Kind = WL_PICTURE;
+        Walls[WallCount].Theme = t;
+        _snprintf(Walls[WallCount++].Name, 64, "%s", ShThemes[t].Name);
+    }
+    HANDLE h;
+    if (NT_SUCCESS(ZwOpenFile(&h, EdWall, FILE_NON_DIRECTORY_FILE))) {
+        ZwClose(h);
+        Walls[WallCount].Kind = WL_EDITION;
+        _snprintf(Walls[WallCount++].Name, 64, "%s", ShEditionName());
+    }
+    if (ShAppearance.WallSource == WS_FILE && _wcsicmp(ShAppearance.WallPath, EdWall)) {
+        PCWSTR leaf = wcsrchr(ShAppearance.WallPath, L'\\');
+        leaf = leaf ? leaf + 1 : ShAppearance.WallPath;
+        Walls[WallCount].Kind = WL_FILE;
+        ShUtf16ToUtf8(Walls[WallCount].Name, 64, leaf, (ULONG)wcslen(leaf));
+        WallCount++;
+    }
+    for (int i = 0; i < WallCount; i++) WallNames[i] = Walls[i].Name;
 }
 
-/* ------------------------------------------------------------ the applet */
-static RECT ResRect(RECT c) { return MakeRect(c.left + 130, c.top + 220, 220, 26); }
-static RECT ScaleRect(RECT c) { return MakeRect(c.left + 130, c.top + 260, 220, 26); }
-static RECT OptRect(RECT c, int i) { return MakeRect(c.left + 36, c.top + 344 + i * 26, c.right - c.left - 60, 22); }
-static RECT Button(RECT c, int Id) { return MakeRect(c.right - 12 - (DS_APPLY - Id + 1) * 88 + 4, c.bottom - 38, 80, 26); }
+/* the wallpaper in use: its row */
+static int WallSelected(VOID)
+{
+    SH_APPEARANCE *a = &ShAppearance;
+    for (int i = 0; i < WallCount; i++) {
+        switch (Walls[i].Kind) {
+        case WL_PICTURE:
+            if ((a->WallSource == WS_BUILTIN && a->WallIndex == Walls[i].Theme) ||
+                (a->WallSource == WS_THEME && ShThemes[ShSettings.Theme].Wallpaper &&
+                 !_wcsicmp(ShThemes[ShSettings.Theme].Wallpaper, ShThemes[Walls[i].Theme].Wallpaper))) return i;
+            break;
+        case WL_EDITION: if (a->WallSource == WS_FILE && !_wcsicmp(a->WallPath, EdWall)) return i; break;
+        case WL_FILE: if (a->WallSource == WS_FILE) return i; break;
+        }
+    }
+    return 0;
+}
+
+/* the desktop's colour, where no picture covers it */
+static ULONG DeskColor(VOID)
+{
+    if (ShAppearance.WallSource == WS_THEME) {
+        ULONG b = ShThemes[ShSettings.Theme].Background;
+        if (b) return b | 0xFF000000;
+    }
+    return ShAppearance.WallColor | 0xFF000000;
+}
+
+static VOID PickWall(int i)
+{
+    if (i < 0 || i >= WallCount) return;
+    SH_APPEARANCE *a = &ShAppearance;
+    ULONG desk = DeskColor() & 0xFFFFFF;
+    a->WallColor = desk;
+    switch (Walls[i].Kind) {
+    case WL_NONE: a->WallSource = WS_COLOR; break;
+    case WL_PICTURE: a->WallSource = WS_BUILTIN; a->WallIndex = Walls[i].Theme; break;
+    case WL_EDITION: a->WallSource = WS_FILE; wcscpy(a->WallPath, EdWall); break;
+    case WL_FILE: a->WallSource = WS_FILE; break;
+    }
+    Dirty = TRUE;
+    ShApplyAppearance(TRUE);
+}
+
+static VOID BrowseDone(PVOID Ctx, PCWSTR Path)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (!Path) return;
+    PVOID data;
+    ULONG size;
+    LONG pw, ph;
+    BOOLEAN ok = NT_SUCCESS(IoReadWholeFile(Path, &data, &size));
+    if (ok) { ok = ImgBitmapSize(data, size, &pw, &ph); ExFreePool(data); }
+    if (!ok) {
+        ShErrorBox(&DisplayWindow, "Display Properties", "Apex99 can't show this picture.\n\nPictures must be BMP, PNG, JPG or GIF files.");
+        return;
+    }
+    ShAppearance.WallColor = DeskColor() & 0xFFFFFF;
+    wcsncpy(ShAppearance.WallPath, Path, ARRAYSIZE(ShAppearance.WallPath) - 1);
+    ShAppearance.WallSource = WS_FILE;
+    Dirty = TRUE;
+    ShApplyAppearance(TRUE);
+    BuildWalls();
+    ShInvalidateWindow(&DisplayWindow);
+}
+
+/* ------------------------------------------------------------ colour schemes */
+typedef struct { PCSTR Name; ULONG Title, Title2, Face, Hot, Desk; } SCHEME;
+static const SCHEME Schemes[] = {
+    { "Apex Standard (the theme's own)", 0, 0, 0, 0, 0 },
+    { "Teal",      RGB(0, 128, 128),  RGB(64, 192, 192),  RGB(192, 192, 192), RGB(0, 128, 128),  RGB(0, 128, 128) },
+    { "Slate",     RGB(64, 80, 104),  RGB(150, 166, 190), RGB(200, 204, 210), RGB(64, 80, 104),  RGB(58, 70, 90) },
+    { "Rose",      RGB(128, 40, 72),  RGB(214, 150, 170), RGB(220, 204, 208), RGB(128, 40, 72),  RGB(120, 60, 80) },
+    { "Harbour",   RGB(0, 40, 104),   RGB(80, 150, 210),  RGB(198, 210, 220), RGB(0, 64, 128),   RGB(30, 70, 110) },
+    { "Pumpkin",   RGB(160, 72, 0),   RGB(240, 180, 90),  RGB(222, 210, 192), RGB(160, 72, 0),   RGB(120, 70, 30) },
+    { "Moss",      RGB(56, 88, 40),   RGB(150, 190, 120), RGB(204, 210, 192), RGB(56, 88, 40),   RGB(60, 90, 60) },
+    { "Grape",     RGB(80, 40, 120),  RGB(170, 140, 210), RGB(208, 200, 216), RGB(80, 40, 120),  RGB(70, 50, 100) },
+    { "Sandstone", RGB(128, 96, 56),  RGB(210, 190, 150), RGB(224, 216, 200), RGB(128, 96, 56),  RGB(150, 120, 80) },
+    { "Storm",     RGB(48, 48, 56),   RGB(140, 140, 152), RGB(192, 192, 196), RGB(48, 48, 56),   RGB(40, 40, 48) },
+    { "Mono",      RGB(0, 0, 0),      RGB(128, 128, 128), RGB(192, 192, 192), RGB(0, 0, 0),      RGB(128, 128, 128) },
+};
+#define SCHEME_COUNT ((int)ARRAYSIZE(Schemes))
+
+enum { IT_DESKTOP, IT_TITLE, IT_TITLE2, IT_FACE, IT_HOT, IT_COUNT };
+static PCSTR const ItemNames[IT_COUNT] = { "Desktop", "Active Title Bar", "Active Title Bar (fades to)", "3D Objects", "Selected Items" };
+static int Item;
+
+/* the 20 colours of the colour button's palette (Apex97's own and a few in between) */
+static const ULONG Palette[20] = {
+    RGB(0, 0, 0), RGB(128, 128, 128), RGB(128, 0, 0), RGB(128, 128, 0), RGB(0, 128, 0), RGB(0, 128, 128), RGB(0, 0, 128), RGB(128, 0, 128),
+    RGB(128, 128, 64), RGB(0, 64, 64),
+    RGB(255, 255, 255), RGB(192, 192, 192), RGB(255, 0, 0), RGB(255, 255, 0), RGB(0, 255, 0), RGB(0, 255, 255), RGB(0, 0, 255), RGB(255, 0, 255),
+    RGB(212, 208, 200), RGB(166, 202, 240),
+};
+
+static int SchemeNow(VOID)
+{
+    if (!ShAppearance.SchemeCustom) return 0;
+    for (int i = 1; i < SCHEME_COUNT; i++) {
+        const SCHEME *k = &Schemes[i];
+        if ((k->Title & 0xFFFFFF) == (ShAppearance.SchemeTitle & 0xFFFFFF) && (k->Title2 & 0xFFFFFF) == (ShAppearance.SchemeTitle2 & 0xFFFFFF) &&
+            (k->Face & 0xFFFFFF) == (ShAppearance.SchemeFace & 0xFFFFFF) && (k->Hot & 0xFFFFFF) == (ShAppearance.SchemeHot & 0xFFFFFF)) return i;
+    }
+    return -1;                                  /* your own */
+}
+
+static ULONG ItemColor(int i)
+{
+    switch (i) {
+    case IT_DESKTOP: return DeskColor();
+    case IT_TITLE: return ShY2kTitle;
+    case IT_TITLE2: return ShY2kTitle2;
+    case IT_FACE: return ShY2kFace;
+    default: return ShY2kHot;
+    }
+}
+
+/* the desktop's colour: shown at once where there's no picture */
+static VOID SetDeskColor(ULONG c)
+{
+    SH_APPEARANCE *a = &ShAppearance;
+    if (a->WallSource == WS_THEME && !ShThemes[ShSettings.Theme].Wallpaper) a->WallSource = WS_COLOR;
+    a->WallColor = c & 0xFFFFFF;
+}
+
+static VOID SetItemColor(int i, ULONG c)
+{
+    SH_APPEARANCE *a = &ShAppearance;
+    if (i == IT_DESKTOP) { SetDeskColor(c); Dirty = TRUE; ShApplyAppearance(TRUE); return; }
+    if (!a->SchemeCustom) {                     /* start from what's on the screen */
+        a->SchemeTitle = ShY2kTitle & 0xFFFFFF; a->SchemeTitle2 = ShY2kTitle2 & 0xFFFFFF;
+        a->SchemeFace = ShY2kFace & 0xFFFFFF; a->SchemeHot = ShY2kHot & 0xFFFFFF;
+        a->SchemeCustom = TRUE;
+    }
+    c &= 0xFFFFFF;
+    if (i == IT_TITLE) a->SchemeTitle = c;
+    else if (i == IT_TITLE2) a->SchemeTitle2 = c;
+    else if (i == IT_FACE) a->SchemeFace = c;
+    else a->SchemeHot = c;
+    Dirty = TRUE;
+    ShApplyAppearance(FALSE);
+}
+
+static VOID PickScheme(int i)
+{
+    SH_APPEARANCE *a = &ShAppearance;
+    if (i <= 0) {
+        a->SchemeCustom = FALSE;
+        if (a->WallSource == WS_COLOR && !ShThemes[ShSettings.Theme].Wallpaper) a->WallSource = WS_THEME;
+    } else {
+        const SCHEME *k = &Schemes[i];
+        a->SchemeCustom = TRUE;
+        a->SchemeTitle = k->Title & 0xFFFFFF; a->SchemeTitle2 = k->Title2 & 0xFFFFFF;
+        a->SchemeFace = k->Face & 0xFFFFFF; a->SchemeHot = k->Hot & 0xFFFFFF;
+        SetDeskColor(k->Desk);
+    }
+    Dirty = TRUE;
+    ShApplyAppearance(TRUE);
+}
+
+/* ------------------------------------------------------------ layout */
+static RECT PageRect(RECT c) { return (RECT){ c.left + 7, c.top + 27, c.right - 7, c.bottom - 40 }; }
+static RECT Button(RECT c, int Id) { return MakeRect(c.right - 7 - (DS_APPLY - Id + 1) * 81 + 6, c.bottom - 32, 75, 23); }
+static LONG PageCx(RECT c) { RECT p = PageRect(c); return (p.left + p.right) / 2; }
+
+#define ROW_H 16
+#define WALL_ROWS 9
+static RECT WallListRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 12, p.top + 188, 236, WALL_ROWS * ROW_H + 4); }
+static RECT BrowseRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.right - 12 - 110, p.top + 188, 110, 23); }
+static RECT WallPosRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.right - 12 - 110, p.top + 240, 110, 21); }
+
+static RECT SaverRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 22, p.top + 200, 180, 21); }
+static RECT PreviewRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 216, p.top + 199, 75, 23); }
+static RECT WaitRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 60, p.top + 234, 40, 21); }
+static RECT SpinRect(RECT c) { RECT w = WaitRect(c); return MakeRect(w.right, w.top, 16, w.bottom - w.top); }
+
+static RECT LookRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 12, p.top + 12, p.right - p.left - 24, 160); }
+static RECT SchemeRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 12, p.top + 200, 250, 21); }
+static RECT ItemRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 12, p.top + 246, 250, 21); }
+static RECT SwatchRect(RECT c, int i) { RECT p = PageRect(c); return MakeRect(p.left + 12 + (i % 10) * 22, p.top + 290 + (i / 10) * 22, 18, 18); }
+
+static RECT DepthRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 22, p.top + 206, 150, 21); }
+static RECT AreaRect(RECT c) { RECT p = PageRect(c); return MakeRect(p.left + 244, p.top + 210, p.right - p.left - 296, 22); }
+
+static RECT OptRect(RECT c, int i) { RECT p = PageRect(c); return MakeRect(p.left + 24, p.top + 34 + i * 26, p.right - p.left - 48, 16); }
+
+/* ------------------------------------------------------------ painting */
+static VOID DrawScreenPreview(PSURFACE s, RECT scr)
+{
+    RECT clip = s->Clip, sc;
+    if (!IntersectRect(&sc, &clip, &scr)) return;
+    GdiSetClip(s, &sc);
+    GdiFillRect(s, scr, DeskColor());
+    if (Apxw.Wallpaper) GdiStretchSurface(s, scr, Apxw.Wallpaper, MakeRect(0, 0, Apxw.Wallpaper->Width, Apxw.Wallpaper->Height), 0);
+    GdiSetClip(s, &clip);
+}
+
+/* the Colors tab's picture: an inactive window, an active one with a menu, a message box */
+static VOID DrawLook(PSURFACE s, RECT r)
+{
+    Cl99Sunken(s, r, DeskColor());
+    RECT clip = s->Clip, rc, in = InflateRectR(r, -2);
+    if (!IntersectRect(&rc, &clip, &in)) return;
+    GdiSetClip(s, &rc);
+    ULONG face = ShY2kFace;
+    RECT a = MakeRect(in.left + 10, in.top + 8, in.right - in.left - 70, 62);
+    GdiFillRect(s, a, face); Cl99Raised(s, a);
+    Cl99Fade(s, MakeRect(a.left + 3, a.top + 3, a.right - a.left - 6, 18), RGB(128, 128, 128), RGB(192, 192, 192));
+    FontDraw(s, Apxw.FontUiBold, a.left + 7, a.top + 16, "Inactive Window", RGB(212, 208, 200));
+    RECT b = MakeRect(in.left + 26, in.top + 32, in.right - in.left - 56, 96);
+    GdiFillRect(s, b, face); Cl99Raised(s, b);
+    Cl99Fade(s, MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 18), ShY2kTitle, ShY2kTitle2);
+    FontDraw(s, Apxw.FontUiBold, b.left + 7, b.top + 16, "Active Window", WHITE);
+    LONG my = b.top + 23;
+    FontDraw(s, Apxw.FontUi, b.left + 8, my + 13, "Normal", BLACK);
+    Cl99TextDim(s, b.left + 58, my + 13, "Disabled");
+    LONG sx = b.left + 112, sw = FontMeasure(Apxw.FontUi, "Selected") + 10;
+    GdiFillRect(s, MakeRect(sx, my, sw, 18), ShY2kHot);
+    FontDraw(s, Apxw.FontUi, sx + 5, my + 13, "Selected", WHITE);
+    RECT wt = MakeRect(b.left + 6, my + 21, b.right - b.left - 12, b.bottom - my - 27);
+    Cl99Sunken(s, wt, WHITE);
+    FontDraw(s, Apxw.FontUi, wt.left + 6, wt.top + 16, "Window Text", BLACK);
+    RECT m = MakeRect(in.left + 60, in.top + 98, 160, 54);
+    GdiFillRect(s, m, face); Cl99Raised(s, m);
+    Cl99Fade(s, MakeRect(m.left + 3, m.top + 3, m.right - m.left - 6, 16), ShY2kTitle, ShY2kTitle2);
+    FontDraw(s, Apxw.FontUiBold, m.left + 7, m.top + 15, "Message Box", WHITE);
+    FontDraw(s, Apxw.FontUi, m.left + 8, m.top + 34, "Message Text", BLACK);
+    Cl99Button(s, MakeRect(m.right - 52, m.top + 25, 44, 20), "OK", FALSE, TRUE, TRUE);
+    GdiSetClip(s, &clip);
+}
+
+static PCSTR AreaText(VOID)
+{
+    static CHAR b[48];
+    ULONG i = Pending < Modes.Count ? Pending : 0;
+    _snprintf(b, sizeof(b), "%u by %u pixels", Modes.Modes[i].Width, Modes.Modes[i].Height);
+    return b;
+}
 
 static VOID Paint(PSHWINDOW w, PSURFACE s, RECT c)
 {
-    CHAR b[64];
-    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 28, "Change the appearance of your display", ShColors.Heading);
-    /* the monitor, with the pending resolution drawn to scale */
-    LONG mw = 150, mh = 100;
-    if (Pending < Modes.Count) {
-        LONG pw = Modes.Modes[Pending].Width, ph = Modes.Modes[Pending].Height;
-        mh = mw * ph / MAX(pw, 1);
+    GdiFillRect(s, c, FACE);
+    RECT p = PageRect(c), tabs[P_COUNT];
+    Cl99Tabs(s, p, TabNames, P_COUNT, Page, tabs);
+    LONG cx = PageCx(c);
+    CHAR b[160];
+
+    switch (Page) {
+    case P_BACK: {
+        DrawScreenPreview(s, Cl99Monitor(s, cx, p.top + 14));
+        FontDraw(s, Apxw.FontUi, p.left + 12, p.top + 182, "Select a background picture to use as Wallpaper:", BLACK);
+        RECT l = WallListRect(c);
+        Cl99List(s, l, WallNames, WallCount, WallTop, WallSelected(), ROW_H);
+        Cl99Button(s, BrowseRect(c), "Browse...", w->Pressed == DS_BROWSE, FALSE, !ShWallpaperLocked());
+        RECT pr = WallPosRect(c);
+        FontDraw(s, Apxw.FontUi, pr.left, pr.top - 6, "Picture Display:", BLACK);
+        BOOLEAN pic = ShAppearance.WallSource == WS_BUILTIN || ShAppearance.WallSource == WS_FILE;
+        Cl99Combo(s, pr, ShWallPositions[ShAppearance.WallPos], pic);
+        if (ShWallpaperLocked())
+            ShDrawWrapped(s, Apxw.FontUi, p.left + 12, l.bottom + 18, p.right - p.left - 24,
+                          "Your organization chooses the wallpaper on this computer.", BLACK, 2);
+        break;
     }
-    RECT m = MakeRect((c.left + c.right) / 2 - mw / 2, c.top + 44 + (110 - mh) / 2, mw, mh);
-    GdiRoundRect(s, InflateRectR(m, 6), 5, RGB(84, 90, 100), RGB(30, 34, 40));
-    GdiGradientRect(s, m, RGB(20, 90, 180), RGB(60, 200, 235));
-    GdiFillRect(s, MakeRect(m.left, m.bottom - mh / 12, mw, mh / 12), ARGB(190, 8, 28, 52));
-    LONG nw = FontMeasure(Apxw.FontDisplay, "1");
-    FontDrawGlow(s, Apxw.FontDisplay, (m.left + m.right) / 2 - nw / 2, (m.top + m.bottom) / 2 + 12, "1", RGB(255, 255, 255), ARGB(120, 0, 0, 0));
-    GdiFillRect(s, MakeRect((m.left + m.right) / 2 - 10, m.bottom + 6, 20, 8), RGB(100, 108, 120));
-
-    LONG y = c.top + 210;
-    FontDraw(s, Apxw.FontUi, c.left + 40, y - 20, "Display:", RGB(20, 20, 20));
-    FontDrawFit(s, Apxw.FontUi, c.left + 130, y - 20, Apxw.Video.AdapterName, RGB(20, 20, 20), c.right - c.left - 150);
-    FontDrawFit(s, Apxw.FontSmall, c.left + 130, y - 3, VidStatusText(), RGB(110, 120, 132), c.right - c.left - 150);
-    FontDraw(s, Apxw.FontUi, c.left + 40, y + 28, "Resolution:", RGB(20, 20, 20));
-    ModeText(b, sizeof(b), Pending < Modes.Count ? Pending : 0);
-    ShDrawCombo(s, ResRect(c), b, w->Hot == DS_RES && (Modes.CanChange || Modes.AtStartup), Modes.CanChange || Modes.AtStartup);
-    FontDraw(s, Apxw.FontUi, c.left + 40, y + 68, "Colors:", RGB(20, 20, 20));       /* Apex99: the colour depth (depth.c) */
-    ShDrawCombo(s, ScaleRect(c), ShColorDepthName(ShColorDepth), w->Hot == DS_SCALE, TRUE);
-    if (Modes.AtStartup)
-        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display changes resolution when Apex99 starts: pick one, then restart.",
-                    RGB(96, 110, 126), c.right - c.left - 60);
-    else if (!Modes.CanChange)
-        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "This display adapter can't change resolution while Apex99 is running.",
-                    RGB(170, 90, 20), c.right - c.left - 60);
-    else
-        FontDrawFit(s, Apxw.FontSmall, c.left + 40, y + 104, "Bigger resolutions make things smaller and fit more on the screen.",
-                    RGB(96, 110, 126), c.right - c.left - 60);
-
-    /* effects */
-    FontDraw(s, Apxw.FontUiBold, c.left + 24, c.top + 336, "Effects", ShColors.Heading);
-    CHAR follow[64];
-    _snprintf(follow, sizeof(follow), "Follow the size of the %s window (Auto-resize)", VidHostName());
-    PCSTR const opts[] = { "Animate windows when opening, closing and minimizing", follow,
-                           "Use the graphics card for the desktop (3D, experimental)" };
-    BOOLEAN ga = ShProductInstalled("Apex Guest Additions");
-    if (!ga) _snprintf(follow, sizeof(follow), "Follow the %s window (needs Guest Additions)", VidHostName());
-    BOOLEAN on[3] = { ShAnimations, ShAutoResize && ga, Vid3dDesktopActive() };
-    for (int i = 0; i < 3; i++) {
-        RECT o = OptRect(c, i);
-        o.top += 12; o.bottom += 12;
-        ShDrawCheckbox(s, o.left, o.top + 4, on[i], w->Hot == DS_ANIM + i);
-        FontDrawFit(s, Apxw.FontUi, o.left + 22, o.top + 16, opts[i], RGB(20, 20, 20), o.right - o.left - 22);
+    case P_SAVER: {
+        RECT scr = Cl99Monitor(s, cx, p.top + 14);
+        GdiFillRect(s, scr, BLACK);
+        if (ShSaverKind != SS_NONE) {
+            LONG tw = FontMeasure(Apxw.FontUiBold, ShSaverNames[ShSaverKind]);
+            FontDraw(s, Apxw.FontUiBold, (scr.left + scr.right - tw) / 2, (scr.top + scr.bottom) / 2 + 4, ShSaverNames[ShSaverKind], RGB(90, 200, 255));
+        }
+        Cl99Group(s, MakeRect(p.left + 10, p.top + 180, p.right - p.left - 20, 90), "Screen Saver");
+        Cl99Combo(s, SaverRect(c), ShSaverNames[ShSaverKind], TRUE);
+        Cl99Button(s, PreviewRect(c), "Preview", w->Pressed == DS_PREVIEW, FALSE, ShSaverKind != SS_NONE);
+        RECT wr = WaitRect(c);
+        BOOLEAN on = ShSaverKind != SS_NONE;
+        if (on) FontDraw(s, Apxw.FontUi, p.left + 22, wr.top + 15, "Wait:", BLACK); else Cl99TextDim(s, p.left + 22, wr.top + 15, "Wait:");
+        Cl99Sunken(s, wr, on ? WHITE : FACE);
+        _snprintf(b, sizeof(b), "%u", ShSaverWait);
+        FontDraw(s, Apxw.FontUi, wr.left + 5, wr.top + 15, b, on ? BLACK : SHADOW);
+        Cl99Spin(s, SpinRect(c));
+        if (on) FontDraw(s, Apxw.FontUi, wr.right + 24, wr.top + 15, "minutes", BLACK); else Cl99TextDim(s, wr.right + 24, wr.top + 15, "minutes");
+        ShDrawWrapped(s, Apxw.FontUi, p.left + 12, p.top + 296, p.right - p.left - 24,
+                      "The screen saver starts when the mouse and keyboard haven't been used for that long. Move the mouse or press a key to stop it.",
+                      BLACK, 3);
+        break;
     }
-    FontDrawFit(s, Apxw.FontSmall, c.left + 58, c.top + 444, Vid3dStatus(), Vid3dDesktopActive() ? RGB(30, 120, 50) : RGB(110, 120, 132),
-                c.right - c.left - 70);
+    case P_COLORS: {
+        DrawLook(s, LookRect(c));
+        RECT sr = SchemeRect(c);
+        FontDraw(s, Apxw.FontUi, sr.left, sr.top - 6, "Scheme:", BLACK);
+        int k = SchemeNow();
+        Cl99Combo(s, sr, k < 0 ? "(Your own colors)" : Schemes[k].Name, TRUE);
+        RECT ir = ItemRect(c);
+        FontDraw(s, Apxw.FontUi, ir.left, ir.top - 6, "Item:", BLACK);
+        Cl99Combo(s, ir, ItemNames[Item], TRUE);
+        FontDraw(s, Apxw.FontUi, ir.right + 14, ir.top - 6, "Color:", BLACK);
+        RECT cur = MakeRect(ir.right + 14, ir.top, 44, 21);
+        Cl99Sunken(s, cur, ItemColor(Item));
+        for (int i = 0; i < 20; i++) {
+            RECT r = SwatchRect(c, i);
+            Cl99Sunken(s, r, Palette[i]);
+            if ((Palette[i] & 0xFFFFFF) == (ItemColor(Item) & 0xFFFFFF)) Cl99Edge(s, InflateRectR(r, 2), BLACK, BLACK);
+        }
+        break;
+    }
+    case P_SETTINGS: {
+        DrawScreenPreview(s, Cl99Monitor(s, cx, p.top + 14));
+        _snprintf(b, sizeof(b), "Display: %s", Apxw.Video.AdapterName);
+        FontDrawFit(s, Apxw.FontUi, p.left + 12, p.top + 176, b, BLACK, p.right - p.left - 24);
+        Cl99Group(s, MakeRect(p.left + 10, p.top + 186, 184, 82), "Colors");
+        Cl99Combo(s, DepthRect(c), ShColorDepthName(ShColorDepth), TRUE);
+        RECT bar = MakeRect(p.left + 22, p.top + 236, 150, 14);           /* the colours a depth gives */
+        Cl99Sunken(s, bar, 0);
+        for (LONG x = 0; x < bar.right - bar.left - 4; x++) {
+            ULONG h = (ULONG)(x * 360 / (bar.right - bar.left - 4));
+            ULONG col = ShHsvToRgb(h, 100, 100);
+            GdiFillRect(s, MakeRect(bar.left + 2 + x, bar.top + 2, 1, 10), ShReduceColor(col, bar.left + 2 + x, bar.top + 2));
+        }
+        RECT g = MakeRect(p.left + 204, p.top + 186, p.right - p.left - 214, 82);
+        Cl99Group(s, g, "Screen area");
+        BOOLEAN can = Modes.CanChange || Modes.AtStartup;
+        RECT ar = AreaRect(c);
+        if (can) { FontDraw(s, Apxw.FontUi, g.left + 10, ar.top + 15, "Less", BLACK); FontDraw(s, Apxw.FontUi, ar.right + 6, ar.top + 15, "More", BLACK); }
+        else { Cl99TextDim(s, g.left + 10, ar.top + 15, "Less"); Cl99TextDim(s, ar.right + 6, ar.top + 15, "More"); }
+        Cl99Slider(s, ar, Pending, Modes.Count ? Modes.Count - 1 : 0);
+        PCSTR at = AreaText();
+        LONG tw = FontMeasure(Apxw.FontUi, at);
+        FontDraw(s, Apxw.FontUi, (g.left + g.right - tw) / 2, ar.bottom + 18, at, BLACK);
+        PCSTR note = Modes.AtStartup ? "This display changes its screen area when Apex99 starts: pick one, then restart."
+                   : !Modes.CanChange ? "This display adapter can't change its screen area while Apex99 is running." : NULL;
+        if (note) ShDrawWrapped(s, Apxw.FontUi, p.left + 12, p.top + 290, p.right - p.left - 24, note, BLACK, 2);
+        break;
+    }
+    case P_PLUS: {
+        Cl99Group(s, MakeRect(p.left + 10, p.top + 12, p.right - p.left - 20, 106), "Visual effects");
+        CHAR follow[64];
+        BOOLEAN ga = ShProductInstalled("Apex Guest Additions");
+        _snprintf(follow, sizeof(follow), ga ? "Follow the size of the %s window" : "Follow the %s window (needs Guest Additions)", VidHostName());
+        PCSTR const opts[] = { "Animate windows, menus and lists", follow, "Use the graphics card for the desktop (3D)" };
+        BOOLEAN on[3] = { ShAnimations, ShAutoResize && ga, Vid3dDesktopActive() };
+        BOOLEAN en[3] = { TRUE, ga, TRUE };
+        for (int i = 0; i < 3; i++) { RECT o = OptRect(c, i); Cl99CheckLabel(s, o.left, o.top, opts[i], on[i], en[i]); }
+        _snprintf(b, sizeof(b), "3D acceleration: %s", Vid3dStatus());
+        ShDrawWrapped(s, Apxw.FontUi, p.left + 12, p.top + 138, p.right - p.left - 24, b, BLACK, 3);
+        break;
+    }
+    }
 
-    RECT f = { c.left, c.bottom - 50, c.right, c.bottom };
-    GdiFillRect(s, f, RGB(240, 240, 240));
-    GdiFillRect(s, MakeRect(f.left, f.top, f.right - f.left, 1), RGB(223, 223, 223));
-    BOOLEAN changed = Pending != CurrentIndex();
-    ShDrawButton(s, Button(c, DS_OK), "OK", w->Hot == DS_OK, w->Pressed == DS_OK);
-    ShDrawButton(s, Button(c, DS_CANCEL), "Cancel", w->Hot == DS_CANCEL, w->Pressed == DS_CANCEL);
-    ShDrawFlatButton(s, Button(c, DS_APPLY), "Apply", w->Hot == DS_APPLY, w->Pressed == DS_APPLY, changed);
-    if (changed) GdiRoundFrame(s, Button(c, DS_APPLY), 2, RGB(172, 172, 172));
+    Cl99Button(s, Button(c, DS_OK), "OK", w->Pressed == DS_OK, TRUE, TRUE);
+    Cl99Button(s, Button(c, DS_CANCEL), "Cancel", w->Pressed == DS_CANCEL, FALSE, TRUE);
+    BOOLEAN changed = Dirty || Pending != CurrentIndex();
+    Cl99Button(s, Button(c, DS_APPLY), "Apply", w->Pressed == DS_APPLY, FALSE, changed);
 }
 
 static int HitTest(PSHWINDOW w, LONG x, LONG y, RECT c)
 {
     UNREFERENCED_PARAMETER(w);
-    RECT r = ResRect(c);
-    if (PtInRect(&r, x, y)) return DS_RES;
-    r = ScaleRect(c);
-    if (PtInRect(&r, x, y)) return DS_SCALE;
-    for (int i = 0; i < 3; i++) { r = OptRect(c, i); r.top += 12; r.bottom += 12; if (PtInRect(&r, x, y)) return DS_ANIM + i; }
+    RECT r, tabs[P_COUNT];
+    Cl99Tabs(NULL, PageRect(c), TabNames, P_COUNT, Page, tabs);
+    for (int i = 0; i < P_COUNT; i++) if (PtInRect(&tabs[i], x, y)) return DS_TAB + i;
     for (int id = DS_OK; id <= DS_APPLY; id++) { r = Button(c, id); if (PtInRect(&r, x, y)) return id; }
+    switch (Page) {
+    case P_BACK:
+        r = WallListRect(c); if (PtInRect(&r, x, y)) return DS_WALLLIST;
+        r = BrowseRect(c); if (PtInRect(&r, x, y)) return DS_BROWSE;
+        r = WallPosRect(c); if (PtInRect(&r, x, y)) return DS_WALLPOS;
+        break;
+    case P_SAVER:
+        r = SaverRect(c); if (PtInRect(&r, x, y)) return DS_SAVER;
+        r = PreviewRect(c); if (PtInRect(&r, x, y)) return DS_PREVIEW;
+        r = SpinRect(c);
+        if (PtInRect(&r, x, y)) return y < (r.top + r.bottom) / 2 ? DS_WAITUP : DS_WAITDOWN;
+        break;
+    case P_COLORS:
+        r = SchemeRect(c); if (PtInRect(&r, x, y)) return DS_SCHEME;
+        r = ItemRect(c); if (PtInRect(&r, x, y)) return DS_ITEM;
+        for (int i = 0; i < 20; i++) { r = SwatchRect(c, i); if (PtInRect(&r, x, y)) return DS_SWATCH + i; }
+        break;
+    case P_SETTINGS:
+        r = DepthRect(c); if (PtInRect(&r, x, y)) return DS_DEPTH;
+        r = AreaRect(c); r.top -= 6; r.bottom += 4; if (PtInRect(&r, x, y)) return DS_AREA;
+        break;
+    case P_PLUS:
+        for (int i = 0; i < 3; i++) {
+            RECT o = OptRect(c, i);
+            PCSTR t = i == 0 ? "Animate windows, menus and lists" : "Use the graphics card for the desktop (3D) and the host";
+            r = Cl99CheckLabel(NULL, o.left, o.top, t, FALSE, TRUE);
+            if (PtInRect(&r, x, y)) return DS_ANIM + i;
+        }
+        break;
+    }
     return 0;
 }
 
@@ -147,14 +519,14 @@ static VOID ApplyMode(BOOLEAN Close)
             CHAR m[200], why[96];
             ShStatusText(st, why, sizeof(why));
             _snprintf(m, sizeof(m), "The resolution couldn't be saved for the next start.\n\n%s", why);
-            ShErrorBox(&DisplayWindow, "Screen Resolution", m);
+            ShErrorBox(&DisplayWindow, "Display Properties", m);
             return;
         }
         static PCSTR const b[] = { "Restart Now", "Restart Later" };
         CHAR m[260];
         _snprintf(m, sizeof(m), "This display switches resolution when the computer starts. Apex99 will start at %u \xC3\x97 %u "
                   "next time.\n\nRestart now?", w, h);
-        ShMessageBox(&DisplayWindow, "Screen Resolution", m, MB_ICON_QUESTION, b, 2, 0, 1, RestartAnswer, Close ? (PVOID)1 : NULL);
+        ShMessageBox(&DisplayWindow, "Display Properties", m, MB_ICON_QUESTION, b, 2, 0, 1, RestartAnswer, Close ? (PVOID)1 : NULL);
         return;
     }
     OldW = Apxw.Video.Width;
@@ -165,7 +537,7 @@ static VOID ApplyMode(BOOLEAN Close)
         ShStatusText(st, why, sizeof(why));
         _snprintf(m, sizeof(m), "The display couldn't switch to %u \xC3\x97 %u.\n\n%s", Modes.Modes[Pending].Width,
                   Modes.Modes[Pending].Height, why);
-        ShErrorBox(&DisplayWindow, "Screen Resolution", m);
+        ShErrorBox(&DisplayWindow, "Display Properties", m);
         Pending = CurrentIndex();
         return;
     }
@@ -181,79 +553,162 @@ static VOID ApplyMode(BOOLEAN Close)
     ShPlaySound(SND_QUESTION);
 }
 
+
+/* keep what's on the screen now: the settings file, and what Cancel goes back to */
+static VOID Commit(VOID)
+{
+    ShSaveSettings();
+    SavedLook = ShAppearance;
+    SavedSaver = ShSaverKind;
+    SavedWait = ShSaverWait;
+    Dirty = FALSE;
+}
+
+/* Cancel: everything as it was when the window opened */
+static VOID Revert(VOID)
+{
+    if (!Dirty) return;
+    ShAppearance = SavedLook;
+    ShSaverKind = SavedSaver;
+    ShSaverWait = SavedWait;
+    ShApplyAppearance(TRUE);
+    Dirty = FALSE;
+}
+
+static VOID Toggle3d(PSHWINDOW w)
+{
+    if (Vid3dDesktopActive()) {
+        Vid3dEnableDesktop(FALSE, (ULONG)Apxw.Width, (ULONG)Apxw.Height);
+        ShAccelerate3d = FALSE;
+        ShSaveSettings();
+        ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
+    } else if (!Vid3dEnableDesktop(TRUE, (ULONG)Apxw.Width, (ULONG)Apxw.Height)) {
+        CHAR m[480];
+        if (!strcmp(VidHostName(), "QEMU"))
+            _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration.\n\n%s.\n\nIn QEMU: start it with "
+                      "-device virtio-vga-gl and -display sdl,gl=on (or gtk,gl=on), using a QEMU built with virglrenderer.",
+                      Vid3dStatus() + 5);
+        else if (Svga3dDx11Only)
+            _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration in this VirtualBox.\n\n%s (VirtualBox 7 on a Windows "
+                      "host draws 3D only through its DirectX 11 back end).\n\nNothing is wrong: the desktop and games work "
+                      "the same without it, drawn by Apex99.", Vid3dStatus() + 5);
+        else
+            _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration.\n\n%s.\n\nIn VirtualBox: Settings > Display > Screen, "
+                      "Graphics Controller VMSVGA or VBoxSVGA, and tick Enable 3D Acceleration. In QEMU: -device virtio-vga-gl.",
+                      Vid3dStatus() + 5);
+        ShErrorBox(w, "Display Properties", m);
+    } else {
+        /* on: ask, and switch back by itself if nobody can see the question */
+        ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
+        Keep3d = TRUE;
+        CloseAfterKeep = FALSE;
+        KeepStarted = ShTicks();
+        KeepLeft = 15;
+        Center(&KeepWindow);
+        KeepWindow.Owner = &DisplayWindow;
+        DisplayWindow.ModalChild = &KeepWindow;
+        ShOpenWindow(&KeepWindow);
+        ShPlaySound(SND_QUESTION);
+    }
+}
+
+static VOID Combo(PSHWINDOW w, SH_MENU_ITEM *m, ULONG n, RECT r) { ShShowPopupMenu(w, m, n, r.left, r.bottom + 1); }
+
 static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
 {
-    UNREFERENCED_PARAMETER(x); UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Dbl);
+    UNREFERENCED_PARAMETER(Dbl);
     RECT c = ShClientRect(w);
-    if (id == DS_RES && (Modes.CanChange || Modes.AtStartup)) {
-        static SH_MENU_ITEM m[24];
-        static CHAR labels[24][40];
-        for (ULONG i = 0; i < Modes.Count && i < 24; i++) {
-            ModeText(labels[i], sizeof(labels[i]), i);
-            m[i] = (SH_MENU_ITEM){ labels[i], CMD_RES + (int)i, FALSE, Pending == i, .Radio = TRUE };
-        }
-        RECT r = ResRect(c);
-        ShShowPopupMenu(w, m, MIN(Modes.Count, 16u), r.left, r.bottom + 1);
-    } else if (id == DS_SCALE) {                    /* Apex99: Colors */
-        static SH_MENU_ITEM m[5];
+    static SH_MENU_ITEM m[24];
+    if (id >= DS_TAB && id < DS_TAB + P_COUNT) Page = id - DS_TAB;
+    else if (id == DS_OK) { Commit(); ApplyMode(TRUE); return; }
+    else if (id == DS_CANCEL) { Revert(); ShCloseWindow(w); return; }
+    else if (id == DS_APPLY) { Commit(); ApplyMode(FALSE); }
+    else if (id == DS_WALLLIST && !ShWallpaperLocked()) {
+        RECT l = WallListRect(c);
+        int i = WallTop + (int)((y - l.top - 2) / ROW_H);
+        if (i >= 0 && i < WallCount && i != WallSelected()) PickWall(i);
+    } else if (id == DS_BROWSE && !ShWallpaperLocked())
+        ShFileDialog(w, FALSE, "Browse", ShAppearance.WallSource == WS_FILE ? NULL : L"C:\\", NULL, BrowseDone, NULL);
+    else if (id == DS_WALLPOS && (ShAppearance.WallSource == WS_BUILTIN || ShAppearance.WallSource == WS_FILE)) {
+        for (ULONG i = 0; i < 5; i++) m[i] = (SH_MENU_ITEM){ ShWallPositions[i], CMD_POS + (int)i, FALSE, ShAppearance.WallPos == i, .Radio = TRUE };
+        Combo(w, m, 5, WallPosRect(c));
+    } else if (id == DS_SAVER) {
+        for (ULONG i = 0; i < SS_COUNT; i++) m[i] = (SH_MENU_ITEM){ ShSaverNames[i], CMD_SAVER + (int)i, FALSE, ShSaverKind == i, .Radio = TRUE };
+        Combo(w, m, SS_COUNT, SaverRect(c));
+    } else if (id == DS_PREVIEW && ShSaverKind != SS_NONE) ShStartScreenSaver(ShSaverKind);
+    else if ((id == DS_WAITUP || id == DS_WAITDOWN) && ShSaverKind != SS_NONE) {
+        ShSaverWait = CLAMP((LONG)ShSaverWait + (id == DS_WAITUP ? 1 : -1), 1, 999);
+        Dirty = TRUE;
+    } else if (id == DS_SCHEME) {
+        static CHAR own[] = "(Your own colors)";
+        int now = SchemeNow(), n = 0;
+        for (int i = 0; i < SCHEME_COUNT; i++) m[n++] = (SH_MENU_ITEM){ Schemes[i].Name, CMD_SCHEME + i, FALSE, now == i, .Radio = TRUE };
+        if (now < 0) m[n++] = (SH_MENU_ITEM){ own, 0, TRUE, TRUE, .Radio = TRUE };
+        Combo(w, m, (ULONG)n, SchemeRect(c));
+    } else if (id == DS_ITEM) {
+        for (int i = 0; i < IT_COUNT; i++) m[i] = (SH_MENU_ITEM){ ItemNames[i], CMD_ITEM + i, FALSE, Item == i, .Radio = TRUE };
+        Combo(w, m, IT_COUNT, ItemRect(c));
+    } else if (id >= DS_SWATCH && id < DS_SWATCH + 20) SetItemColor(Item, Palette[id - DS_SWATCH]);
+    else if (id == DS_DEPTH) {
         static const ULONG d[5] = { 2, 16, 256, 24, 32 };
-        for (int i = 0; i < 5; i++) m[i] = (SH_MENU_ITEM){ ShColorDepthName(d[i]), CMD_SCALE + (int)d[i], FALSE, ShColorDepth == d[i], .Radio = TRUE };
-        RECT r = ScaleRect(c);
-        ShShowPopupMenu(w, m, 5, r.left, r.bottom + 1);
-    } else if (id == DS_ANIM) { ShAnimations = !ShAnimations; ShSaveSettings(); }
+        for (int i = 0; i < 5; i++) m[i] = (SH_MENU_ITEM){ ShColorDepthName(d[i]), CMD_DEPTH + (int)d[i], FALSE, ShColorDepth == d[i], .Radio = TRUE };
+        Combo(w, m, 5, DepthRect(c));
+    } else if (id == DS_AREA && (Modes.CanChange || Modes.AtStartup) && Modes.Count)
+        Pending = Cl99SliderPos(AreaRect(c), x, Modes.Count - 1);
+    else if (id == DS_ANIM) { ShAnimations = !ShAnimations; ShSaveSettings(); }
     else if (id == DS_FOLLOW && ShProductInstalled("Apex Guest Additions")) { ShAutoResize = !ShAutoResize; ShSaveSettings(); }
-    else if (id == DS_3D) {
-        if (Vid3dDesktopActive()) {
-            Vid3dEnableDesktop(FALSE, (ULONG)Apxw.Width, (ULONG)Apxw.Height);
-            ShAccelerate3d = FALSE;
-            ShSaveSettings();
-            ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
-        } else if (!Vid3dEnableDesktop(TRUE, (ULONG)Apxw.Width, (ULONG)Apxw.Height)) {
-            CHAR m[480];
-            if (!strcmp(VidHostName(), "QEMU"))
-                _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration.\n\n%s.\n\nIn QEMU: start it with "
-                          "-device virtio-vga-gl and -display sdl,gl=on (or gtk,gl=on), using a QEMU built with virglrenderer.",
-                          Vid3dStatus() + 5);
-            else if (Svga3dDx11Only)
-                _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration in this VirtualBox.\n\n%s (VirtualBox 7 on a Windows "
-                          "host draws 3D only through its DirectX 11 back end).\n\nNothing is wrong: the desktop, window animations "
-                          "and games work the same without it, drawn by Apex99.", Vid3dStatus() + 5);
-            else
-                _snprintf(m, sizeof(m), "The desktop can't use 3D acceleration.\n\n%s.\n\nIn VirtualBox: Settings > Display > Screen, "
-                          "Graphics Controller VMSVGA or VBoxSVGA, and tick Enable 3D Acceleration. In QEMU: -device virtio-vga-gl.",
-                          Vid3dStatus() + 5);
-            ShErrorBox(w, "Screen Resolution", m);
-        } else {
-            /* on: ask, and switch back by itself if nobody can see the question */
-            ShInvalidate(MakeRect(0, 0, Apxw.Width, Apxw.Height));
-            Keep3d = TRUE;
-            CloseAfterKeep = FALSE;
-            KeepStarted = ShTicks();
-            KeepLeft = 15;
-            Center(&KeepWindow);
-            KeepWindow.Owner = &DisplayWindow;
-            DisplayWindow.ModalChild = &KeepWindow;
-            ShOpenWindow(&KeepWindow);
-            ShPlaySound(SND_QUESTION);
-        }
-    }
-    else if (id == DS_OK) ApplyMode(TRUE);
-    else if (id == DS_APPLY) ApplyMode(FALSE);
-    else if (id == DS_CANCEL) { ShCloseWindow(w); return; }
+    else if (id == DS_3D) Toggle3d(w);
     ShInvalidateWindow(w);
+}
+
+/* dragging the screen area's slider */
+static VOID Drag(PSHWINDOW w, int id, LONG x, LONG y, DRAG_PHASE Phase)
+{
+    UNREFERENCED_PARAMETER(y); UNREFERENCED_PARAMETER(Phase);
+    if (id != DS_AREA || !(Modes.CanChange || Modes.AtStartup) || !Modes.Count) return;
+    ULONG p = Cl99SliderPos(AreaRect(ShClientRect(w)), x, Modes.Count - 1);
+    if (p != Pending) { Pending = p; ShInvalidateWindow(w); }
 }
 
 static VOID Menu(PSHWINDOW w, int Cmd)
 {
     if (Cmd >= CMD_RES && Cmd < CMD_RES + (int)Modes.Count) Pending = (ULONG)(Cmd - CMD_RES);
-    else if (Cmd >= CMD_SCALE && Cmd <= CMD_SCALE + 300) ShSetColorDepth((ULONG)(Cmd - CMD_SCALE));     /* Apex99: Colors, at once */
+    else if (Cmd >= CMD_DEPTH && Cmd <= CMD_DEPTH + 300) ShSetColorDepth((ULONG)(Cmd - CMD_DEPTH));     /* at once, as before */
+    else if (Cmd >= CMD_POS && Cmd < CMD_POS + 5) { ShAppearance.WallPos = (ULONG)(Cmd - CMD_POS); Dirty = TRUE; ShApplyAppearance(TRUE); }
+    else if (Cmd >= CMD_SAVER && Cmd < CMD_SAVER + SS_COUNT) { ShSaverKind = (ULONG)(Cmd - CMD_SAVER); Dirty = TRUE; }
+    else if (Cmd >= CMD_SCHEME && Cmd < CMD_SCHEME + SCHEME_COUNT) PickScheme(Cmd - CMD_SCHEME);
+    else if (Cmd >= CMD_ITEM && Cmd < CMD_ITEM + IT_COUNT) Item = Cmd - CMD_ITEM;
+    ShInvalidateWindow(w);
+}
+
+static VOID Wheel(PSHWINDOW w, LONG Delta)
+{
+    if (Page != P_BACK) return;
+    WallTop = CLAMP(WallTop - Delta / 120, 0, MAX(0, WallCount - WALL_ROWS));
     ShInvalidateWindow(w);
 }
 
 static VOID Key(PSHWINDOW w, PKEY_EVENT k)
 {
-    if (k->Code == 0x1C) ApplyMode(TRUE);
-    else if (k->Code == 0x01 && !k->E0) ShCloseWindow(w);
+    if (k->Code == 0x1C) { Commit(); ApplyMode(TRUE); }
+    else if (k->Code == 0x01 && !k->E0) { Revert(); ShCloseWindow(w); }
+    else if (k->Code == 0x0F) { Page = (Page + (k->Shift ? P_COUNT - 1 : 1)) % P_COUNT; ShInvalidateWindow(w); }      /* Tab: the next page */
+    else if (Page == P_BACK && k->E0 && (k->Code == 0x48 || k->Code == 0x50)) {
+        int i = WallSelected() + (k->Code == 0x50 ? 1 : -1);
+        if (i >= 0 && i < WallCount) {
+            PickWall(i);
+            if (i < WallTop) WallTop = i;
+            if (i >= WallTop + WALL_ROWS) WallTop = i - WALL_ROWS + 1;
+        }
+        ShInvalidateWindow(w);
+    }
+}
+
+static BOOLEAN QueryClose(PSHWINDOW w)
+{
+    UNREFERENCED_PARAMETER(w);
+    Revert();                                   /* the X is Cancel */
+    return TRUE;
 }
 
 static VOID Opened(PSHWINDOW w)
@@ -265,27 +720,41 @@ static VOID Opened(PSHWINDOW w)
         Modes.Modes[0].Height = (USHORT)Apxw.Video.Height;
     }
     Pending = CurrentIndex();
+    SavedLook = ShAppearance;
+    SavedSaver = ShSaverKind;
+    SavedWait = ShSaverWait;
+    Dirty = FALSE;
+    BuildWalls();
+    int sel = WallSelected();
+    WallTop = sel >= WALL_ROWS ? sel - WALL_ROWS + 1 : 0;
     /* on a small screen (800 x 600), keep the buttons on it */
     RECT wa = ShWorkArea();
     LONG hh = w->Rect.bottom - w->Rect.top;
     if (w->Rect.bottom > wa.bottom) { w->Rect.top = MAX(wa.top, wa.bottom - hh); w->Rect.bottom = w->Rect.top + hh; }
 }
 
+/* Control Panel's Display opens the Background; Settings and Colors open their own page */
+VOID DisplayOpenAt(int Which)
+{
+    Page = CLAMP(Which, 0, P_COUNT - 1);
+    ShOpenWindow(&DisplayWindow);
+    ShBringToFront(&DisplayWindow);
+    ShInvalidateWindow(&DisplayWindow);
+}
+
 /* ------------------------------------------------------------ "Do you want to keep these display settings?" */
-static RECT KeepButton(RECT c, int Id) { return MakeRect(c.right - 12 - (KP_REVERT - Id + 1) * 112 + 4, c.bottom - 38, 104, 26); }
+static RECT KeepButton(RECT c, int Id) { return MakeRect((c.left + c.right) / 2 - 81 + (Id - KP_KEEP) * 87, c.bottom - 36, 75, 23); }
 
 static VOID PaintKeep(PSHWINDOW w, PSURFACE s, RECT c)
 {
+    GdiFillRect(s, c, FACE);
     if (ShIcons.MbQuestion) GdiDrawImage(s, ShIcons.MbQuestion, c.left + 18, c.top + 18, 255);
-    FontDraw(s, Apxw.FontUiBold, c.left + 62, c.top + 32, "Do you want to keep these display settings?", ShColors.Heading);
+    FontDraw(s, Apxw.FontUi, c.left + 66, c.top + 32, "You have changed your display settings. Do you want to keep them?", BLACK);
     _snprintf(KeepText, sizeof(KeepText), Keep3d ? "Going back to the 2D desktop in %d second%s." :
-              "Reverting to the previous resolution in %d second%s.", (int)KeepLeft, KeepLeft == 1 ? "" : "s");
-    FontDraw(s, Apxw.FontUi, c.left + 62, c.top + 56, KeepText, RGB(30, 30, 30));
-    RECT f = { c.left, c.bottom - 50, c.right, c.bottom };
-    GdiFillRect(s, f, RGB(240, 240, 240));
-    GdiFillRect(s, MakeRect(f.left, f.top, f.right - f.left, 1), RGB(223, 223, 223));
-    ShDrawButton(s, KeepButton(c, KP_KEEP), "Keep changes", w->Hot == KP_KEEP, w->Pressed == KP_KEEP);
-    ShDrawButton(s, KeepButton(c, KP_REVERT), "Revert", w->Hot == KP_REVERT || w->Hot == 0, w->Pressed == KP_REVERT);
+              "Going back to the previous screen area in %d second%s.", (int)KeepLeft, KeepLeft == 1 ? "" : "s");
+    FontDraw(s, Apxw.FontUi, c.left + 66, c.top + 56, KeepText, BLACK);
+    Cl99Button(s, KeepButton(c, KP_KEEP), "Yes", w->Pressed == KP_KEEP, FALSE, TRUE);
+    Cl99Button(s, KeepButton(c, KP_REVERT), "No", w->Pressed == KP_REVERT, TRUE, TRUE);
 }
 
 static int HitKeep(PSHWINDOW w, LONG x, LONG y, RECT c)
@@ -331,7 +800,8 @@ static VOID KeyKeep(PSHWINDOW w, PKEY_EVENT k)
     UNREFERENCED_PARAMETER(w);
     if (k->Code == 0x01 && !k->E0) FinishKeep(FALSE);
     else if (k->Code == 0x1C) FinishKeep(FALSE);           /* Enter = the default, Revert, like Windows */
-    else if (k->Ch == 'k' || k->Ch == 'K') FinishKeep(TRUE);
+    else if (k->Ch == 'y' || k->Ch == 'Y') FinishKeep(TRUE);
+    else if (k->Ch == 'n' || k->Ch == 'N') FinishKeep(FALSE);
 }
 
 static BOOLEAN QueryCloseKeep(PSHWINDOW w)
@@ -354,20 +824,23 @@ static VOID TickKeep(PSHWINDOW w)
 VOID DisplayInitialize(VOID)
 {
     SHWINDOW *w = &DisplayWindow;
-    w->Title = "Screen Resolution";
+    w->Title = "Display Properties";
     w->Icon = ShIcons.Display16;
-    w->Rect = MakeRect(240, 60, 520 + 2 * FRAME, 520 + TITLE_H + FRAME);
+    w->Rect = MakeRect(240, 60, 410 + 2 * FRAME, 462 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = Paint;
     w->HitTest = HitTest;
     w->Click = Click;
+    w->Drag = Drag;
     w->Key = Key;
+    w->Wheel = Wheel;
     w->MenuCommand = Menu;
     w->Opened = Opened;
+    w->QueryClose = QueryClose;
 
     w = &KeepWindow;
     w->Title = "Display Settings";
-    w->Rect = MakeRect(0, 0, 430 + 2 * FRAME, 140 + TITLE_H + FRAME);
+    w->Rect = MakeRect(0, 0, 470 + 2 * FRAME, 120 + TITLE_H + FRAME);
     w->Dialog = TRUE;
     w->FixedSize = TRUE;
     w->Paint = PaintKeep;

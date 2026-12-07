@@ -159,6 +159,11 @@ BOOLEAN ShAppearanceSetting(PCSTR Key, PCSTR Value)
     else if (!_stricmp(Key, "StartBackground")) { a->StartCustom = !!_stricmp(Value, "theme"); if (a->StartCustom) a->StartColor = ParseHex(Value); }
     else if (!_stricmp(Key, "StartPattern")) a->StartPattern = MIN(v, (ULONG)SP_COUNT - 1);
     else if (!_stricmp(Key, "StartTiles")) a->StartTilesAccent = v == 1;
+    else if (!_stricmp(Key, "Scheme")) a->SchemeCustom = v == 1;
+    else if (!_stricmp(Key, "SchemeTitle")) a->SchemeTitle = ParseHex(Value);
+    else if (!_stricmp(Key, "SchemeTitle2")) a->SchemeTitle2 = ParseHex(Value);
+    else if (!_stricmp(Key, "SchemeFace")) a->SchemeFace = ParseHex(Value);
+    else if (!_stricmp(Key, "SchemeSelection")) a->SchemeHot = ParseHex(Value);
     else return FALSE;
     return TRUE;
 }
@@ -170,11 +175,16 @@ ULONG ShAppearanceWriteSettings(PCHAR Out, ULONG Size)
     ShUtf16ToUtf8(path, sizeof(path), a->WallPath, (ULONG)wcslen(a->WallPath));
     CHAR sb[8];
     if (a->StartCustom) _snprintf(sb, sizeof(sb), "%06X", a->StartColor & 0xFFFFFF); else strcpy(sb, "theme");
-    return (ULONG)_snprintf(Out, Size, "[Appearance]\r\nCustomColor=%u\r\nColor=%06X\r\nBackground=%u\r\nBackgroundPicture=%u\r\n"
+    ULONG n = (ULONG)_snprintf(Out, Size, "[Appearance]\r\nCustomColor=%u\r\nColor=%06X\r\nBackground=%u\r\nBackgroundPicture=%u\r\n"
                             "BackgroundFile=%s\r\nBackgroundColor=%06X\r\nPicturePosition=%u\r\n"
                             "StartBackground=%s\r\nStartPattern=%u\r\nStartTiles=%u\r\n",
                             a->CustomColor ? 1 : 0, a->Color & 0xFFFFFF, a->WallSource, a->WallIndex, path,
                             a->WallColor & 0xFFFFFF, a->WallPos, sb, a->StartPattern, a->StartTilesAccent ? 1 : 0);
+    if (n < Size)
+        n += (ULONG)_snprintf(Out + n, Size - n, "Scheme=%u\r\nSchemeTitle=%06X\r\nSchemeTitle2=%06X\r\nSchemeFace=%06X\r\nSchemeSelection=%06X\r\n",
+                              a->SchemeCustom ? 1 : 0, a->SchemeTitle & 0xFFFFFF, a->SchemeTitle2 & 0xFFFFFF, a->SchemeFace & 0xFFFFFF,
+                              a->SchemeHot & 0xFFFFFF);
+    return n;
 }
 
 /* ================================================================ Desktop Background */

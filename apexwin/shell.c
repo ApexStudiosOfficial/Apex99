@@ -582,8 +582,8 @@ static VOID ShLoadSettingsFile(VOID)
         else if (!_stricmp(buf, "KeyRate")) { ShKeyRepeatRate = MIN(v, 31u); I8042SetTypematic(ShKeyRepeatDelay, ShKeyRepeatRate); }
         else if (!_stricmp(buf, "CaretBlink") && v >= 100 && v <= 2000) ShCaretBlink = v;
         else if (!_stricmp(buf, "FollowWindow")) ShAutoResize = v != 0;
-        else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = v != 0;
-        else if (!_stricmp(buf, "Combine") && v <= TBC_NEVER) ShTaskbar.Combine = (UCHAR)v;
+        else if (!_stricmp(buf, "SmallButtons")) ShTaskbar.Small = TRUE;            /* Apex99: always */
+        else if (!_stricmp(buf, "Combine")) ShTaskbar.Combine = TBC_NEVER;          /* Apex99: never, like Windows 2000 */
         else if (!_stricmp(buf, "Pins")) SetPins(eq + 1);
         else if (!_stricmp(buf, "Location")) ShTaskbar.Top = v == 1;
         else if (!_stricmp(buf, "Clock")) ShTaskbar.Clock = v != 0;
@@ -713,6 +713,12 @@ static VOID ShComputeColors(VOID)
         ShY2kFace = RGB(t->Taskbar[0], t->Taskbar[1], t->Taskbar[2]);
         ShY2kHot = RGB(t->Accent[0], t->Accent[1], t->Accent[2]);
         ShY2kTitle2 = t->Title2[0] | t->Title2[1] | t->Title2[2] ? RGB(t->Title2[0], t->Title2[1], t->Title2[2]) : RGB(166, 202, 240);
+        if (ShAppearance.SchemeCustom) {            /* Display Properties' Colors: a scheme of your own */
+            ShY2kTitle = ShAppearance.SchemeTitle | 0xFF000000;
+            ShY2kTitle2 = ShAppearance.SchemeTitle2 | 0xFF000000;
+            ShY2kFace = ShAppearance.SchemeFace | 0xFF000000;
+            ShY2kHot = ShAppearance.SchemeHot | 0xFF000000;
+        }
     }
     ShCrashScreenUpdate();                         /* a stop now looks like this family's */
     ShColors.TitleText = RGB(8, 16, 28);
@@ -881,6 +887,7 @@ VOID ShApplyTheme(ULONG Index, BOOLEAN Animate)
     if (Index >= SH_THEME_COUNT) Index = 0;
     /* a theme brings its own picture and colour, like Windows */
     ShAppearance.CustomColor = FALSE;
+    ShAppearance.SchemeCustom = FALSE;
     ShAppearance.StartCustom = FALSE;
     ShAppearance.WallSource = WS_THEME;
     ShSettings.Theme = Index;
@@ -934,7 +941,7 @@ VOID ShRegisterWindow(PSHWINDOW w)
 }
 
 /* ------------------------------------------------------------ taskbar geometry (Taskbar Properties) */
-SH_TASKBAR_SETTINGS ShTaskbar = { FALSE, FALSE, FALSE, TRUE, TRUE, TRUE };
+SH_TASKBAR_SETTINGS ShTaskbar = { FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, 0, TBC_NEVER };   /* Apex99: always small, never combined (Windows 2000's) */
 static LONG TbShown = 40;                   /* pixels of the taskbar on screen (auto-hide slides it) */
 static ULONGLONG TbLeaveTick;
 
@@ -1365,7 +1372,7 @@ static LONG ItemW(VOID)
 static VOID LayoutItems(VOID)
 {
     /* "Combine when taskbar is full": labelled buttons while they fit at 120 px or more */
-    UCHAR mode = StyIconButtons() ? TBC_ALWAYS : ShTaskbar.Combine;
+    UCHAR mode = TBC_NEVER;                 /* Apex99: a labelled button for every window, as in Windows 2000 */
     LONG orbRight = OrbRect().right;
     TbLabels = mode != TBC_ALWAYS;
     BuildItems(mode != TBC_NEVER);
@@ -3560,7 +3567,7 @@ static VOID DesktopCommand(int Cmd)
     PCWSTR sel[FO_MAX_ITEMS];
     ULONG nsel = DeskSelectedPaths(selBuf, sel, FO_MAX_ITEMS);
     switch (Cmd) {
-    case DESK_PERSONALIZE: ShOpenWindow(&PersonalizeWindow); break;
+    case DESK_PERSONALIZE: DisplayOpenAt(0); break;          /* Apex99: Properties, Apex97's Display Properties */
     case DESK_GADGET: case DESK_GADGET + 1: case DESK_GADGET + 2: case DESK_GADGET + 3: ShGadgetToggle(Cmd - DESK_GADGET); break;
     case DESK_SOUNDS: ShOpenWindow(&SoundsWindow); break;
     case DESK_REFRESH: ReloadDesktop(); ShInvalidate(MakeRect(0, 0, W, H)); break;
@@ -3623,7 +3630,7 @@ static VOID DesktopCommand(int Cmd)
         break;
     case DESK_MUTE: ShSetMute(!ShGetMute()); ShVolumeChanged(); ShSaveSettings(); break;
     case DESK_SHOWDESK: ShowDesktop(); break;
-    case DESK_RESOLUTION: ShOpenWindow(&DisplayWindow); break;
+    case DESK_RESOLUTION: DisplayOpenAt(3); break;
     case DESK_TASKMGR: ShOpenWindow(&TaskManagerWindow); break;
     case SM_CMD_SHUTDOWN: case SM_CMD_RESTART: case SM_CMD_LOGOFF: case SM_CMD_LOCK: case SM_CMD_SWITCH: ShPowerCommand(Cmd); break;
     case SM_CMD_OPEN: case SM_CMD_RUNAS: case SM_CMD_SHORTCUT: case SM_CMD_ACCOUNT: case SM_CMD_PIN: case SM_CMD_UNPIN: SmCommand(Cmd); break;
@@ -3707,13 +3714,12 @@ static VOID DesktopContextMenu(int Icon, LONG x, LONG y)
     m[n++] = (SH_MENU_ITEM){ NULL, 0 };
     m[n++] = (SH_MENU_ITEM){ "New", 0, .Sub = newm, .SubCount = 3 };
     m[n++] = (SH_MENU_ITEM){ NULL, 0 };
-    m[n++] = (SH_MENU_ITEM){ "Screen resolution", DESK_RESOLUTION };
     static SH_MENU_ITEM gad[4];
     if (ShStyle == STYLE_AERO) {                  /* Windows 7's gadgets, with the Aero themes (Milestone 27) */
         for (int g = 0; g < 4; g++) gad[g] = (SH_MENU_ITEM){ ShGadgetNames[g], DESK_GADGET + g, FALSE, (ShGadgetsShown >> g) & 1 };
         m[n++] = (SH_MENU_ITEM){ "Gadgets", 0, .Sub = gad, .SubCount = 4 };
     }
-    m[n++] = (SH_MENU_ITEM){ "Personalize", DESK_PERSONALIZE };
+    m[n++] = (SH_MENU_ITEM){ "Properties", DESK_PERSONALIZE };
     DeskSelectOnly(-1);
     DesktopFocused = TRUE;
     InvalidateDesktop();
@@ -4941,6 +4947,8 @@ static VOID UpdateAutoHide(VOID)
 /* after Taskbar Properties: move everything that depends on the work area */
 VOID ShApplyTaskbar(VOID)
 {
+    ShTaskbar.Small = TRUE;                 /* Apex99: small icons, never combined, whatever a file says */
+    ShTaskbar.Combine = TBC_NEVER;
     TbShown = TbH();
     TbLeaveTick = KeQueryTickCount();
     RECT wa = ShWorkArea();
@@ -5562,7 +5570,8 @@ VOID DesktopThread(PVOID Context)
     Games99Initialize();                         /* Apex99: FreeCell, Mahjong, War */
     MailInitialize();                            /* Apex99: Apex Mail */
     HardwareInitialize();
-    FontViewInitialize();                        /* Apex99: OpenType fonts */                        /* Apex99: Device Manager, Keyboard, Add/Remove Hardware */
+    FontViewInitialize();
+    DesktopThemesInitialize();                   /* Apex99: Apex97's Desktop Themes */                        /* Apex99: OpenType fonts */                        /* Apex99: Device Manager, Keyboard, Add/Remove Hardware */
     MediaPlayerInitialize();
     PinballInitialize();
     PhotosInitialize();

@@ -14,6 +14,9 @@ static VOID OpenLiveSetup(VOID) { ShRunProgramFile(L"\\SystemRoot\\EXTRAS\\LIVE\
 static VOID OpenNetChooser(VOID) { ShShowNetworkChooser(); }                          /* Milestone 25 */
 static VOID OpenDiskMgmt(VOID) { AdminToolsShow(0); }
 static VOID OpenEventViewer(VOID) { AdminToolsShow(1); }
+static VOID OpenDisplayBack(VOID) { DisplayOpenAt(0); }             /* Apex99: Display Properties, Apex97's */
+static VOID OpenDisplayColors(VOID) { DisplayOpenAt(2); }
+static VOID OpenDisplaySaver(VOID) { DisplayOpenAt(1); }
 
 static const SH_PROGRAM BuiltIn[] = {
     /* first of the Explorer windows' programs, so they all sit on its taskbar button, like Windows 7's */
@@ -62,11 +65,10 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Theater POS", "theaterpos.exe", "Sell movie tickets and snacks: Apex99 Embedded's sample point of sale", &ShIcons.Pos, &PosWindow, NULL, PC_MAIN, FALSE },
     { "Install Apex99", "setup.exe", "Put Apex99 on this computer's hard disk", &ShIcons.Setup, &SetupWindow, NULL, PC_SYSTEM, TRUE },
     /* settings pages */
-    { "Personalization", "personalize", "Themes: pictures, colours and sounds together", &ShIcons.CPanel, &PersonalizeWindow, NULL, PC_CONTROL, FALSE },
-    { "Desktop Background", "background", "A picture or a colour for your desktop", &ShIcons.Picture, &BackgroundWindow, NULL, PC_CONTROL, FALSE },
-    { "Window Color", "colors", "The colour of windows, Start menu and taskbar", &ShIcons.Palette, &WindowColorWindow, NULL, PC_CONTROL, FALSE },
-    { "Display", "desk.cpl", "Screen resolution", &ShIcons.Display, &DisplayWindow, NULL, PC_CONTROL, FALSE },
-    { "Screen Saver", "scrnsave", "Pick a screen saver and when it starts", &ShIcons.ScrSave, &ScreenSaverWindow, NULL, PC_CONTROL, FALSE },
+    { "Desktop Themes", "personalize", "Wallpaper, colors and sounds that go together", &ShIcons.Palette, &DesktopThemesWindow, NULL, PC_CONTROL, FALSE },
+    { "Display", "desk.cpl", "Wallpaper, screen saver, colors and screen area", &ShIcons.Display, NULL, OpenDisplayBack, PC_CONTROL, FALSE },
+    { "Display: Colors", "colors", "The colors of the desktop, title bars and 3D objects", &ShIcons.Palette, NULL, OpenDisplayColors, PC_CONTROL, FALSE },
+    { "Display: Screen Saver", "scrnsave", "Pick a screen saver and when it starts", &ShIcons.ScrSave, NULL, OpenDisplaySaver, PC_CONTROL, FALSE },
     { "Programs and Features", "appwiz.cpl", "Uninstall programs you've installed, like Apex Office", &ShIcons.Setup, &AppWizWindow, NULL, PC_CONTROL, FALSE },
     { "Network", "ncpa.cpl", "Network adapters, your IP address and connection status", &ShIcons.Network, &NetworkWindow, NULL, PC_CONTROL, FALSE },
     { "Sound", "mmsys.cpl", "Sound schemes, event sounds and volume", &ShIcons.Speaker, &SoundsWindow, NULL, PC_CONTROL, FALSE },
