@@ -103,6 +103,7 @@ extern ULONG ShLook;
 extern ULONG ShColorDepth;      /* Apex99: 2, 16, 256, 24 or 32 (depth.c) */
 extern ULONG ShDepthOverride;   /* Apex99: 16 for the boot screen and Setup, else 0 (depth.c) */
 #define SH_DEPTH (ShDepthOverride ? ShDepthOverride : ShColorDepth)   /* the depth on the screen now */
+#define SH_PALETTED(d) ((d) == 2 || (d) == 16 || (d) == 256)   /* 2, 16 or 256 colours (24 and 32 are bits: true colour) */
 ULONG ShReduceColor(ULONG c, LONG X, LONG Y);
 BOOLEAN ShColorDepthValid(ULONG Depth);
 PCSTR ShColorDepthName(ULONG Depth);

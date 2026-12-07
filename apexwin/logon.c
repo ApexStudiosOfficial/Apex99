@@ -774,7 +774,7 @@ static RECT Y2kWindow(PSURFACE s, RECT b, PCSTR Title)
     GdiFillRect(s, b, RGB(212, 208, 200));
     StyBevel(s, b, TRUE);
     RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
-    if (SH_DEPTH <= 256) GdiFillRect(s, t, RGB(10, 36, 106));     /* no gradients in 256 colours or fewer */
+    if (SH_PALETTED(SH_DEPTH)) GdiFillRect(s, t, RGB(10, 36, 106));     /* no gradients in 256 colours or fewer */
     else for (LONG x = 0; x < t.right - t.left; x++)
         GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
     FontDraw(s, Apxw.FontUiBold, t.left + 6, t.top + 15, Title, RGB(255, 255, 255));
@@ -798,7 +798,7 @@ static VOID PaintBox(PSURFACE s)
     StyBevel(s, b, TRUE);
     /* title bar: navy into blue, left to right, like Windows 2000 */
     RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
-    if (SH_DEPTH <= 256) GdiFillRect(s, t, RGB(10, 36, 106));     /* no gradients in 256 colours or fewer */
+    if (SH_PALETTED(SH_DEPTH)) GdiFillRect(s, t, RGB(10, 36, 106));     /* no gradients in 256 colours or fewer */
     else for (LONG x = 0; x < t.right - t.left; x++)
         GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
     PCSTR title = Message ? "Apex99" : Mode == LOGON_LOCKED ? "Unlock Computer" : "Log On to Apex99";
