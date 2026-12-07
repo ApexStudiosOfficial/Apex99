@@ -506,6 +506,8 @@ NTSTATUS ShSavePicture(PCWSTR Path, PSURFACE S);       /* .png .jpg .gif .bmp, b
 BOOLEAN  ShIsPictureFileName(PCWSTR Name);
 BOOLEAN  ShIsAudioFileName(PCWSTR Name);
 extern SHWINDOW SolitaireWindow;
+extern SHWINDOW FreeCellWindow, MahjongWindow, WarWindow;   /* Apex99 (games99.c) */
+VOID Games99Initialize(VOID);
 extern SHWINDOW ApxVerWindow;                /* About ApexOS: apxver, winver (Milestone 29) */
 VOID ApxVerInitialize(VOID);
 /* playing cards, as Solitaire draws them (Milestone 28: for the Apex Plus card games).

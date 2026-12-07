@@ -5526,6 +5526,7 @@ VOID DesktopThread(PVOID Context)
     GarbageInitialize();
     PaintInitialize();
     SolitaireInitialize();
+    Games99Initialize();                         /* Apex99: FreeCell, Mahjong, War */
     MediaPlayerInitialize();
     PinballInitialize();
     PhotosInitialize();
