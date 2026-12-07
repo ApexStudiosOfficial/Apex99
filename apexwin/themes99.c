@@ -236,7 +236,7 @@ VOID DesktopThemesInitialize(VOID)
 {
     SHWINDOW *w = &DesktopThemesWindow;
     w->Title = "Desktop Themes";
-    w->Icon = ShIcons.Palette16;
+    w->Icon = ShIcons.Themes16;
     w->Rect = MakeRect(180, 70, 560 + 2 * FRAME, 420 + TITLE_H + FRAME);
     w->FixedSize = TRUE;
     w->Paint = Paint;

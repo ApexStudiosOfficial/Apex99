@@ -466,21 +466,21 @@ VOID HardwareInitialize(VOID)
 {
     SHWINDOW *w = &DeviceManagerWindow;
     w->Title = "Device Manager";
-    w->Icon = ShIcons.Pc16;
+    w->Icon = ShIcons.System16;
     w->Rect = MakeRect(180, 70, 480 + 2 * FRAME, 440 + TITLE_H + FRAME);
     w->MinW = 360; w->MinH = 300;
     w->Paint = DmPaint; w->HitTest = DmHitTest; w->Click = DmClick; w->Key = DmKey; w->Wheel = DmWheel; w->MenuCommand = DmCommand;
     ShRegisterWindow(w);
     w = &KeyboardPropsWindow;
     w->Title = "Keyboard Properties";
-    w->Icon = ShIcons.Mouse16;
+    w->Icon = ShIcons.Keyboard16;
     w->Rect = MakeRect(240, 110, 400 + 2 * FRAME, 330 + TITLE_H + FRAME);
     w->Dialog = TRUE; w->FixedSize = TRUE;
     w->Paint = KbPaint; w->HitTest = KbHitTest; w->Click = KbClick; w->Drag = KbDrag; w->Opened = KbOpened;
     ShRegisterWindow(w);
     w = &AddHardwareWindow;
     w->Title = "Add/Remove Hardware Wizard";
-    w->Icon = ShIcons.Pc16;
+    w->Icon = ShIcons.Hardware16;
     w->Rect = MakeRect(200, 100, 500 + 2 * FRAME, 360 + TITLE_H + FRAME);
     w->Dialog = TRUE; w->FixedSize = TRUE;
     w->Paint = AhPaint; w->HitTest = AhHitTest; w->Click = AhClick; w->Opened = AhOpened;

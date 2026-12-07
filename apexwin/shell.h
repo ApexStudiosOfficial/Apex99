@@ -1010,6 +1010,8 @@ typedef struct _SH_ICONS {
     PAPXIMAGE Ease, Ease16;                      /* Milestone 37: Ease of Access */
     PAPXIMAGE Pos, Pos16, Rdp, Rdp16, Inventory, Inventory16, Policy, Policy16;   /* Milestone 38: the new editions' programs */
     PAPXIMAGE Classroom, Classroom16;            /* Milestone 39: Educator's Classroom */
+    PAPXIMAGE Keyboard, Keyboard16, Fonts, Fonts16, Printer, Printer16, GameCtl, GameCtl16, Hardware, Hardware16;   /* Apex99 */
+    PAPXIMAGE Mail, Mail16, Themes, Themes16, System, System16, FolderOpt, FolderOpt16;
 } SH_ICONS;
 extern SH_ICONS ShIcons;
 /* icon sets (Milestone 29): the icons in each era's style, in ICONS\<set> beside each icon */

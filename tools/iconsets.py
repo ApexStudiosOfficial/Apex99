@@ -98,14 +98,17 @@ _HALF = np.concatenate([np.array([(r, g, b) for r in range(0, 256, 51) for g in 
 _BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16 - 0.47
 
 
+NATIVE = False     # the drawing is Apex99's own (w2kicons.py): already outlined, so no edge or shadow added
+
+
 def _w2k(arr, size, pal, dither):
     """Windows 2000's icons: soft shading kept, a little more colour, a crisp dark edge, the shape
        cut out (no half-see-through edge), every pixel one of the palette's colours"""
     a = arr.copy()
-    a[..., :3] = _sat(a[..., :3], 1.12, 1.02)
+    if not NATIVE: a[..., :3] = _sat(a[..., :3], 1.12, 1.02)
     a = _resize(a, size)
-    a = _outline(a, 0.32, 1) if size > 16 else a
-    a = _shadow(a, 1, 1, 0.6, 0.35) if size > 16 else a
+    a = _outline(a, 0.32, 1) if size > 16 and not NATIVE else a
+    a = _shadow(a, 1, 1, 0.6, 0.35) if size > 16 and not NATIVE else a
     alpha = (a[..., 3] > 0.5).astype(np.float32)
     rgb = a[..., :3]
     if dither:
@@ -123,7 +126,7 @@ def variant(im, set_name, size):
     if set_name == 'W2K':
         return _w2k(arr, size, _HALF, 0.12)
     if set_name == 'W2K16':
-        return _w2k(arr, size, _VGA16, 0.28)
+        return _w2k(arr, size, _VGA16, 0.28 if size > 16 else 0.1)
     if set_name == 'CLASSIC':
         # draw it small, in the system palette with hard edges, then make each pixel a square
         grid = 16 if size <= 16 else 24 if size < 40 else 32 if size < 64 else size // 2

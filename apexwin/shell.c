@@ -406,7 +406,10 @@ static VOID ShLoadIcons(VOID)
                            &ShIcons.Server, &ShIcons.Server16, &ShIcons.SysAdmin, &ShIcons.SysAdmin16, &ShIcons.Connect, &ShIcons.Connect16,
                            &ShIcons.MediaCenter, &ShIcons.MediaCenter16, &ShIcons.Mouse, &ShIcons.Mouse16, &ShIcons.Zip, &ShIcons.Zip16, &ShIcons.Vpc, &ShIcons.Vpc16, &ShIcons.Clock, &ShIcons.Clock16, &ShIcons.Ease, &ShIcons.Ease16,
                            &ShIcons.Pos, &ShIcons.Pos16, &ShIcons.Rdp, &ShIcons.Rdp16, &ShIcons.Inventory, &ShIcons.Inventory16, &ShIcons.Policy, &ShIcons.Policy16,
-                           &ShIcons.Classroom, &ShIcons.Classroom16 };
+                           &ShIcons.Classroom, &ShIcons.Classroom16,
+                           &ShIcons.Keyboard, &ShIcons.Keyboard16, &ShIcons.Fonts, &ShIcons.Fonts16, &ShIcons.Printer, &ShIcons.Printer16,
+                           &ShIcons.GameCtl, &ShIcons.GameCtl16, &ShIcons.Hardware, &ShIcons.Hardware16, &ShIcons.Mail, &ShIcons.Mail16,
+                           &ShIcons.Themes, &ShIcons.Themes16, &ShIcons.System, &ShIcons.System16, &ShIcons.FolderOpt, &ShIcons.FolderOpt16 };
     static const PCWSTR names[] = { L"FOLDER", L"FOLDER16", L"DOC", L"DOC16", L"TXT", L"TXT16", L"HDD", L"HDD16",
                                     L"CD", L"CD16", L"PC", L"PC16", L"NOTE", L"NOTE16",
                                     L"CMD", L"CMD16", L"MINE", L"MINE16",
@@ -419,7 +422,9 @@ static VOID ShLoadIcons(VOID)
                                     L"BROWSER", L"BROW16", L"NETWORK", L"NET16", L"ADMIN", L"ADMIN16", L"EVENTS", L"EVENT16", L"SECURE", L"SECUR16",
                                     L"FDESK", L"FDESK16", L"FDOWN", L"FDOWN16", L"FDOCS", L"FDOCS16", L"FMUSIC", L"FMUS16", L"FPICS", L"FPICS16", L"FVIDS", L"FVIDS16",
                                     L"SERVER", L"SERV16", L"SYSADMIN", L"SYSA16", L"CONNECT", L"CONN16", L"MEDIACTR", L"MCTR16", L"MOUSE", L"MOUSE16", L"ZIP", L"ZIP16", L"VPC", L"VPC16", L"DATETIME", L"DATE16", L"EASE", L"EASE16",
-                                    L"POS", L"POS16", L"RDP", L"RDP16", L"INVENT", L"INVEN16", L"POLICY", L"POLIC16", L"CLASS", L"CLASS16" };
+                                    L"POS", L"POS16", L"RDP", L"RDP16", L"INVENT", L"INVEN16", L"POLICY", L"POLIC16", L"CLASS", L"CLASS16",
+                                    L"KEYBD", L"KEYB16", L"FONTS", L"FONTS16", L"PRINTER", L"PRNT16", L"GAMECTL", L"GAME16", L"HARDWR", L"HARD16",
+                                    L"MAIL", L"MAIL16", L"THEMES", L"THEM16", L"SYSTEM", L"SYST16", L"FOLDOPT", L"FOPT16" };
     ULONG loaded = 0;
     PAPXIMAGE orb48 = ImgScale(Apxw.Orb, 48, 48), orb16 = ImgScale(Apxw.Orb, 16, 16);
     for (ULONG i = 0; i < ARRAYSIZE(names); i++) {

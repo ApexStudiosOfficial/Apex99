@@ -188,7 +188,7 @@ VOID FontViewInitialize(VOID)
 {
     SHWINDOW *w = &FontViewWindow;
     w->Title = "Font Viewer";
-    w->Icon = ShIcons.Txt16;
+    w->Icon = ShIcons.Fonts16;
     w->Rect = MakeRect(150, 50, 640 + 2 * FRAME, 520 + TITLE_H + FRAME);
     w->MinW = 400; w->MinH = 300;
     w->Paint = Paint; w->HitTest = HitTest; w->Click = Click; w->Wheel = Wheel; w->Key = Key; w->QueryClose = QueryClose;

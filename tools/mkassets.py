@@ -1434,66 +1434,33 @@ W2K_ICONS = {'PC': w2k_computer, 'FOLDER': w2k_folder, 'FDOCS': lambda: w2k_fold
 
 
 def make_icons(root):
+    """Apex99's icons: every one its own drawing (w2kicons.py), at 48 and 16 pixels (the message box's at 32),
+       written as the base and as the 256- and 16-colour sets"""
     global ICON_SETS
+    import iconsets, w2kicons
     ICON_SETS = True
+    iconsets.NATIVE = True
     os.makedirs(root, exist_ok=True)
-    for name, fn in (('FOLDER', icon_folder), ('DOC', lambda: icon_document(lines=False)),
-                     ('TXT', lambda: icon_document(lines=True)), ('HDD', lambda: icon_drive(cd=False)),
-                     ('CD', lambda: icon_drive(cd=True)), ('PC', icon_computer), ('NOTE', icon_notepad), ('CMD', icon_cmd), ('MINE', icon_mine), ('SETUP', icon_setup)):
-        big = W2K_ICONS.get(name, fn)()
-        _finish_icon(big, 48, os.path.join(root, name + '.AIM'))
-        _finish_icon(big, 16, os.path.join(root, name + '16.AIM'))
-    for name, fn in (('SPEAKER', icon_speaker), ('COPY', icon_copy), ('DISPLAY', icon_display), ('SCRSAVE', icon_scrsave),
-                     ('TASKBAR', icon_taskbar), ('PALETTE', icon_palette), ('PICTURE', icon_picture), ('CPANEL', icon_cpanel)):
-        big = W2K_ICONS.get(name, fn)()
-        _finish_icon(big, 48, os.path.join(root, name + '.AIM'))
-        _finish_icon(big, 16, os.path.join(root, name[:4] + '16.AIM'))
-    big = icon_taskmgr()
-    _finish_icon(big, 48, os.path.join(root, 'TASKMGR.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'TMGR16.AIM'))
-    big = icon_users()
-    _finish_icon(big, 48, os.path.join(root, 'USERS.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'USERS16.AIM'))
-    for full, name in ((False, 'GARBAGE'), (True, 'GARBFULL')):
-        big = W2K_ICONS[name]()
-        _finish_icon(big, 48, os.path.join(root, name + '.AIM'))
-        _finish_icon(big, 16, os.path.join(root, ('GARB16' if not full else 'GARBF16') + '.AIM'))
-    big = icon_paint()
-    _finish_icon(big, 48, os.path.join(root, 'PAINT.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'PAINT16.AIM'))
-    big = icon_cards()
-    _finish_icon(big, 48, os.path.join(root, 'CARDS.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'CARDS16.AIM'))
-    big = icon_media()
-    _finish_icon(big, 48, os.path.join(root, 'MEDIA.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'MEDIA16.AIM'))
-    big = icon_pinball()
-    _finish_icon(big, 48, os.path.join(root, 'PINBALL.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'PINB16.AIM'))
-    big = icon_photos()
-    _finish_icon(big, 48, os.path.join(root, 'PHOTOS.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'PHOT16.AIM'))
-    for fn, a, b in ((icon_floppy, 'FLOPPY', 'FLOP16'), (icon_usb, 'USBDRV', 'USB16'), (icon_browser, 'BROWSER', 'BROW16'),
-                     (icon_network, 'NETWORK', 'NET16'), (icon_admin, 'ADMIN', 'ADMIN16'), (icon_events, 'EVENTS', 'EVENT16'),
-                     (icon_security, 'SECURE', 'SECUR16'), (icon_server, 'SERVER', 'SERV16'),
-                     (icon_sysadmin, 'SYSADMIN', 'SYSA16'), (icon_connect, 'CONNECT', 'CONN16'),
-                     (icon_mediacenter, 'MEDIACTR', 'MCTR16'), (icon_mouse, 'MOUSE', 'MOUSE16'), (icon_zip, 'ZIP', 'ZIP16'),
-                     (icon_vpc, 'VPC', 'VPC16'), (icon_clock, 'DATETIME', 'DATE16'), (icon_ease, 'EASE', 'EASE16'),
-                     (icon_pos, 'POS', 'POS16'), (icon_rdp, 'RDP', 'RDP16'), (icon_inventory, 'INVENT', 'INVEN16'),
-                     (icon_policy, 'POLICY', 'POLIC16'), (icon_classroom, 'CLASS', 'CLASS16')):
-        big = W2K_ICONS.get(a, fn)()
-        _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
-        _finish_icon(big, 16, os.path.join(root, b + '.AIM'))
-    for kind, a, b in (('desktop', 'FDESK', 'FDESK16'), ('downloads', 'FDOWN', 'FDOWN16'), ('documents', 'FDOCS', 'FDOCS16'),
-                       ('music', 'FMUSIC', 'FMUS16'), ('pictures', 'FPICS', 'FPICS16'), ('videos', 'FVIDS', 'FVIDS16')):
-        big = W2K_ICONS[a]() if a in W2K_ICONS else icon_special_folder(kind)
-        _finish_icon(big, 48, os.path.join(root, a + '.AIM'))
-        _finish_icon(big, 16, os.path.join(root, b + '.AIM'))
-    big = icon_shield()
-    _finish_icon(big, 48, os.path.join(root, 'SHIELD.AIM'))
-    _finish_icon(big, 16, os.path.join(root, 'SHLD16.AIM'))
-    for name, kind in (('MBERROR', 'error'), ('MBWARN', 'warn'), ('MBINFO', 'info'), ('MBQUEST', 'question')):
-        _finish_icon(icon_msg(kind), 32, os.path.join(root, name + '.AIM'))
+    pairs = [('FOLDER', 'FOLDER16'), ('DOC', 'DOC16'), ('TXT', 'TXT16'), ('HDD', 'HDD16'), ('CD', 'CD16'), ('PC', 'PC16'),
+             ('NOTE', 'NOTE16'), ('CMD', 'CMD16'), ('MINE', 'MINE16'), ('SETUP', 'SETUP16'), ('SPEAKER', 'SPEA16'),
+             ('COPY', 'COPY16'), ('DISPLAY', 'DISP16'), ('SCRSAVE', 'SCRS16'), ('TASKBAR', 'TASK16'), ('PALETTE', 'PALE16'),
+             ('PICTURE', 'PICT16'), ('CPANEL', 'CPAN16'), ('TASKMGR', 'TMGR16'), ('USERS', 'USERS16'), ('GARBAGE', 'GARB16'),
+             ('GARBFULL', 'GARBF16'), ('PAINT', 'PAINT16'), ('CARDS', 'CARDS16'), ('MEDIA', 'MEDIA16'), ('PINBALL', 'PINB16'),
+             ('PHOTOS', 'PHOT16'), ('FLOPPY', 'FLOP16'), ('USBDRV', 'USB16'), ('BROWSER', 'BROW16'), ('NETWORK', 'NET16'),
+             ('ADMIN', 'ADMIN16'), ('EVENTS', 'EVENT16'), ('SECURE', 'SECUR16'), ('SERVER', 'SERV16'), ('SYSADMIN', 'SYSA16'),
+             ('CONNECT', 'CONN16'), ('MEDIACTR', 'MCTR16'), ('MOUSE', 'MOUSE16'), ('ZIP', 'ZIP16'), ('VPC', 'VPC16'),
+             ('DATETIME', 'DATE16'), ('EASE', 'EASE16'), ('POS', 'POS16'), ('RDP', 'RDP16'), ('INVENT', 'INVEN16'),
+             ('POLICY', 'POLIC16'), ('CLASS', 'CLASS16'), ('FDESK', 'FDESK16'), ('FDOWN', 'FDOWN16'), ('FDOCS', 'FDOCS16'),
+             ('FMUSIC', 'FMUS16'), ('FPICS', 'FPICS16'), ('FVIDS', 'FVIDS16'), ('SHIELD', 'SHLD16'),
+             # Apex99: the applets that had none of their own
+             ('KEYBD', 'KEYB16'), ('FONTS', 'FONTS16'), ('PRINTER', 'PRNT16'), ('GAMECTL', 'GAME16'), ('HARDWR', 'HARD16'),
+             ('MAIL', 'MAIL16'), ('THEMES', 'THEM16'), ('SYSTEM', 'SYST16'), ('FOLDOPT', 'FOPT16')]
+    for big, small in pairs:
+        _finish_icon(w2kicons.draw(big, 48), 48, os.path.join(root, big + '.AIM'))
+        _finish_icon(w2kicons.draw(big, 16), 16, os.path.join(root, small + '.AIM'))
+    for name in ('MBERROR', 'MBWARN', 'MBINFO', 'MBQUEST'):
+        _finish_icon(w2kicons.draw(name, 32), 32, os.path.join(root, name + '.AIM'))
+    iconsets.NATIVE = False
 
 
 # ---------------------------------------------------------------- wallpaper

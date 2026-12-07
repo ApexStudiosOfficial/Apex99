@@ -733,7 +733,7 @@ VOID MailInitialize(VOID)
 {
     SHWINDOW *w = &MailWindow;
     w->Title = "Inbox - Apex Mail";
-    w->Icon = ShIcons.Doc16;
+    w->Icon = ShIcons.Mail16;
     w->Rect = MakeRect(110, 50, 760 + 2 * FRAME, 520 + TITLE_H + FRAME);
     w->MinW = 600;
     w->MinH = 400;
@@ -747,7 +747,7 @@ VOID MailInitialize(VOID)
     ShRegisterWindow(w);
     w = &MailComposeWindow;
     w->Title = "New Message";
-    w->Icon = ShIcons.Doc16;
+    w->Icon = ShIcons.Mail16;
     w->Rect = MakeRect(160, 90, 600 + 2 * FRAME, 420 + TITLE_H + FRAME);
     w->MinW = 420;
     w->MinH = 300;
