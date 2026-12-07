@@ -26,6 +26,7 @@ static const SH_PROGRAM BuiltIn[] = {
     { "Apex Thundershock", "iexplore.exe", "Browse the web: search, read and follow links", &ShIcons.Browser, &BrowserWindow, NULL, PC_MAIN, FALSE },
     { "Photos", "photos.exe", "Look at your pictures, and the Sample Pictures", &ShIcons.Photos, &PhotosWindow, NULL, PC_MAIN, FALSE },
     { "Apex Media Center", "ehshell.exe", "Your pictures, music and videos on the big screen", &ShIcons.MediaCenter, &MediaCenterWindow, NULL, PC_MAIN, FALSE },
+    { "Apex Mail", "apexmail.exe", "Read and write e-mail", &ShIcons.Doc, &MailWindow, NULL, PC_MAIN, FALSE },
     { "Media Player", "wmplayer.exe", "Play music: WAV files and the Sample Music", &ShIcons.Media, &MediaPlayerWindow, NULL, PC_MAIN, FALSE },
     { "Command Prompt", "cmd.exe", "Type commands: dir, cd, copy, type...", &ShIcons.Cmd, &CmdWindow, NULL, PC_ACCESSORIES, FALSE },
     { "Solitaire", "sol.exe", "Klondike: build each suit from Ace to King", &ShIcons.Cards, &SolitaireWindow, NULL, PC_GAMES, FALSE },
@@ -186,7 +187,7 @@ const SH_PROGRAM *ShFindProgram(PCSTR Name)
         { "syscheck", "msinfo32.exe" }, { "winver", "apxver.exe" }, { "sounds", "mmsys.cpl" }, { "display", "desk.cpl" },
         { "themes", "personalize" }, { "control panel", "control.exe" }, { "setup", "setup.exe" },
         { "netplwiz", "nusrmgr.cpl" }, { "recycle bin", "garbage" }, { "paint", "mspaint.exe" }, { "solitaire", "sol.exe" }, { "music", "wmplayer.exe" }, { "pinball", "pinball.exe" }, { "pictures", "photos.exe" }, { "photo viewer", "photos.exe" }, { "mplayer", "wmplayer.exe" }, { "klondike", "sol.exe" }, { "pbrush", "mspaint.exe" }, { "trash", "garbage" }, { "users", "nusrmgr.cpl" }, { "user accounts", "nusrmgr.cpl" },
-        { "browser", "iexplore.exe" }, { "thundershock", "iexplore.exe" }, { "apex thundershock", "iexplore.exe" }, { "apex browser", "iexplore.exe" }, { "internet explorer", "iexplore.exe" }, { "internet", "iexplore.exe" }, { "web", "iexplore.exe" },
+        { "mail", "apexmail.exe" }, { "email", "apexmail.exe" }, { "browser", "iexplore.exe" }, { "thundershock", "iexplore.exe" }, { "apex thundershock", "iexplore.exe" }, { "apex browser", "iexplore.exe" }, { "internet explorer", "iexplore.exe" }, { "internet", "iexplore.exe" }, { "web", "iexplore.exe" },
         { "edge", "iexplore.exe" }, { "msedge", "iexplore.exe" }, { "network", "ncpa.cpl" }, { "uninstall", "appwiz.cpl" }, { "add or remove programs", "appwiz.cpl" }, { "network connections", "ncpa.cpl" },
     };
     for (ULONG i = 0; i < ShProgramCount; i++) if (ShProgramAvailable(&ShPrograms[i]) && NameMatches(&ShPrograms[i], Name)) return &ShPrograms[i];
