@@ -105,9 +105,9 @@ extern const PCSTR ShStyleNames[STYLE_COUNT];
 extern ULONG ShStyle;           /* the current theme's family */
 extern BOOLEAN ShDark;
 
-#define SH_BUILTIN_THEMES 23     /* 14..20: Apex Plus's (Milestone 28); 21, 22: Metro 2015 (Milestone 29) */
+#define SH_BUILTIN_THEMES 1      /* Apex99: Classic Y2K */
 #define SH_THEME_COUNT 40       /* the built-in ones, then slots for installed custom themes (empty: Name NULL) */
-#define SH_DEFAULT_THEME 5      /* Fluent Dark */
+#define SH_DEFAULT_THEME 0      /* Classic Y2K */
 extern APX_THEME ShThemes[SH_THEME_COUNT];
 
 /* a theme as the .apxtheme file holds it (themefile.c) */

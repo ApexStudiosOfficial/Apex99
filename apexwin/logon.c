@@ -753,6 +753,33 @@ static VOID PaintMetro10(PSURFACE s)
 
 /* the dialog: a navy title bar, the ApexOS banner, then the fields (or a message) */
 
+/* Apex99's banner, across the top of the log-on box and the shutting-down window: the Apex mark,
+   ApexSoft Apex99, the navy rule under them (Windows 2000's way) */
+static RECT Y2kBanner(PSURFACE s, RECT b, LONG Top)
+{
+    RECT bn = MakeRect(b.left + 3, Top, b.right - b.left - 6, 72);
+    GdiGradientRect(s, bn, RGB(255, 255, 255), RGB(226, 232, 242));
+    PAPXIMAGE logo = Apxw.Logo ? Apxw.Logo : Apxw.Orb;
+    GdiDrawImageScaled(s, logo, MakeRect(bn.left + 22, bn.top + 10, 52, 52), 255);
+    FontDraw(s, Apxw.FontUiBold, bn.left + 88, bn.top + 22, "ApexSoft", RGB(70, 90, 140));
+    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 54, "Apex99", RGB(10, 36, 106));
+    GdiFillRect(s, MakeRect(bn.left, bn.bottom - 3, bn.right - bn.left, 3), RGB(10, 36, 106));
+    return bn;
+}
+
+/* a Windows 2000 window: grey, raised, its title bar navy into sky blue */
+static RECT Y2kWindow(PSURFACE s, RECT b, PCSTR Title)
+{
+    GdiFillRect(s, MakeRect(b.left + 4, b.top + 4, b.right - b.left, b.bottom - b.top), ARGB(70, 0, 0, 0));
+    GdiFillRect(s, b, RGB(212, 208, 200));
+    StyBevel(s, b, TRUE);
+    RECT t = MakeRect(b.left + 3, b.top + 3, b.right - b.left - 6, 20);
+    for (LONG x = 0; x < t.right - t.left; x++)
+        GdiFillRect(s, MakeRect(t.left + x, t.top, 1, 20), ShMix(RGB(10, 36, 106), RGB(166, 202, 240), (ULONG)(x * 255 / (t.right - t.left))));
+    FontDraw(s, Apxw.FontUiBold, t.left + 6, t.top + 15, Title, RGB(255, 255, 255));
+    return t;
+}
+
 static VOID PaintBox(PSURFACE s)
 {
     GdiFillRect(s, MakeRect(0, 0, SW, SH), BOX_BACK);
@@ -774,15 +801,7 @@ static VOID PaintBox(PSURFACE s)
         FontDraw(s, Apxw.FontUi, (b.left + b.right) / 2 - w / 2, b.top + 72, m, RGB(0, 0, 0));
         return;
     }
-    /* the banner */
-    RECT bn = MakeRect(b.left + 3, t.bottom, b.right - b.left - 6, 72);
-    GdiGradientRect(s, bn, RGB(255, 255, 255), RGB(226, 232, 242));
-    PAPXIMAGE logo = Apxw.Logo ? Apxw.Logo : Apxw.Orb;
-    GdiDrawImageScaled(s, logo, MakeRect(bn.left + 22, bn.top + 10, 52, 52), 255);
-    FontDraw(s, Apxw.FontDisplay, bn.left + 86, bn.top + 40, "Apex99", RGB(10, 36, 106));
-    PCSTR ed = ShEditionName() + 7;                       /* "Professional" */
-    FontDraw(s, Apxw.FontUiBold, bn.left + 88, bn.top + 60, ed, RGB(70, 90, 140));
-    GdiFillRect(s, MakeRect(bn.left, bn.bottom - 3, bn.right - bn.left, 3), RGB(10, 36, 106));
+    RECT bn = Y2kBanner(s, b, t.bottom);
     LONG y = bn.bottom + 18;
     if (Mode == LOGON_LOCKED) {
         CHAR m[160];
@@ -1080,7 +1099,7 @@ VOID LogonBegin(ULONG M, LONG W, LONG H)
     Focus = ShCurrentAccount >= 0 ? ShCurrentAccount : 0;
     if (M == LOGON_LOCKED && ShCurrentAccount >= 0) Chosen = ShCurrentAccount;
     else if (ShAccountCount == 1) Chosen = 0;            /* one account: straight to its password */
-    BoxMode = ShLogonBoxStyle();
+    BoxMode = TRUE;                     /* (Apex99: the Log On box, always) */
     LStyle = ShLoginScreenStyle();
     LogonReloadBack();                                  /* Control Panel may have changed it */
     if ((Rounded() || LStyle == SCREEN_CLASSIC) && Chosen < 0 && ShAccountCount) Chosen = Focus < (int)ShAccountCount ? Focus : 0;   /* Windows 10/11, Classic: the last user */
@@ -1243,6 +1262,7 @@ ULONG ShExitStyle = EXIT_MATCH;
 
 ULONG ShEffectiveExitStyle(VOID)
 {
+    return EXIT_CLASSIC;                /* (Apex99: the shutting-down window, Windows 2000's way) */
     if (ShEffectiveEdition() == ED_SERVER) return EXIT_CLASSIC;
     if (ShExitStyle < EXIT_STYLES) return ShExitStyle;
     switch (ShStyle) {
@@ -1261,7 +1281,7 @@ RECT LogonExitSpinnerRect(LONG W, LONG H, ULONG Style)
     case EXIT_METRO8: return MakeRect(W / 2 - 60, H / 2 - 56, 120, 30);
     case EXIT_METRO10: return MakeRect(W / 2 - 140, H / 2 - 44, 280, 30);
     case EXIT_AERO: return MakeRect(W / 2 - 150, H / 2 - 220, 300, 290);
-    case EXIT_CLASSIC: return MakeRect(W / 2 - 200, H / 2 - 80, 400, 160);
+    case EXIT_CLASSIC: return MakeRect(W / 2 - 210, H / 2 - 100, 420, 200);
     default: return MakeRect(0, 0, 0, 0);
     }
 }
@@ -1300,14 +1320,15 @@ VOID LogonPaintExit(PSURFACE s, LONG W, LONG H, ULONG Style, BOOLEAN Restart)
         SceneAeroComet(s, MakeRect(W / 2 - 110, H / 2 + 34, 220, 9), Ms());
         break;
     }
-    case EXIT_CLASSIC: {
-        SceneDrawBack(s, SCENE_CLASSIC, W, H, 0);
-        RECT b = MakeRect(W / 2 - 200, H / 2 - 80, 400, 160);
-        RECT in = SceneClassicPanel(s, b, Restart ? "Restarting Apex99" : "Shutting Down Apex99");
-        SceneHourglass(s, in.left + 24, in.top + 20, 3, Ms());
-        FontDraw(s, Apxw.FontUiBold, in.left + 80, in.top + 34, Restart ? "Apex99 is restarting." : "Apex99 is shutting down.", RGB(0, 0, 0));
-        FontDraw(s, Apxw.FontUi, in.left + 80, in.top + 54, "Please wait while your settings are saved.", RGB(0, 0, 0));
-        SceneClassicBlocks(s, MakeRect(in.left + 80, in.bottom - 40, in.right - in.left - 100, 22), Ms(), RGB(16, 40, 120));
+    case EXIT_CLASSIC: {                /* Apex99: the desktop's blue, and a window with the banner */
+        GdiFillRect(s, MakeRect(0, 0, W, H), BOX_BACK);
+        RECT b = MakeRect(W / 2 - 210, H / 2 - 100, 420, 200);
+        RECT t = Y2kWindow(s, b, Restart ? "Restarting Apex99" : "Shutting Down Apex99");
+        RECT bn = Y2kBanner(s, b, t.bottom);
+        PCSTR m = Restart ? "Please wait while Apex99 restarts..." : "Please wait while Apex99 shuts down...";
+        LONG mw = FontMeasure(Apxw.FontUi, m);
+        FontDraw(s, Apxw.FontUi, (b.left + b.right) / 2 - mw / 2, bn.bottom + 30, m, RGB(0, 0, 0));
+        SceneClassicBlocks(s, MakeRect(b.left + 60, b.bottom - 44, b.right - b.left - 120, 20), Ms(), RGB(16, 48, 160));
         break;
     }
     case EXIT_XP: {                                           /* Kid's Toy: the toy box, packing up */

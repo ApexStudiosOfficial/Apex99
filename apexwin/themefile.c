@@ -166,7 +166,8 @@ static LONG Register(const SH_THEME_DEF *t)
     a->Wallpaper = s->WallSize ? s->WallPath : NULL;
     a->Thumbnail = NULL;
     memcpy(a->Tint, t->Tint, 3); memcpy(a->Taskbar, t->Taskbar, 3); memcpy(a->Accent, t->Accent, 3);
-    a->Style = t->Style;
+    a->Style = STYLE_CLASSIC;             /* (Apex99: a custom theme is Classic Y2K in its own colours) */
+    a->Look = LOOK_Y2K;
     a->Dark = t->Dark;
     a->Background = t->Background ? t->Background | 0xFF000000 : 0;
     a->Intensity = t->Intensity;

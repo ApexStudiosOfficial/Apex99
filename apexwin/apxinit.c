@@ -734,9 +734,8 @@ static VOID Y2kSplash(VOID)
     if (!big) big = Apxw.FontDisplay;
     LONG nw = FontMeasure(big, "Apex99"), lw = 84 + 20 + nw, lx = cx - lw / 2, ly = bh / 2 - 56;
     if (mark) GdiDrawImageScaled(s, mark, MakeRect(lx, ly, 84, 84), 255);
-    FontDrawGlow(s, big, lx + 104, ly + 58, "Apex99", RGB(255, 255, 255), ARGB(120, 0, 0, 40));
-    if (SplashEdition) FontDraw(s, Apxw.FontUiBold, lx + 106, ly + 84, SplashEdition, RGB(240, 200, 90));
-    FontDraw(s, Apxw.FontSmall, W - 196, bh - 16, "Apex Technology - Classic Y2K", RGB(170, 195, 235));
+    FontDraw(s, Apxw.FontUi, lx + 106, ly + 6, "ApexSoft", RGB(200, 215, 240));
+    FontDrawGlow(s, big, lx + 104, ly + 66, "Apex99", RGB(255, 255, 255), ARGB(120, 0, 0, 40));
     GdiFillRect(s, MakeRect(0, bh, W, 2), RGB(255, 255, 255));
     GdiFillRect(s, MakeRect(0, bh + 2, W, 3), RGB(240, 190, 60));
     GdiFillRect(s, MakeRect(0, bh + 5, W, H - bh - 5), RGB(212, 208, 200));
@@ -744,7 +743,7 @@ static VOID Y2kSplash(VOID)
     LONG pw = W * 30 / 100, sw = FontMeasure(Apxw.FontUi, start), gx = cx - (sw + 14 + pw) / 2, gy = bh + (H - bh) / 2 - 20;
     FontDraw(s, Apxw.FontUi, gx, gy + 15, start, RGB(0, 0, 0));
     RECT bar = MakeRect(gx + sw + 14, gy, pw, 20);
-    FontDraw(s, Apxw.FontSmall, cx - FontMeasure(Apxw.FontSmall, "Copyright (C) The Apex99 Project") / 2, H - 22, "Copyright (C) The Apex99 Project", RGB(80, 80, 80));
+    FontDraw(s, Apxw.FontSmall, cx - FontMeasure(Apxw.FontSmall, "Copyright (C) 1983-1999 ApexSoft") / 2, H - 22, "Copyright (C) 1983-1999 ApexSoft", RGB(80, 80, 80));
     ApxwPresent(s, full);
     ULONG frame = 0;
     while (SplashRunning) {
@@ -871,28 +870,11 @@ static volatile LONG PreviewStyle = -1;          /* Personalize's Preview of a b
 static VOID SplashThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
-    ULONG style = PreviewStyle >= 0 ? (ULONG)PreviewStyle : BootScreen();
-    CHAR ed[40];
-    PCSTR edition = BootEdition(ed, sizeof(ed));
-    BOOLEAN plain = edition && (!_stricmp(edition, "Server") || !_stricmp(edition, "Enterprise") || !_stricmp(edition, "Business") ||
-                                !_stricmp(edition, "Embedded") || !_stricmp(edition, "Student") || !_stricmp(edition, "Educator"));
-    if (plain && PreviewStyle < 0) {                                         /* Server's own, whatever the setting */
-        DbgPrint("Boot: boot screen plain (%s)\n", edition);
-        ULONG c = EditionColor(edition);
-        if (!_stricmp(edition, "Server")) c = RGB(90, 140, 210);
-        else if ((GetR(c) * 30 + GetG(c) * 59 + GetB(c) * 11) / 100 < 110) c = Shade(c, 45);   /* Business's grey, lighter on the dark */
-        ServerSplash(edition, c);
-        KeSetEvent(&SplashStopped, 0, FALSE);
-        return;
-    }
-    DbgPrint("Boot: boot screen %u\n", style);
-    SplashEdition = edition;
-    if (style == BS_XP) XpSplash();
-    else if (style == BS_CLASSIC) ClassicSplash();
-    else if (style == BS_Y2K) Y2kSplash();
-    else if (style == BS_80S) EightiesSplash();
-    else SceneSplash(style);
+    DbgPrint("Boot: boot screen Classic Y2K\n");
+    SplashEdition = NULL;                   /* (Apex99: one product, no edition under the name) */
+    Y2kSplash();                            /* Apex99's one boot screen */
     KeSetEvent(&SplashStopped, 0, FALSE);
+    (void)BootScreen; (void)XpSplash; (void)ClassicSplash; (void)EightiesSplash; (void)ServerSplash; (void)SceneSplash; (void)PreviewStyle;
 }
 
 /*

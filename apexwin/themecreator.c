@@ -64,7 +64,7 @@ static VOID StartFrom(ULONG Index)
     _snprintf(Def.Name, sizeof(Def.Name), "My %s", t->Name);
     strcpy(Def.Description, "");
     strncpy(Def.Author, ShUserName[0] ? ShUserName : "Someone", sizeof(Def.Author) - 1);
-    Def.Style = t->Style;
+    Def.Style = STYLE_CLASSIC;              /* (Apex99: Classic's the one family) */
     Def.Dark = t->Dark;
     memcpy(Def.Tint, t->Tint, 3); memcpy(Def.Taskbar, t->Taskbar, 3); memcpy(Def.Accent, t->Accent, 3);
     Def.Intensity = (UCHAR)ShSettings.Intensity;
@@ -414,10 +414,10 @@ static VOID Click(PSHWINDOW w, int id, LONG x, LONG y, BOOLEAN Dbl)
     if (id == TC_NAME) { Focus = 0; ShEditClick(&EdName, NameRect(c), x); }
     else if (id == TC_DESC) { Focus = 1; ShEditClick(&EdDesc, DescRect(c), x); }
     else if (id == TC_BASE) {
-        static SH_MENU_ITEM m[STYLE_COUNT];
-        for (int i = 0; i < STYLE_COUNT; i++) m[i] = (SH_MENU_ITEM){ ShStyleNames[i], CMD_BASE + i, FALSE, Def.Style == i, .Radio = TRUE };
+        static SH_MENU_ITEM m[1];
+        m[0] = (SH_MENU_ITEM){ ShStyleNames[STYLE_CLASSIC], CMD_BASE + STYLE_CLASSIC, FALSE, TRUE, .Radio = TRUE };     /* (Apex99: Classic only) */
         RECT r = BaseRect(c);
-        ShShowPopupMenu(w, m, STYLE_COUNT, r.left, r.bottom + 1);
+        ShShowPopupMenu(w, m, 1, r.left, r.bottom + 1);
     }
     else if (id == TC_DARK) Def.Dark = !Def.Dark;
     else if (id >= TC_SWATCH && id < TC_SWATCH + 4) SelColor = id - TC_SWATCH;

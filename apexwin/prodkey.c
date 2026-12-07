@@ -153,17 +153,9 @@ BOOLEAN ShEditionHas(ULONG Feature)
    Embedded Classic only; Business has them all, like Professional. Plus themes need Apex Plus. */
 BOOLEAN ShThemeAllowedFor(int Edition, ULONG Theme)
 {
-    if (Theme >= SH_THEME_COUNT || !ShThemes[Theme].Name) return FALSE;
-    const APX_THEME *t = &ShThemes[Theme];
-    if (Edition == ED_STARTER || Edition == ED_STUDENT || Edition == ED_EDUCATOR)      /* Fluent Light and Dark (Dark first) */
-        return !t->Plus && !t->Custom && t->Style == STYLE_FLUENT && !t->Look;
-    if (Edition == ED_ENTERPRISE) return !t->Plus && !t->Custom && (t->Style == STYLE_CLASSIC || (t->Style == STYLE_FLUENT && !t->Look));
-    if (Edition == ED_EMBEDDED) return !t->Plus && !t->Custom && t->Style == STYLE_CLASSIC && !t->Look;
-    if (t->Plus) return ShPlusHas(PLUS_THEMES) && Edition != ED_SERVER;
-    if (t->Custom) return Edition != ED_SERVER;
-    if (Edition == ED_SERVER) return t->Style == STYLE_CLASSIC;
-    if (Edition == ED_WORKSTATION) return t->Style == STYLE_CLASSIC || t->Style == STYLE_FLUENT;
-    return TRUE;
+    /* Apex99: Classic Y2K, its Desktop Themes and custom themes (all Classic) */
+    UNREFERENCED_PARAMETER(Edition);
+    return Theme < SH_THEME_COUNT && ShThemes[Theme].Name && ShThemes[Theme].Style == STYLE_CLASSIC;
 }
 
 BOOLEAN ShThemeAllowed(ULONG Theme)

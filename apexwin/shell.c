@@ -88,81 +88,11 @@ static VOID DrawGhost(PSURFACE s, PSHWINDOW w);
 
 /* ------------------------------------------------------------ themes */
 APX_THEME ShThemes[SH_THEME_COUNT] = {
-    /* Aero */
-    { "Aurora", "Green and gold light curving out of the dark", L"\\SystemRoot\\WEB\\AURORA.JPG", L"\\SystemRoot\\WEB\\THUMB1.AIM",
-      { 28, 104, 176 }, { 8, 28, 52 }, { 40, 120, 215 }, STYLE_AERO, FALSE },
-    { "Meadow", "Bubbles, a ribbon of water and a green hill under a blue sky", L"\\SystemRoot\\WEB\\MEADOW.JPG", L"\\SystemRoot\\WEB\\THUMB2.AIM",
-      { 52, 138, 62 }, { 14, 46, 20 }, { 64, 150, 60 }, STYLE_AERO, FALSE },
-    { "Lagoon", "Fish, bubbles and seagulls in turquoise water", L"\\SystemRoot\\WEB\\LAGOON.JPG", L"\\SystemRoot\\WEB\\THUMB3.AIM",
-      { 0, 124, 132 }, { 0, 38, 46 }, { 0, 140, 150 }, STYLE_AERO, FALSE },
-    { "Sunset", "Sunflowers and a path through the grass at sunrise", L"\\SystemRoot\\WEB\\SUNSET.JPG", L"\\SystemRoot\\WEB\\THUMB4.AIM",
-      { 196, 100, 40 }, { 60, 24, 10 }, { 220, 110, 40 }, STYLE_AERO, FALSE },
-    { "Midnight", "Stars and northern lights", L"\\SystemRoot\\WEB\\MIDNIGHT.JPG", L"\\SystemRoot\\WEB\\THUMB5.AIM",
-      { 72, 56, 136 }, { 12, 8, 30 }, { 112, 82, 204 }, STYLE_AERO, FALSE },
-    /* Fluent */
-    { "Fluent Dark", "Dark mica windows and a centred taskbar", L"\\SystemRoot\\WEB\\FLUENT.JPG", L"\\SystemRoot\\WEB\\THUMB6.AIM",
-      { 40, 64, 110 }, { 28, 28, 30 }, { 76, 160, 255 }, STYLE_FLUENT, TRUE },
-    { "Fluent Light", "Light mica windows and a centred taskbar", L"\\SystemRoot\\WEB\\FLUENT.JPG", L"\\SystemRoot\\WEB\\THUMB7.AIM",
-      { 200, 216, 240 }, { 238, 240, 244 }, { 0, 103, 192 }, STYLE_FLUENT, FALSE },
-    /* Metro */
-    { "Metro Light", "Flat teal frames, square corners", L"\\SystemRoot\\WEB\\METROL.JPG", L"\\SystemRoot\\WEB\\THUMB8.AIM",
-      { 0, 138, 150 }, { 0, 84, 94 }, { 0, 130, 153 }, STYLE_METRO, FALSE },
-    { "Metro Dark", "Flat charcoal frames with purple accents", L"\\SystemRoot\\WEB\\METROD.JPG", L"\\SystemRoot\\WEB\\THUMB9.AIM",
-      { 45, 40, 52 }, { 24, 18, 32 }, { 140, 80, 200 }, STYLE_METRO, TRUE },
-    /* Kid's Toy (Luna) */
-    { "Blue", "Glossy blue title bars over green hills and white clouds", L"\\SystemRoot\\WEB\\LUNAB.JPG", L"\\SystemRoot\\WEB\\THUMB10.AIM",
-      { 0, 84, 227 }, { 36, 94, 220 }, { 49, 106, 197 }, STYLE_LUNA, FALSE },
-    { "Olive Green", "Soft olive title bars, golden hour over rolling hills", L"\\SystemRoot\\WEB\\LUNAG.JPG", L"\\SystemRoot\\WEB\\THUMB11.AIM",
-      { 132, 154, 96 }, { 150, 168, 110 }, { 120, 140, 80 }, STYLE_LUNA, FALSE },
-    { "Silver", "Matte silver title bars and a pale silver taskbar", L"\\SystemRoot\\WEB\\LUNAS.JPG", L"\\SystemRoot\\WEB\\THUMB12.AIM",
-      { 196, 198, 214 }, { 204, 206, 220 }, { 120, 124, 150 }, STYLE_LUNA, FALSE },
-    /* Classic */
-    { "Classic", "Grey 3D buttons, navy title bars, a teal desktop", NULL, L"\\SystemRoot\\WEB\\THUMB13.AIM",
-      { 0, 0, 128 }, { 192, 192, 192 }, { 0, 0, 128 }, STYLE_CLASSIC, FALSE },
-    /* Aero, Milestone 18 (after Classic so the saved theme numbers stay the same) */
-    { "Eco", "Green glass, a green world, leaves and white birds", L"\\SystemRoot\\WEB\\ECO.JPG", L"\\SystemRoot\\WEB\\THUMB14.AIM",
-      { 46, 150, 58 }, { 10, 40, 14 }, { 70, 170, 50 }, STYLE_AERO, FALSE },
-    /* Apex Plus (Milestone 28): there once its disc has installed them; pictures in its folder */
-#define PLUSWEB(f) SH_PLUS_FOLDER L"\\Themes\\" f
-    { "Helvetica Aqua Aero", "Glossy aqua bubbles, clear water and clean white light", PLUSWEB(L"AQUA.JPG"), PLUSWEB(L"AQUA.AIM"),
-      { 30, 150, 215 }, { 8, 64, 110 }, { 0, 140, 225 }, STYLE_AERO, FALSE, .Look = LOOK_AQUA, .Plus = TRUE },
-    { "Liquid Glass", "Clear glass that bends the light behind it", PLUSWEB(L"LIQUID.JPG"), PLUSWEB(L"LIQUID.AIM"),
-      { 214, 224, 240 }, { 70, 80, 104 }, { 10, 132, 255 }, STYLE_AERO, FALSE, .Look = LOOK_LIQUID, .Plus = TRUE },
-    { "Classic Y2K", "Warm grey buttons and a fading blue title bar, as at the turn of the century", NULL, PLUSWEB(L"Y2K.AIM"),
-      { 10, 36, 106 }, { 212, 208, 200 }, { 10, 36, 106 }, STYLE_CLASSIC, FALSE, .Background = 0xFF3A6EA5, .Look = LOOK_Y2K, .Plus = TRUE },
-    { "Classic 80s", "Thick borders, a dotted desktop and the system font of the first windowing PCs", NULL, PLUSWEB(L"EIGHTIES.AIM"),
-      { 0, 0, 170 }, { 255, 255, 255 }, { 0, 0, 170 }, STYLE_CLASSIC, FALSE, .Look = LOOK_80S, .Plus = TRUE },
-    { "Cow Plex", "Bright blue plastic over a teal aurora", PLUSWEB(L"PLEX.JPG"), PLUSWEB(L"PLEX.AIM"),
-      { 38, 92, 196 }, { 52, 110, 212 }, { 255, 150, 40 }, STYLE_LUNA, FALSE, .Look = LOOK_PLEX, .Plus = TRUE },
-    { "Cow Slate", "Frosted silver windows with a deep blue band, a dark slate taskbar", PLUSWEB(L"SLATE.JPG"), PLUSWEB(L"SLATE.AIM"),
-      { 222, 226, 232 }, { 54, 64, 60 }, { 50, 90, 170 }, STYLE_LUNA, FALSE, .Look = LOOK_SLATE, .Plus = TRUE },
-    { "Cow Jade", "Smoky light windows, a black taskbar and a jade line", PLUSWEB(L"JADE.JPG"), PLUSWEB(L"JADE.AIM"),
-      { 210, 214, 218 }, { 26, 28, 30 }, { 40, 160, 110 }, STYLE_LUNA, FALSE, .Look = LOOK_JADE, .Plus = TRUE },
-#undef PLUSWEB
-    /* Metro 2015 (Milestone 29): Windows 10's look, beside Metro's Windows 8 one */
-    { "Metro 2015 Light", "White title bars edged in colour, a dark taskbar and tiles", L"\\SystemRoot\\WEB\\METRO15L.JPG", L"\\SystemRoot\\WEB\\THUMB22.AIM",
-      { 0, 120, 215 }, { 16, 16, 16 }, { 0, 120, 215 }, STYLE_METRO, FALSE, .Look = LOOK_METRO10 },
-    { "Metro 2015 Dark", "Dark title bars edged in colour, a dark taskbar and tiles", L"\\SystemRoot\\WEB\\METRO15D.JPG", L"\\SystemRoot\\WEB\\THUMB23.AIM",
-      { 0, 120, 215 }, { 16, 16, 16 }, { 0, 120, 215 }, STYLE_METRO, TRUE, .Look = LOOK_METRO10 },
-    /* Apex Plus, Milestone 39: the user's own backgrounds, and two Classics after the Macintosh's eras */
-#define PLUSWEB(f) SH_PLUS_FOLDER L"\\Themes\\" f
-    { "Technozen", "Clear bubbles over cool green light", PLUSWEB(L"TECHNO.JPG"), PLUSWEB(L"TECHNO.AIM"),
-      { 40, 170, 110 }, { 8, 52, 34 }, { 60, 190, 120 }, STYLE_AERO, FALSE, .Plus = TRUE },
-    { "DORFic", "Amber waves and hexagons of light", PLUSWEB(L"DORFIC.JPG"), PLUSWEB(L"DORFIC.AIM"),
-      { 230, 120, 20 }, { 70, 30, 4 }, { 245, 140, 20 }, STYLE_AERO, FALSE, .Plus = TRUE },
-    { "Dark Aero", "Smoky dark glass over deep water", PLUSWEB(L"DARKAERO.JPG"), PLUSWEB(L"DARKAERO.AIM"),
-      { 30, 52, 60 }, { 6, 12, 16 }, { 60, 150, 170 }, STYLE_AERO, TRUE, .Plus = TRUE },
-    { "Four Colors", "Ribbons of red, gold, violet and teal", PLUSWEB(L"FOURCOL.JPG"), PLUSWEB(L"FOURCOL.AIM"),
-      { 168, 60, 130 }, { 50, 14, 40 }, { 230, 110, 60 }, STYLE_AERO, FALSE, .Plus = TRUE },
-    { "Glass Core", "Pinstriped silver glass, blue gel buttons and soft blue curves", PLUSWEB(L"GLASSCOR.JPG"), PLUSWEB(L"GLASSCOR.AIM"),
-      { 190, 200, 216 }, { 70, 100, 160 }, { 40, 110, 210 }, STYLE_AERO, FALSE, .Look = LOOK_GLASSCORE, .Plus = TRUE },
-    { "Vectordelia", "Flat lime frames and a burst of colour", PLUSWEB(L"VECTOR.JPG"), PLUSWEB(L"VECTOR.AIM"),
-      { 112, 178, 26 }, { 44, 84, 6 }, { 112, 178, 26 }, STYLE_METRO, FALSE, .Plus = TRUE },
-    { "1984", "Black on white, striped title bars and a dithered grey desktop", NULL, PLUSWEB(L"MAC84.AIM"),
-      { 0, 0, 0 }, { 255, 255, 255 }, { 0, 0, 0 }, STYLE_CLASSIC, FALSE, .Look = LOOK_MAC84, .Plus = TRUE },
-    { "1999", "Platinum grey with ridged title bars on a violet desktop", NULL, PLUSWEB(L"MAC99.AIM"),
-      { 102, 102, 204 }, { 221, 221, 221 }, { 102, 102, 204 }, STYLE_CLASSIC, FALSE, .Background = 0xFF6666CC, .Look = LOOK_MAC99, .Plus = TRUE },
-#undef PLUSWEB
+    /* Apex99 has one look, Classic Y2K (Windows 2000's era): warm grey 3D buttons, a navy title bar
+       fading to sky blue, the blue desktop. ApexOS's other themes aren't part of it. Desktop Themes
+       (Apex Plus 97's, in Apex99) and custom themes follow. */
+    { "Classic Y2K", "Warm grey buttons and a fading blue title bar, as at the turn of the century", NULL, L"\\SystemRoot\\WEB\\THUMB13.AIM",
+      { 10, 36, 106 }, { 212, 208, 200 }, { 10, 36, 106 }, STYLE_CLASSIC, FALSE, .Background = 0xFF3A6EA5, .Look = LOOK_Y2K },
 };
 ULONG ShLook;
 
