@@ -135,6 +135,8 @@ typedef struct _DROW {
     BOOLEAN Formatted;                  /* has a file system ApexOS reads */
     ULONGLONG FreeBytes;
     BOOLEAN HasApex;
+    BOOLEAN HasApex97;                  /* Apex97 (on APEX-DOS) is installed here (\APEX97\APEX97.EXE) */
+    BOOLEAN Up97;                       /* ...and its Apex99 Setup wizard left \APEX99UP\UPGRADE.INF: upgrade it */
     CHAR Fs[8];                         /* its file system: FAT32, exFAT, NTFS... */
 } DROW;
 #define MAX_ROWS 24
@@ -350,6 +352,10 @@ static VOID FillVolumeInfo(DROW *r)
     WCHAR k[48];
     LetterPath(k, r->Letter, L"ApexOS\\SYSTEM32\\APEXKRNL.EXE");
     r->HasApex = FileExists(k);
+    LetterPath(k, r->Letter, L"APEX97\\APEX97.EXE");
+    r->HasApex97 = !r->HasApex && FileExists(k);
+    LetterPath(k, r->Letter, L"APEX99UP\\UPGRADE.INF");
+    r->Up97 = r->HasApex97 && FileExists(k);
 }
 
 static VOID AddFree(UCHAR Disk, ULONGLONG Start, ULONGLONG End, BOOLEAN AtStart)
@@ -512,9 +518,167 @@ static int FindInstalled(VOID)
 {
     int found = -1;
     for (int i = 0; i < RowCount; i++)
-        if (Rows[i].Disk == 0 && Rows[i].HasApex && (found < 0 || Rows[i].Active)) found = i;
+        if (Rows[i].Disk == 0 && (Rows[i].HasApex || Rows[i].HasApex97) && (found < 0 || Rows[i].Active)) found = i;
     return found;
 }
+
+/* ---------------------------------------------------------------- Apex99: upgrading Apex97
+   Apex97 lives on APEX-DOS's FAT16 drive, which Apex99 can't start from: Setup keeps Apex97's documents
+   (C:\MYDOCS) and its first user's name in memory, formats the drive FAT32, copies Apex99, then puts them
+   in \ApexOS\MIGRATE (MYDOCS\..., MIGRATE.INI); First Boot offers the name and moves the documents
+   into the new account's My Documents. */
+static BOOLEAN Mig97;
+static BOOLEAN GuiFrom97;                /* the Setup Wizard after the restart is finishing Apex97's upgrade */
+static CHAR Up97Key[32];                /* from Apex97's Apex99 Setup wizard (\APEX99UP\UPGRADE.INF): the key, the colours */
+static ULONG Up97Colors = 16;
+typedef struct { WCHAR Rel[200]; PVOID Data; ULONG Size; BOOLEAN Dir; } MIGFILE;
+static MIGFILE *MigFiles;
+static ULONG MigCount, MigMax;
+static ULONGLONG MigBytes;
+static CHAR MigUser[64];
+
+static VOID MigAdd(PCWSTR Rel, PVOID Data, ULONG Size, BOOLEAN Dir)
+{
+    if (MigCount >= MigMax) {
+        ULONG nm = MigMax ? MigMax * 2 : 256;
+        MIGFILE *n = ExAllocatePoolZero(NonPagedPool, sizeof(MIGFILE) * nm, 'giMS');
+        if (!n) { if (Data) ExFreePool(Data); return; }
+        if (MigFiles) { memcpy(n, MigFiles, sizeof(MIGFILE) * MigCount); ExFreePool(MigFiles); }
+        MigFiles = n; MigMax = nm;
+    }
+    wcsncpy(MigFiles[MigCount].Rel, Rel, 199);
+    MigFiles[MigCount].Data = Data; MigFiles[MigCount].Size = Size; MigFiles[MigCount].Dir = Dir;
+    MigCount++;
+    MigBytes += Size;
+}
+
+static VOID MigRead(PCWSTR Root, PCWSTR Rel, ULONG Depth)
+{
+    if (Depth > 6 || MigBytes > (ULONGLONG)MmStatistics.InstalledMegabytes * 1024 * 1024 / 4) return;   /* at most a quarter of memory */
+    WCHAR dir[260];
+    _snwprintf(dir, ARRAYSIZE(dir), L"%s%s%s", Root, Rel[0] ? L"\\" : L"", Rel);
+    HANDLE h;
+    if (!NT_SUCCESS(ZwOpenFile(&h, dir, FILE_DIRECTORY_FILE))) return;
+    PUCHAR buf = ExAllocatePoolWithTag(NonPagedPool, 4096, 'giMS');
+    ULONG got;
+    BOOLEAN restart = TRUE;
+    static WCHAR names[128][64]; static BOOLEAN isdir[128];
+    int count = 0;
+    while (buf && count < 128 && NT_SUCCESS(ZwQueryDirectoryFile(h, buf, 4096, FALSE, restart, &got))) {
+        restart = FALSE;
+        for (PFILE_DIRECTORY_INFORMATION d = (PVOID)buf; count < 128; d = (PVOID)((PUCHAR)d + d->NextEntryOffset)) {
+            ULONG n = MIN(d->FileNameLength / 2, 63u);
+            memcpy(names[count], d->FileName, n * 2); names[count][n] = 0;
+            isdir[count] = (d->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            if (wcscmp(names[count], L".") && wcscmp(names[count], L"..")) count++;
+            if (!d->NextEntryOffset) break;
+        }
+    }
+    ZwClose(h);
+    if (buf) ExFreePool(buf);
+    /* (a copy of the names: the recursion below reuses the static list) */
+    WCHAR (*mine)[64] = ExAllocatePoolWithTag(NonPagedPool, sizeof(WCHAR) * 64 * 128, 'giMS');
+    BOOLEAN *mdir = ExAllocatePoolWithTag(NonPagedPool, 128, 'giMS');
+    if (!mine || !mdir) return;
+    memcpy(mine, names, sizeof(WCHAR) * 64 * count); memcpy(mdir, isdir, count);
+    for (int i = 0; i < count; i++) {
+        WCHAR rel[200], full[260];
+        _snwprintf(rel, ARRAYSIZE(rel), L"%s%s%s", Rel, Rel[0] ? L"\\" : L"", mine[i]);
+        if (mdir[i]) { MigAdd(rel, NULL, 0, TRUE); MigRead(Root, rel, Depth + 1); continue; }
+        _snwprintf(full, ARRAYSIZE(full), L"%s\\%s", Root, rel);
+        PVOID data; ULONG size;
+        if (NT_SUCCESS(IoReadWholeFile(full, &data, &size))) MigAdd(rel, data, size, FALSE);
+    }
+    ExFreePool(mine); ExFreePool(mdir);
+}
+
+/* before the format: Apex97's documents and its first user */
+/* one Key=value from an INI file's text (the first one), or "" */
+static VOID IniGet(PCHAR d, ULONG n, PCSTR Key, PCHAR Out, ULONG Size)
+{
+    SIZE_T kl = strlen(Key);
+    Out[0] = 0;
+    for (ULONG i = 0; i + kl < n; i++) {
+        if ((i && d[i - 1] != '\n') || _strnicmp(d + i, Key, kl) || d[i + kl] != '=') continue;
+        ULONG m = 0;
+        for (ULONG j = i + (ULONG)kl + 1; j < n && d[j] != '\r' && d[j] != '\n' && m + 1 < Size; j++) Out[m++] = d[j];
+        Out[m] = 0;
+        return;
+    }
+}
+
+static VOID Mig97Gather(WCHAR Letter)
+{
+    MigCount = 0; MigBytes = 0; MigUser[0] = 0;
+    WCHAR root[16];
+    LetterPath(root, Letter, L"MYDOCS");
+    MigRead(root, L"", 0);
+    WCHAR ini[48];
+    PCHAR d; ULONG n;
+    /* what Apex97's Apex99 Setup wizard left: the user who ran it, the key typed, the colours Apex97 was in */
+    LetterPath(ini, Letter, L"APEX99UP\\UPGRADE.INF");
+    if (NT_SUCCESS(IoReadWholeFile(ini, (PVOID *)&d, &n))) {
+        CHAR v[32];
+        IniGet(d, n, "User", MigUser, sizeof(MigUser));
+        IniGet(d, n, "Key", Up97Key, sizeof(Up97Key));
+        IniGet(d, n, "Colors", v, sizeof(v));
+        ULONG c = 0;
+        for (PCSTR p = v; *p >= '0' && *p <= '9'; p++) c = c * 10 + (ULONG)(*p - '0');
+        Up97Colors = ShColorDepthValid(c) && c > 16 ? c : 16;      /* (more than Setup's 16: the user's choice; fewer: Setup's 16) */
+        ExFreePool(d);
+    }
+    /* else Apex97's USERS.INI: "[Users]", then a "name=check value" line for each */
+    LetterPath(ini, Letter, L"APEX97\\USERS.INI");
+    if (!MigUser[0] && NT_SUCCESS(IoReadWholeFile(ini, (PVOID *)&d, &n))) {
+        for (ULONG i = 0; i < n && !MigUser[0]; i++) {
+            if ((i && d[i - 1] != '\n') || d[i] == ';' || d[i] == '[' || d[i] == '\r' || d[i] == '\n') continue;
+            ULONG m = 0;
+            for (ULONG j = i; j < n && d[j] != '=' && d[j] != '\r' && d[j] != '\n' && m + 1 < sizeof(MigUser); j++) MigUser[m++] = d[j];
+            MigUser[m] = 0;
+        }
+        ExFreePool(d);
+    }
+    DbgPrint("Setup: Apex97 found - %u files of documents (%I64u KB) and the user \"%s\" kept for Apex99 (colours %u)\n", MigCount, MigBytes / 1024, MigUser, Up97Colors);
+}
+
+static VOID MigMkdir(PCWSTR Path) { HANDLE h; if (NT_SUCCESS(ZwCreateFile(&h, Path, FILE_OPEN_IF, FILE_DIRECTORY_FILE, 0, NULL))) ZwClose(h); }
+
+/* after the copy: into \ApexOS\MIGRATE */
+static VOID Mig97Put(WCHAR Letter)
+{
+    WCHAR base[48], path[300];
+    LetterPath(base, Letter, L"ApexOS\\MIGRATE");
+    MigMkdir(base);
+    _snwprintf(path, ARRAYSIZE(path), L"%s\\MYDOCS", base);
+    MigMkdir(path);
+    for (ULONG i = 0; i < MigCount; i++) {
+        _snwprintf(path, ARRAYSIZE(path), L"%s\\MYDOCS\\%s", base, MigFiles[i].Rel);
+        if (MigFiles[i].Dir) MigMkdir(path);
+        else { IoWriteWholeFile(path, MigFiles[i].Data, MigFiles[i].Size); ExFreePool(MigFiles[i].Data); }
+    }
+    CHAR t[160];
+    int n = _snprintf(t, sizeof(t), "; Apex99 Setup: what came from Apex97\r\n[Apex97]\r\nUser=%s\r\nDocuments=%u\r\nColors=%u\r\n", MigUser, MigCount, Up97Colors);
+    _snwprintf(path, ARRAYSIZE(path), L"%s\\MIGRATE.INI", base);
+    IoWriteWholeFile(path, t, (ULONG)n);
+    MigCount = 0;
+}
+
+/* the Apex97 user whose documents Setup brought across (MIGRATE.INI), for First Boot's name box; and the colours */
+BOOLEAN SetupMigratedUser(PCHAR Name, ULONG Size)
+{
+    PCHAR d; ULONG n;
+    Name[0] = 0;
+    if (!NT_SUCCESS(IoReadWholeFile(L"C:\\ApexOS\\MIGRATE\\MIGRATE.INI", (PVOID *)&d, &n))) return FALSE;
+    CHAR v[16];
+    IniGet(d, n, "User", Name, Size);
+    IniGet(d, n, "Colors", v, sizeof(v));
+    ULONG c = 0;
+    for (PCSTR p = v; *p >= '0' && *p <= '9'; p++) c = c * 10 + (ULONG)(*p - '0');
+    if (ShColorDepthValid(c) && c > 16) Up97Colors = c;
+    ExFreePool(d);
+    return TRUE;
+}
+
 
 /* ================================================================ features */
 static ULONGLONG MeasureTree(PCWSTR Dir, ULONG Depth)
@@ -1044,6 +1208,7 @@ static NTSTATUS SaveAccountFiles(WCHAR L)
                   "GlassIntensity=%u\r\nGlassTransparency=1\r\n[Appearance]\r\nCustomColor=0\r\nColor=000000\r\nBackground=%u\r\n"
                   "BackgroundPicture=%u\r\nBackgroundFile=\r\nBackgroundColor=%06X\r\nPicturePosition=0\r\n",
                   ThemeSel, ShThemes[ThemeSel].Name, ShSettings.Intensity, src, idx, color);
+    if (Up97Colors > 16) n += _snprintf(text + n, sizeof(text) - n, "[Display]\r\nColors=%u\r\n", Up97Colors);   /* (Apex97's colours, kept) */
     LetterPath(path, L, L"ApexOS\\settings.ini");
     st = IoWriteWholeFile(path, text, (ULONG)n);
     if (!NT_SUCCESS(st)) return st;
@@ -1238,6 +1403,7 @@ static VOID TextCopyWork(VOID)
     CopiedBytes = 0;
     st = CopyTree(src, path, L"", 0);
     if (!NT_SUCCESS(st)) { Fail("Setup could not copy the Apex99 files", st); return; }
+    if (Mig97) { strcpy(Current, "Keeping your Apex97 documents"); Mig97Put(TargetLetter); }
     Step = 3;
     Permille = 860;
     strcpy(Current, "Writing the boot manager");
@@ -1253,7 +1419,8 @@ static VOID TextCopyWork(VOID)
     strcpy(Current, "Saving the Setup information");
     CHAR text[200];
     int n = _snprintf(text, sizeof(text), "; Apex99 Setup: the Setup Wizard runs at the next start\r\n[GuiSetup]\r\nUpgrade=%u\r\n"
-                      "FileSystem=%s\r\nPartition=%u\r\n", Upgrade ? 1 : 0, FsNames[FsChoice], part);
+                      "FileSystem=%s\r\nPartition=%u\r\nFrom97=%u\r\nKey=%s\r\nColors=%u\r\n", Upgrade ? 1 : 0, FsNames[FsChoice], part,
+                      Mig97 ? 1 : 0, Mig97 ? Up97Key : "", Mig97 ? Up97Colors : 16);
     LetterPath(path, TargetLetter, L"ApexOS\\GUISETUP.INI");
     st = IoWriteWholeFile(path, text, (ULONG)n);
     if (!NT_SUCCESS(st)) { Fail("Setup could not save its information on the hard disk", st); return; }
@@ -1329,19 +1496,38 @@ static NTSTATUS SaveGuiFiles(VOID)
                       now.Month, now.Day, now.Year, NtBuildNumber, key, ShEditionNames[KeyEdition], comps);
     NTSTATUS st = IoWriteWholeFile(L"C:\\ApexOS\\setup.ini", text, (ULONG)n);
     if (!NT_SUCCESS(st)) return st;
-    if (PwEdit.Len) ShHashPassword("Administrator", PwEdit.Text, hash);
+    /* the account: Administrator; upgrading Apex97, its user instead (as Windows 2000 brought Windows 98's users) */
+    CHAR who[64] = "Administrator", folder[40] = "Administrator";
+    if (GuiFrom97 && OwnerEdit.Len && ShValidAccountName(OwnerEdit.Text, NULL, 0)) { strncpy(who, OwnerEdit.Text, sizeof(who) - 1); FolderName(who, folder, sizeof(folder)); }
+    if (PwEdit.Len) ShHashPassword(folder, PwEdit.Text, hash);
     n = _snprintf(text, sizeof(text), "; Apex99 user accounts. Change them in Control Panel > Users and Passwords.\r\n"
-                  "[User]\r\nName=Administrator\r\nFolder=Administrator\r\nType=Administrator\r\nPassword=%s\r\nPicture=0\r\n", hash);
+                  "[User]\r\nName=%s\r\nFolder=%s\r\nType=Administrator\r\nPassword=%s\r\nPicture=0\r\n", who, folder, hash);
     st = IoWriteWholeFile(L"C:\\ApexOS\\users.ini", text, (ULONG)n);
     if (!NT_SUCCESS(st)) return st;
     n = _snprintf(text, sizeof(text), "; Apex99 settings (from Setup)\r\n[Personalize]\r\nTheme=%u\r\nThemeName=%s\r\n[Display]\r\nWidth=800\r\nHeight=600\r\n",
                   SH_DEFAULT_THEME, ShThemes[SH_DEFAULT_THEME].Name);
+    if (GuiFrom97 && Up97Colors > 16) n += _snprintf(text + n, sizeof(text) - n, "Colors=%u\r\n", Up97Colors);   /* (Apex97's colours, kept) */
     st = IoWriteWholeFile(L"C:\\ApexOS\\settings.ini", text, (ULONG)n);
     if (!NT_SUCCESS(st)) return st;
+    WCHAR wf[40], up[160];
+    RtlAnsiToUnicode(wf, ARRAYSIZE(wf), folder);
     MkDir(L"C:\\Users");
-    MkDir(L"C:\\Users\\Administrator");
-    MkDir(L"C:\\Users\\Administrator\\Desktop");
-    MkDir(L"C:\\Users\\Administrator\\My Documents");
+    _snwprintf(up, ARRAYSIZE(up), L"C:\\Users\\%s", wf); MkDir(up);
+    _snwprintf(up, ARRAYSIZE(up), L"C:\\Users\\%s\\Desktop", wf); MkDir(up);
+    _snwprintf(up, ARRAYSIZE(up), L"C:\\Users\\%s\\My Documents", wf); MkDir(up);
+    if (GuiFrom97) {    /* Apex97's documents, into the account's My Documents */
+        WCHAR path[400];
+        MigCount = 0; MigBytes = 0;
+        MigRead(L"C:\\ApexOS\\MIGRATE\\MYDOCS", L"", 0);
+        for (ULONG i = 0; i < MigCount; i++) {
+            _snwprintf(path, ARRAYSIZE(path), L"%s\\%s", up, MigFiles[i].Rel);
+            if (MigFiles[i].Dir) MkDir(path);
+            else { IoWriteWholeFile(path, MigFiles[i].Data, MigFiles[i].Size); ExFreePool(MigFiles[i].Data); }
+        }
+        DbgPrint("Setup: Apex97's user \"%s\" made, %u documents in %S\n", who, MigCount, up);
+        MigCount = 0;
+        ZwDeleteFile(L"C:\\ApexOS\\MIGRATE\\MIGRATE.INI");
+    }
     /* the time zone, then the date and time typed on the Date and Time page */
     DtSetZone(ZoneSel);
     TIME_FIELDS tf = now;
@@ -3164,6 +3350,11 @@ VOID SetupBeginFirstBoot(VOID)
     ShEditSet(&PcEdit, ShComputerName[0] ? ShComputerName : "APEXOS-PC", FALSE);
     ThemeSel = SH_DEFAULT_THEME;
     WallSel = -1;
+    {   /* upgraded from Apex97: its user's name offered, its colours kept */
+        CHAR who[64];
+        if (SetupMigratedUser(who, sizeof(who)) && who[0]) ShEditSet(&UserEdit, who, FALSE);
+        if (Up97Colors > 16) ShDepthOverride = Up97Colors;
+    }
     GoTo(PG_FB_WELCOME);
     ShOpenWindow(&SetupWindow);
     ShBringToFront(&SetupWindow);
@@ -3179,8 +3370,21 @@ VOID SetupBeginGuiPhase(VOID)
     Upgrade = FALSE;
     PCHAR d;
     ULONG n;
+    BOOLEAN from97 = FALSE;
+    GuiFrom97 = FALSE;
     if (NT_SUCCESS(IoReadWholeFile(GUISETUP_INI, (PVOID *)&d, &n))) {
         for (ULONG k = 0; k + 9 < n; k++) if (!_strnicmp(d + k, "Upgrade=1", 9)) Upgrade = TRUE;
+        for (ULONG k = 0; k + 8 < n; k++) if (!_strnicmp(d + k, "From97=1", 8)) from97 = TRUE;
+        if (from97) {                               /* from Apex97: its key, and its colours for these screens */
+            CHAR key[32], v[16];
+            IniGet(d, n, "Key", key, sizeof(key));
+            IniGet(d, n, "Colors", v, sizeof(v));
+            ULONG m = 0, c = 0;
+            for (PCSTR p = key; *p && m < 25; p++) if ((*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) KeyRaw[m++] = *p;
+            KeyRaw[m] = 0;
+            for (PCSTR p = v; *p >= '0' && *p <= '9'; p++) c = c * 10 + (ULONG)(*p - '0');
+            if (ShColorDepthValid(c) && c > 16) { ShDepthOverride = c; Up97Colors = c; }   /* (Setup's screens: 16 colours, or more if Apex97 had more) */
+        }
         ExFreePool(d);
     }
     if (Upgrade) LoadOldComponents(L'C');
@@ -3217,7 +3421,17 @@ VOID SetupBeginGuiPhase(VOID)
     SetupWindow.Title = "Apex99 Setup";
     LONG ww = SetupWindow.Rect.right - SetupWindow.Rect.left, wh = SetupWindow.Rect.bottom - SetupWindow.Rect.top;
     SetupWindow.Rect = MakeRect((Apxw.Width - ww) / 2, MAX(0, 91 + (Apxw.Height - 121 - wh) / 2), ww, wh);
-    GoTo(PG_GUIWELCOME);
+    KeyFoundArch = ARCH_X86;
+    KeyEdition = from97 && strlen(KeyRaw) == 25 ? ShCheckProductKeyEx(KeyRaw, &KeyFoundArch) : ED_NONE;
+    GuiFrom97 = from97;
+    if (from97 && KeyEdition != ED_NONE) {
+        /* Apex97's upgrade, like Windows 98's to Windows 2000: everything was asked in Apex97, so straight on with
+           installing devices and components, the name from Apex97 */
+        CHAR who[64];
+        if (SetupMigratedUser(who, sizeof(who)) && who[0]) ShEditSet(&OwnerEdit, who, FALSE);
+        DbgPrint("Setup: the upgrade from Apex97: installing, nothing to ask\n");
+        GoTo(PG_INSTALL);
+    } else GoTo(PG_GUIWELCOME);
     ShOpenWindow(&SetupWindow);
     ShBringToFront(&SetupWindow);
 }
@@ -3324,6 +3538,24 @@ static VOID FinishFirstBoot(VOID)
 {
     NTSTATUS st = SaveAccountFiles(L'C');
     if (NT_SUCCESS(st)) st = RewriteSetupIni();
+    if (NT_SUCCESS(st)) {   /* upgraded from Apex97: its documents into the new account's My Documents */
+        CHAR folder[40];
+        FolderName(UserEdit.Text, folder, sizeof(folder));
+        WCHAR wf[40], docs[200], path[400];
+        RtlAnsiToUnicode(wf, ARRAYSIZE(wf), folder);
+        _snwprintf(docs, ARRAYSIZE(docs), L"C:\\Users\\%s\\My Documents", wf);
+        MkDir(docs);
+        MigCount = 0; MigBytes = 0;
+        MigRead(L"C:\\ApexOS\\MIGRATE\\MYDOCS", L"", 0);
+        for (ULONG i = 0; i < MigCount; i++) {
+            _snwprintf(path, ARRAYSIZE(path), L"%s\\%s", docs, MigFiles[i].Rel);
+            if (MigFiles[i].Dir) MkDir(path);
+            else { IoWriteWholeFile(path, MigFiles[i].Data, MigFiles[i].Size); ExFreePool(MigFiles[i].Data); }
+        }
+        if (MigCount) DbgPrint("Setup: %u of Apex97's documents moved to %S\n", MigCount, docs);
+        MigCount = 0;
+        ZwDeleteFile(L"C:\\ApexOS\\MIGRATE\\MIGRATE.INI");
+    }
     if (!NT_SUCCESS(st)) {
         CHAR t[200];
         _snprintf(t, sizeof(t), "Your choices could not be saved on drive C: (status %08X).", st);
@@ -3491,10 +3723,15 @@ static VOID TmPaint(PSHWINDOW w, PSURFACE s, RECT c)
     case TM_UPGRADE: {
         int i = FindInstalled();
         if (i >= 0) TmPartName(&Rows[i], nm, sizeof(nm)); else strcpy(nm, "?");
-        y = TmWrap(3, 4, 74, "Setup found Apex99 on this computer:", TM_TEXT) + 1;
+        BOOLEAN a97 = i >= 0 && Rows[i].HasApex97;
+        y = TmWrap(3, 4, 74, a97 ? "Setup found Apex97 on this computer:" : "Setup found Apex99 on this computer:", TM_TEXT) + 1;
         _snprintf(b, sizeof(b), "%s on %u MB Disk 0", nm, DiskMb(0));
         TmPut(7, y, b, TM_HI);
         y += 2;
+        if (a97)
+            y = TmBullet(5, y, "To upgrade Apex97 to Apex99, press U. Setup keeps your documents (C:\\MYDOCS) and your user name; "
+                         "the drive is then converted to FAT32, so programs installed in Apex97 are not kept.", TM_TEXT) + 1;
+        else
         y = TmBullet(5, y, "To upgrade this Apex99, keeping your files, settings and programs, press U.", TM_TEXT) + 1;
         TmBullet(5, y, "To install a fresh copy of Apex99 instead, press ESC.", TM_TEXT);
         status = "U=Upgrade  ESC=Install a fresh copy  F3=Quit";
@@ -3612,6 +3849,12 @@ static VOID TmPaint(PSHWINDOW w, PSURFACE s, RECT c)
         break;
     }
     case TM_WORKING:
+        if (Mig97) {                                /* (upgrading Apex97: Windows 2000's words for it) */
+            TmWrap(3, 6, 74, "Please wait while Setup examines your disks and converts drive C: to FAT32 for Apex99. "
+                   "Your documents are kept.", TM_TEXT);
+            status = "Please wait...";
+            break;
+        }
         TmWrap(3, 6, 74, Op == OP_FORMAT ? "Please wait while Setup formats the partition..." : Op == OP_DELETE ? "Please wait while Setup deletes the partition..."
                : "Please wait while Setup creates and formats the partition...", TM_TEXT);
         status = "Please wait...";
@@ -3703,6 +3946,23 @@ static VOID TmToWizard(VOID)
     TmStartCopy();
 }
 
+/* Apex97 on drive C: its documents and user kept in memory, the drive formatted FAT32, then the copy (Windows 2000's
+   upgrade of Windows 98 kept far more: Apex99 can't start from APEX-DOS's FAT16 drive, so it starts afresh) */
+static VOID Upgrade97(int i)
+{
+    Mig97 = TRUE;
+    Upgrade = FALSE;
+    Accepted = TRUE;
+    Mig97Gather(Rows[i].Letter);
+    RowSel = i;
+    FsChoice = IO_FS_FAT32;
+    /* APEX-DOS's partition starts at sector 63, too close to the front for Apex99's boot manager: it's taken away and
+       made again a megabyte in (FAT32), then the copy (TmTick, after each step) */
+    TmOpDisk = Rows[i].Disk; TmOpPart = Rows[i].Part; TmOpStart = 0;
+    StartOp(OP_DELETE, i);
+    TmGo(TM_WORKING);
+}
+
 static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
 {
     UNREFERENCED_PARAMETER(w);
@@ -3733,6 +3993,7 @@ static VOID TmKey(PSHWINDOW w, PKEY_EVENT k)
         if (ch == 'U') {
             int i = FindInstalled();
             if (i < 0) { TmGo(TM_PART); return; }
+            if (Rows[i].HasApex97) { Upgrade97(i); return; }      /* Apex97: keep the documents, then FAT32 and install */
             Upgrade = TRUE;
             Target = i;
             TargetRow = Rows[i];
@@ -3840,10 +4101,21 @@ static VOID TmTick(PSHWINDOW w)
         _snprintf(TmMsg, sizeof(TmMsg), op == OP_FORMAT ? "Setup could not format the partition (status %08X)."
                   : op == OP_DELETE ? "Setup could not delete the partition (status %08X)." : "Setup could not create the partition (status %08X).", OpStatus);
         Tm = TM_PART;
-    } else if (op == OP_FORMAT) {                       /* formatted: on with the installation */
+    } else if (op == OP_FORMAT || (op == OP_CREATE && Mig97)) {     /* formatted: on with the installation */
         TmReselect();
         Tm = TM_PART;
         TmToWizard();
+    } else if (op == OP_DELETE && Mig97) {              /* (Apex97's upgrade: the partition again, a megabyte in) */
+        int f = -1;
+        for (int k = 0; k < RowCount && f < 0; k++) if (Rows[k].Disk == TmOpDisk && Rows[k].Free) f = k;
+        if (f < 0) { strcpy(TmMsg, "Setup could not find the space to make the new partition in."); Tm = TM_PART; }
+        else {
+            RowSel = f;
+            OpSectors = Rows[f].Sectors;
+            TmOpPart = 0; TmOpStart = Rows[f].Start;
+            StartOp(OP_CREATE, f);
+            Tm = TM_WORKING;
+        }
     } else {
         if (op == OP_CREATE) TmReselect();
         Tm = TM_PART;
@@ -3881,7 +4153,21 @@ static VOID TextModeAt(int Screen)
     ShInvalidateWindow(t);
 }
 
-VOID SetupStartTextMode(VOID) { TextModeAt(TM_WELCOME); }
+VOID SetupStartTextMode(VOID)
+{
+    /* started by Apex97's Apex99 Setup wizard (\APEX99UP\UPGRADE.INF on the Apex97 drive): what Windows 2000's
+       text Setup did after its wizard in Windows 98 - straight on with the upgrade, nothing asked */
+    ScanDisks();
+    MeasureFeatures();
+    for (int i = 0; i < RowCount; i++)
+        if (Rows[i].Disk == 0 && Rows[i].Up97) {
+            DbgPrint("Setup: continuing the upgrade of Apex97 that its Setup wizard started\n");
+            TextModeAt(TM_WELCOME);
+            Upgrade97(i);
+            return;
+        }
+    TextModeAt(TM_WELCOME);
+}
 
 /* from the text screens to the wizard, at page P */
 static VOID OpenWizardAt(int P)

@@ -5829,7 +5829,7 @@ VOID DesktopThread(PVOID Context)
             }
             continue;
         }
-        if (ShSaverKind != SS_NONE && tick - LastInput >= (ULONGLONG)ShSaverWait * 60000 && DragMode == DRAG_NONE) {
+        if (ShSaverKind != SS_NONE && !ShSetupMode && tick - LastInput >= (ULONGLONG)ShSaverWait * 60000 && DragMode == DRAG_NONE) {     /* (never during Setup) */
             ShStartScreenSaver(ShSaverKind);
             continue;
         }

@@ -19,6 +19,8 @@ OBJCOPY := objcopy
 PY      := python3
 
 # ARCH=x86 (default) builds build/, ARCH=x86-64 builds build64/ (Milestone 20's 64-bit ApexOS)
+# APEX97_DIR: the Apex97 repository, for its SETUP99.EXE (upgrading Apex97 from its desktop)
+APEX97_DIR ?= ../apex97
 ARCH    ?= x86
 ifeq ($(ARCH),x86-64)
 B       := build64
@@ -412,6 +414,10 @@ $(B)/ApexOS-Full-$(ARCH).iso: $(PX64_RT) $(PX64_FT) $(HOSTSETUP) $(B)/upgrade/SE
 	cp $(B)/SPEECH.DLL $(B)/iso/APEX/SYSTEM32/SPEECH.DLL
 	cp $(B)/SAMHOST.EXE $(B)/iso/APEX/SYSTEM32/SAMHOST.EXE
 	cp $(B)/upgrade/SETUP.EXE $(B)/iso/SETUP.EXE
+	$(PY) tools/mkautorun.py $(B)/iso "Apex99"
+	# Apex99 Setup's part for Apex97 (the upgrade from the Apex97 desktop), built by the Apex97 repository beside this one
+	if [ -f $(APEX97_DIR)/build/files/SETUP99.EXE ]; then mkdir -p $(B)/iso/APEX97 && cp $(APEX97_DIR)/build/files/SETUP99.EXE $(B)/iso/APEX97/SETUP99.EXE; \
+	else echo "Makefile: no $(APEX97_DIR)/build/files/SETUP99.EXE (build Apex97 first): the disc can't upgrade Apex97 from its desktop"; fi
 	cp $(B)/hostsetup/SETUP-WINDOWS.EXE $(B)/iso/SETUP-WINDOWS.EXE
 	cp $(B)/hostsetup/Setup-Linux $(B)/iso/Setup-Linux
 	printf 'ApexOS installation disc\r\nStart the computer from this disc to try ApexOS or to install it on the hard disk.\r\nTo upgrade the ApexOS already on a computer, open this disc in Computer and double-click SETUP.EXE.\r\nFrom Windows: open this disc (or the .iso) and run SETUP-WINDOWS.EXE; it restarts the PC into ApexOS Setup.\r\nFrom Linux: open this disc (or the .iso) and run Setup-Linux; it restarts the PC into ApexOS Setup.\r\n' > $(B)/iso/README.TXT
