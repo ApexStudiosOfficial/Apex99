@@ -1946,13 +1946,7 @@ static VOID MenuCommand(PSHWINDOW w, int Cmd)
     case CMD_HOME: Navigate(HOME_URL, NULL, 0); ShInvalidateWindow(w); return;
     case CMD_LIVEBAR: LiveHidden = !LiveHidden; LiveSave(); DoLayout(TRUE); ShInvalidateWindow(w); return;
     case CMD_OPTIONS: ShOpenWindow(&BrowserOptionsWindow); return;
-    case CMD_ABOUT: {
-        static PCSTR const ok[] = { "OK" };
-        ShMessageBox(w, "About " APP_NAME, APP_NAME "\nThe web browser of Apex99 (Apex Browser until Milestone 30)\n\n"
-                     "Tabs, CSS flex and grid, calc(), gradients and shadows, JavaScript, and secure sites over TLS 1.2.",
-                     MB_ICON_INFO, ok, 1, 0, 0, NULL, NULL);
-        return;
-    }
+    case CMD_ABOUT: TsShowAbout(w, 1); return;      /* this version's About box, dressed for its year */
     }
     if (Cmd >= CMD_ENGINE + 10 && Cmd < CMD_ENGINE + 10 + (int)ARRAYSIZE(Engines)) {      /* Favorites: the site's front page */
         CHAR u[HTTP_URL_MAX];
